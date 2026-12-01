@@ -409,6 +409,23 @@ router.get('/admin/users/:id/rates', authMiddleware, function(req, res) {
   }
 });
 
+// Admin: the same library as an .xlsx — the Download button on the client's
+// Rate Library card. The "rates updated" email attaches the same file.
+router.get('/admin/users/:id/rates/export', authMiddleware, async function(req, res) {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Admin only' });
+  try {
+    const out = await require('./clientRatesExport').buildClientRatesWorkbook(db, req.params.id);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', 'attachment; filename="' + out.filename.replace(/[^\x20-\x7e]/g, '_') + '"; filename*=UTF-8\'\'' + encodeURIComponent(out.filename));
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(out.buffer);
+  } catch (e) {
+    if (e.status === 404) return res.status(404).json({ error: 'User not found' });
+    console.error('[AdminRates] export error:', e);
+    res.status(500).json({ error: 'Could not build the rates spreadsheet' });
+  }
+});
+
 // ─── SYSTEM DEFAULT RATES — seed every new signup with these ────────────────
 // Stored as rows in client_rate_library under the synthetic user_id below.
 // New signups copy these rows into their own library via seedDefaultRates().

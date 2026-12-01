@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Users, UserPlus, Trash2, Shield, Search, X, Upload, Pause, Play, CreditCard, ChevronDown, Link2, Activity, Save, Key, RefreshCw, MessageSquare, Send, Copy, Check, Zap, Mail } from 'lucide-react';
+import { Users, UserPlus, Trash2, Shield, Search, X, Upload, Download, Pause, Play, CreditCard, ChevronDown, Link2, Activity, Save, Key, RefreshCw, MessageSquare, Send, Copy, Check, Zap, Mail } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { KeyIcon } from '../components/Icons';
 import { useAuth } from '../context/AuthContext';
 import { resolveUrl, portalOrigin } from '../utils/api';
+import downloadFile from '../utils/downloadFile';
 
 function getToken() { return localStorage.getItem('aiqs_token'); }
 // Page-local fetch wrapper (predates utils/api). URLs resolve through the
@@ -177,8 +178,11 @@ function ChangeEmailModal({ user, isDark, onClose, onSuccess, onUpdate }) {
 // "Recent changes" lists exactly which rates moved — added, changed, removed —
 // with the value each replaced, newest first, so one corrected rate is found
 // without scrolling a 450-row library. Below it, the full library with custom
-// lines and edited defaults flagged and sorted to the top.
+// lines and edited defaults flagged and sorted to the top. "Download .xlsx"
+// saves the same spreadsheet the email attaches (clientRatesExport.js).
 function ClientRatesCard({ user, isDark, cardStyle, lbl, outBtn, setErrorMsg, autoOpen }) {
+  const cardRef = useRef(null);
+  const [downloading, setDownloading] = useState(false);
   const [open, setOpen] = useState(false);
   const [data, setData] = useState(null);
   const [loadingRates, setLoadingRates] = useState(false);
@@ -202,8 +206,25 @@ function ClientRatesCard({ user, isDark, cardStyle, lbl, outBtn, setErrorMsg, au
   };
   const toggle = () => { const next = !open; setOpen(next); if (next && !data) load(); };
 
-  // Arrived from a rate alert: open straight onto what changed.
-  useEffect(() => { if (autoOpen) { setOpen(true); load(); } }, [autoOpen]); // eslint-disable-line
+  // Arrived from a rate alert: open straight onto what changed, and bring this
+  // card (not just the top of the client's panel) into view once it's filled.
+  useEffect(() => {
+    if (!autoOpen) return;
+    setOpen(true);
+    load().then(() => setTimeout(() => {
+      const el = cardRef.current;
+      if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 120));
+  }, [autoOpen]); // eslint-disable-line
+
+  const download = async () => {
+    setDownloading(true);
+    try {
+      const who = String(user.full_name || user.company || user.email || 'client').replace(/[\\/:*?"<>|]+/g, ' ').trim();
+      await downloadFile('/admin/users/' + user.id + '/rates/export', 'Rates - ' + who + ' - ' + new Date().toISOString().slice(0, 10) + '.xlsx');
+    } catch (e) { setErrorMsg(e.message || 'Could not download their rates'); }
+    finally { setDownloading(false); }
+  };
 
   const shown = data ? data.rates.filter(r => !ownOnly || r.is_custom || r.is_edited) : [];
   const recent = (data && data.recent) || [];
@@ -237,10 +258,16 @@ function ClientRatesCard({ user, isDark, cardStyle, lbl, outBtn, setErrorMsg, au
   };
 
   return (
-    <div style={cardStyle}>
+    <div ref={cardRef} style={{ ...cardStyle, scrollMarginTop: 16 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
         <div style={lbl}>Rate Library</div>
-        <button onClick={toggle} style={outBtn}>{open ? 'Hide rates' : 'View rates'}</button>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button onClick={download} disabled={downloading} title="Their whole rate library as a spreadsheet, recent changes highlighted"
+            style={{ ...outBtn, color: '#10B981', borderColor: 'rgba(16,185,129,0.3)', background: 'rgba(16,185,129,0.06)', opacity: downloading ? 0.6 : 1 }}>
+            <Download size={12} /> {downloading ? 'Preparing…' : 'Download .xlsx'}
+          </button>
+          <button onClick={toggle} style={outBtn}>{open ? 'Hide rates' : 'View rates'}</button>
+        </div>
       </div>
       {open && (
         loadingRates ? (
