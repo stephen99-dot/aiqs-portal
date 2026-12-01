@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const Database = require('better-sqlite3');
 const { createTracker, QUIET_MS, MAX_WAIT_MS } = require('./rateChanges');
 
-function harness() {
+function harness({ buildExport = null } = {}) {
   const db = new Database(':memory:');
   db.exec(`
     CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT, full_name TEXT, company TEXT, role TEXT);
@@ -22,6 +22,7 @@ function harness() {
     mailer: { sendMail: async (m) => { mails.push(m); return { ok: true }; }, BASE_URL: 'https://portal.test' },
     logActivity: (e) => activity.push(e),
     adminEmail: 'hello@crmwizardai.com',
+    buildExport,
     now: () => clock,
   });
   return { db, tracker, mails, activity, tick: (ms) => { clock += ms; }, now: () => clock };
@@ -109,4 +110,33 @@ test('a roll-up whose user has since been deleted is dropped quietly', async () 
   assert.deepStrictEqual(await h.tracker.sweep(), []);
   assert.strictEqual(h.mails.length, 0);
   assert.strictEqual(h.db.prepare('SELECT COUNT(*) AS c FROM rate_change_digests').get().c, 0);
+});
+
+test('the email attaches the client\'s rates as a spreadsheet and links to their rate library', async () => {
+  const asked = [];
+  const h = harness({ buildExport: async (userId) => { asked.push(userId); return { buffer: Buffer.from('xlsx'), filename: 'Rates - Jo Builder - 2026-12-01.xlsx' }; } });
+  h.tracker.record({ id: 'u1', role: 'client' }, { source: 'manual', updated: 2 });
+  h.tick(QUIET_MS + 1);
+  const [sent] = await h.tracker.sweep();
+  assert.deepStrictEqual(asked, ['u1']);
+  assert.strictEqual(sent.attachment, 'Rates - Jo Builder - 2026-12-01.xlsx');
+  const mail = h.mails[0];
+  assert.strictEqual(mail.attachments.length, 1);
+  assert.strictEqual(mail.attachments[0].filename, 'Rates - Jo Builder - 2026-12-01.xlsx');
+  assert.ok(Buffer.isBuffer(mail.attachments[0].content));
+  assert.ok(mail.paragraphs.some((p) => p.includes('attached as a spreadsheet') && p.includes('Rates - Jo Builder - 2026-12-01.xlsx')));
+  assert.strictEqual(mail.ctaUrl, 'https://portal.test/admin/users?user=u1&show=rates');
+});
+
+test('if the spreadsheet cannot be built the email still goes, pointing at the Download button', async () => {
+  const h = harness({ buildExport: async () => { throw new Error('exceljs exploded'); } });
+  h.tracker.record({ id: 'u1', role: 'client' }, { source: 'import', added: 4 });
+  h.tick(QUIET_MS + 1);
+  const origError = console.error; console.error = () => {};
+  let sent;
+  try { [sent] = await h.tracker.sweep(); } finally { console.error = origError; }
+  assert.strictEqual(sent.attachment, null);
+  assert.strictEqual(h.mails.length, 1);
+  assert.strictEqual(h.mails[0].attachments, undefined);
+  assert.ok(h.mails[0].paragraphs.some((p) => p.includes('download it as a spreadsheet')));
 });

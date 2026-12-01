@@ -282,6 +282,16 @@ by `GET /api/admin/users/:id/rates`): every rate added, changed or removed in th
 days, newest first, with the value it replaced (from the correction log, else the seeded
 default it overrides), how it was changed and what the client said. Tests:
 `server/rateHistory.test.js`. Notifications carry an optional `link` column for this.
+The page scrolls to that Rate Library card, and signing in on the way (password or
+Google) still ends there.
+
+**Downloading the new rates.** The roll-up email attaches the client's rate library as an
+.xlsx, and the Rate Library card has a **Download .xlsx** button for the same file
+(`server/clientRatesExport.js`, `GET /api/admin/users/:id/rates/export`, admin only). Sheet
+*Rates* holds every active rate, the client's own first, with the rows that moved in the
+last 30 days highlighted next to the figure they replaced. Sheet *Recent changes* lists
+each addition, change and removal. Money is in the client's currency. If the file can't be
+built, the email still goes without it. Tests: `server/clientRatesExport.test.js`.
 
 ## Markup by trade, trade packages and canonical sections
 

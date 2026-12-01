@@ -13,6 +13,10 @@
 // roll-ups live in a table, not memory, so a deploy mid-edit loses nothing;
 // a sweep every minute sends whatever is due.
 //
+// The email carries the client's whole rate library as an .xlsx (changed rows
+// highlighted — clientRatesExport.js) and links to their Rate Library card on
+// Admin → Users, which has the same Download button.
+//
 // All sends are fire-and-forget: a mail failure must never break a rate save.
 // ═══════════════════════════════════════════════════════════════════════════════
 
@@ -44,7 +48,7 @@ function joinList(items) {
  * tests can run it against an in-memory database with a stub mailer; the
  * module-level functions below bind the real ones.
  */
-function createTracker({ db, mailer, logActivity, adminEmail, now = Date.now, quietMs = QUIET_MS, maxWaitMs = MAX_WAIT_MS }) {
+function createTracker({ db, mailer, logActivity, adminEmail, buildExport = null, now = Date.now, quietMs = QUIET_MS, maxWaitMs = MAX_WAIT_MS }) {
   db.exec(`CREATE TABLE IF NOT EXISTS rate_change_digests (
     user_id TEXT PRIMARY KEY,
     added INTEGER NOT NULL DEFAULT 0,
@@ -114,6 +118,16 @@ function createTracker({ db, mailer, logActivity, adminEmail, now = Date.now, qu
         .run(uuidv4(), 'rates_updated', who + ' updated their rates', detail, 'clipboard', link);
     } catch (e) { console.error('[RateChanges] notification insert failed:', e.message); }
 
+    // The new rates themselves, as a spreadsheet. If it can't be built the
+    // email still goes; the page's Download button makes the same file.
+    let attachment = null;
+    if (buildExport) {
+      try {
+        const x = await buildExport(u.id);
+        if (x && x.buffer && x.filename) attachment = { filename: x.filename, content: x.buffer };
+      } catch (e) { console.error('[RateChanges] rates spreadsheet failed for ' + u.id + ':', e.message); }
+    }
+
     try {
       await mailer.sendMail({
         platform: true,
@@ -124,14 +138,18 @@ function createTracker({ db, mailer, logActivity, adminEmail, now = Date.now, qu
         paragraphs: [
           who + (u.company ? ' (' + u.company + ')' : '') + ' — ' + u.email + ' — ' + counts + (how ? ', ' + how : '') + '.',
           'Their rate library now holds ' + plural(total, 'active rate') + '.',
+          attachment
+            ? 'Their rates are attached as a spreadsheet (' + attachment.filename + '): the rows that changed are highlighted, and the "Recent changes" tab lists each one with the figure it replaced.'
+            : 'The button below opens their rate library, where you can download it as a spreadsheet.',
           'Refresh their rates in our system so their BOQs keep pricing from their own numbers.',
         ],
         ctaText: 'See what changed',
         ctaUrl: mailer.BASE_URL + link,
+        attachments: attachment ? [attachment] : undefined,
       });
     } catch (e) { console.error('[RateChanges] admin email failed:', e.message); }
 
-    return { user_id: u.id, who, counts, how, total, link };
+    return { user_id: u.id, who, counts, how, total, link, attachment: attachment ? attachment.filename : null };
   }
 
   async function sweep(t = now()) {
@@ -164,6 +182,7 @@ function live() {
       mailer: require('./mailer'),
       logActivity: require('./activityRoutes').logActivity,
       adminEmail: process.env.ADMIN_EMAIL || 'hello@crmwizardai.com',
+      buildExport: (userId) => require('./clientRatesExport').buildClientRatesWorkbook(require('./database'), userId),
     });
   }
   return tracker;
