@@ -1176,7 +1176,7 @@ function UserActionPanel({ user, isDark, onUpdate, onClose, openRates }) {
             )}
             {importResult && (
               <div style={{ marginTop: 8, fontSize: 12, color: importResult.error ? '#EF4444' : '#10B981' }}>
-                {importResult.error ? 'Error: ' + importResult.error : 'Imported ' + importResult.imported + ' rates' + (importResult.skipped > 0 ? ', skipped ' + importResult.skipped : '')}
+                {importResult.error ? 'Error: ' + importResult.error : 'Imported ' + importResult.imported + ' rates' + (importResult.unchanged > 0 ? ', ' + importResult.unchanged + ' already up to date' : '') + (importResult.skipped > 0 ? ', skipped ' + importResult.skipped : '')}
               </div>
             )}
           </div>

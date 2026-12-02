@@ -247,7 +247,10 @@ router.post('/admin/import-rates/:clientId', authMiddleware, upload.single('file
     var imported = [];
     var skipped = [];
     var sheetsProcessed = [];
-    var skipSheets = ['index', 'summary', 'contents', 'cover', 'location factors'];
+    var unchanged = 0;
+    var skipSheets = ['index', 'summary', 'contents', 'cover', 'location factors',
+      // The admin rates download's second tab (clientRatesExport.js): a change log, not rates.
+      'recent changes'];
 
     function detectColumnsAdmin(ws) {
       var colMap = {};
@@ -270,6 +273,9 @@ router.post('/admin/import-rates/:clientId', authMiddleware, upload.single('file
             else if (/\b(rate|value|price|cost|amount)\b/i.test(v.val) && !colMap.value) colMap.value = v.col;
             else if (/\b(unit|uom|measure)\b/i.test(v.val) && !colMap.unit) colMap.unit = v.col;
             else if (/\b(note|comment|remark)\b/i.test(v.val) && !colMap.note) colMap.note = v.col;
+            // The admin rates download carries each rate's own key, so a marked-up
+            // copy updates those rows instead of adding look-alike duplicates.
+            else if (/^(code|item\s*key)$/i.test(v.val) && !colMap.code) colMap.code = v.col;
             else if (/\blabour\b/i.test(v.val) && !colMap.labour) colMap.labour = v.col;
             else if (/\bmateria/i.test(v.val) && !colMap.materials) colMap.materials = v.col;
           }
@@ -324,8 +330,12 @@ router.post('/admin/import-rates/:clientId', authMiddleware, upload.single('file
 
           if (!name || isNaN(value) || value <= 0) { if (name && name.length > 2) skipped.push(name); continue; }
 
-          var ik = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').substring(0, 100);
-          var ex = db.prepare('SELECT id FROM client_rate_library WHERE user_id=? AND category=? AND item_key=? AND is_active=1').get(targetUserId, category, ik);
+          var code = colMap.code ? String(dataRow.getCell(colMap.code).value || '').trim() : '';
+          var ik = /^[a-z0-9_]{1,100}$/.test(code) ? code : name.toLowerCase().replace(/[^a-z0-9]+/g, '_').substring(0, 100);
+          var ex = db.prepare('SELECT id, value, unit FROM client_rate_library WHERE user_id=? AND category=? AND item_key=? AND is_active=1').get(targetUserId, category, ik);
+          // A row whose figure and unit already match is left alone, so loading
+          // back a marked-up copy of their whole library only touches what moved.
+          if (ex && Number(ex.value) === value && String(ex.unit || '') === unit) { unchanged++; continue; }
           if (ex) {
             db.prepare('UPDATE client_rate_library SET value=?,unit=?,confidence=0.85,updated_at=CURRENT_TIMESTAMP WHERE id=?').run(value, unit, ex.id);
             imported.push({ name: name, value: value, action: 'updated' });
@@ -343,7 +353,7 @@ router.post('/admin/import-rates/:clientId', authMiddleware, upload.single('file
     console.log('[AdminImport] ' + imported.length + ' rates from ' + sheetsProcessed.length + ' sheets for ' + targetUser.email);
     // We loaded these ourselves — stop the reminders, but no admin alert needed.
     if (imported.length > 0) rateOnboarding.markOwnRatesAdded(targetUser, { source: 'admin_import', count: imported.length, silent: true });
-    res.json({ success: true, client: targetUser.full_name || targetUser.email, imported: imported.length, skipped: skipped.length, sheets: sheetsProcessed, rates: imported.slice(0, 20) });
+    res.json({ success: true, client: targetUser.full_name || targetUser.email, imported: imported.length, unchanged: unchanged, skipped: skipped.length, sheets: sheetsProcessed, rates: imported.slice(0, 20) });
   } catch(e) { console.error('[AdminImport]',e); res.status(500).json({error:'Import failed: '+e.message}); }
 });
 
