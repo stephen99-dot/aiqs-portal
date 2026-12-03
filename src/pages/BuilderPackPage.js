@@ -381,6 +381,26 @@ export default function BuilderPackPage() {
       return next;
     });
   }, []);
+  // A section the bill doesn't carry — a package the builder priced
+  // themselves (precast units, a crane lift, their own labour) — goes in as
+  // its own numbered section with its own lines, ahead of the provisional
+  // sums and optional extras, so it is priced and marked up like the rest.
+  const addSection = useCallback(() => {
+    const numbers = sections.map((s) => parseInt(String(s.number), 10)).filter((n) => Number.isFinite(n));
+    const number = String((numbers.length ? Math.max(...numbers) : sections.filter((s) => !isSeparateSection(s)).length) + 1);
+    const section = {
+      number, title: 'New section', provisional: false, optional: false, added: true,
+      items: [{ _id: uid(), itemRef: number + '.1', description: 'New item', unit: 'item', qty: 1, rate: 0, labour: 0, materials: 0, total: 0, unitLabour: 0, unitMaterials: 0 }],
+    };
+    const at = sections.findIndex((s) => isSeparateSection(s));
+    const next = sections.slice();
+    next.splice(at < 0 ? next.length : at, 0, section);
+    setSections(next);
+    setOpenSectionIds((m) => ({ ...m, [number]: true }));
+  }, [sections]);
+  const removeSection = useCallback((sIdx) => {
+    setSections((prev) => prev.filter((_, i) => i !== sIdx));
+  }, []);
   const resetEdits = useCallback(() => {
     setSections(JSON.parse(JSON.stringify(originalSections)));
   }, [originalSections]);
@@ -525,7 +545,7 @@ export default function BuilderPackPage() {
   // ─── Downloads ───────────────────────────────────────────────────────────
   function editsForBody() {
     return sections.map((s) => ({
-      number: s.number, title: s.title, provisional: !!s.provisional, optional: !!s.optional && !s.provisional,
+      number: s.number, title: s.title, provisional: !!s.provisional, optional: !!s.optional && !s.provisional, added: !!s.added,
       items: s.items.map((it) => ({
         itemRef: it.itemRef, description: it.description, unit: it.unit,
         qty: num(it.qty), labour: num(it.labour), materials: num(it.materials),
@@ -1145,6 +1165,11 @@ export default function BuilderPackPage() {
                         <span style={{ fontSize: 12.5, fontFamily: 'JetBrains Mono, monospace', fontWeight: 700, color: 'var(--text-primary)', minWidth: 90, textAlign: 'right' }}>
                           {fmt(sym, t.total)}
                         </span>
+                        {/* A section the builder added, or one emptied of its lines, can go again. */}
+                        {(s.added || (!isSeparateSection(s) && s.items.length === 0)) && (
+                          <button onClick={() => removeSection(sIdx)} title="Remove section" aria-label="Remove section"
+                            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', fontSize: 16, padding: '2px 4px', lineHeight: 1, minHeight: 0 }}>×</button>
+                        )}
                       </div>
                     </div>
 
@@ -1313,6 +1338,24 @@ export default function BuilderPackPage() {
                   </div>
                 );
               })}
+
+              {sections.length > 0 && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 12, flexWrap: 'wrap' }}>
+                  <button
+                    onClick={addSection}
+                    style={{
+                      background: 'none', border: '1px dashed var(--border-accent, var(--border))',
+                      borderRadius: 8, padding: '8px 14px',
+                      fontSize: 12.5, fontWeight: 700, cursor: 'pointer',
+                      color: 'var(--accent)',
+                    }}
+                  >+ Add section</button>
+                  <span style={{ fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                    Work the bill doesn’t carry — a package you priced yourself, say precast units with their supply, labour, crane and fixings —
+                    goes in as its own section with its own lines. It is marked up and totalled like the rest.
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Live preview */}
