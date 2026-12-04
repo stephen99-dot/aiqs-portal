@@ -21,6 +21,7 @@
 // StoreKit plugin: iapAvailable() is false there and the screens fall back to
 // the neutral "credits are managed in your account" notice.
 import { registerPlugin } from '@capacitor/core';
+import { App as CapApp } from '@capacitor/app';
 import { isIOS, hasPlugin } from './platform';
 import { apiFetch } from '../utils/api';
 
@@ -59,6 +60,63 @@ export function loadStore({ force = false } = {}) {
   return storePromise;
 }
 export function forgetStore() { storePromise = null; }
+
+// ── Why are there no App Store prices? ───────────────────────────────────────
+// Shown by tapping the "BOQ credits" or "Plans are managed…" notice five
+// times (AppStoreCheck). Walks the same chain as fetchStore() and says where
+// it stops, so a build without the plugin, a server without /api/apple and
+// products Apple will not hand out can be told apart on the phone itself.
+// Returns [{ ok, text }].
+export async function diagnoseStore() {
+  const out = [];
+  const say = (ok, text) => out.push({ ok, text });
+  if (!isIOS()) { say(false, 'Not running in the iPhone app.'); return out; }
+  try {
+    const info = await CapApp.getInfo();
+    say(true, 'App ' + info.version + ', build ' + info.build);
+  } catch (e) { /* version unknown */ }
+
+  if (!hasPlugin('NativePurchases')) {
+    say(false, 'This build has no App Store plugin, so it cannot sell anything. It was built from a copy of the project without it: in Terminal, cd ~/aiqs-portal, git pull, npm ci, npm run ios:sync, npx cap open ios, then Play.');
+    return out;
+  }
+  say(true, 'App Store plugin is in this build');
+
+  let server;
+  try { server = await apiFetch('/apple/products'); } catch (e) {
+    if (e && e.status === 404) say(false, 'The server has no App Store update yet (404). Deploy the latest main on Render.');
+    else say(false, 'The server did not answer: ' + ((e && e.message) || 'no connection') + '.');
+    return out;
+  }
+  if (!server || server.enabled === false) {
+    say(false, 'App Store sales are switched off on the server (APPLE_IAP_ENABLED is 0 on Render).');
+    return out;
+  }
+  const ids = [...(server.packs || []), ...(server.subscriptions || [])].map((p) => p.id);
+  say(true, 'Server ready, asking Apple for ' + ids.length + ' products');
+
+  let products = [];
+  try {
+    const res = await NativePurchases.getProducts({ productIdentifiers: ids });
+    products = ((res && res.products) || []).filter((p) => ids.includes(p.identifier));
+  } catch (e) {
+    say(false, 'Apple answered with an error: ' + ((e && (e.message || e.errorMessage)) || e) + '.');
+    return out;
+  }
+  // uk.co.theaiqs.portal.max.monthly → max.monthly
+  const short = (id) => { const m = /\.(boq\d+|max\w*\.\w+)$/.exec(id); return m ? m[1] : id; };
+  const missing = ids.filter((id) => !products.some((p) => p.identifier === id));
+  if (products.length) say(true, 'Apple has: ' + products.map((p) => short(p.identifier) + ' ' + (p.priceString || '')).join(', '));
+  if (!products.length) {
+    say(false, 'Apple returned none of the ' + ids.length + ' products. In App Store Connect check: Business → Paid Apps Agreement says Active; each product says Ready to Submit (not Missing Metadata); the product IDs match exactly. New products can take an hour to appear.');
+  } else if (missing.length) {
+    say(false, 'Apple is missing: ' + missing.map(short).join(', ') + '. Create them in App Store Connect with exactly these IDs, or finish their price and localization.');
+  } else {
+    say(true, 'All ' + ids.length + ' products found. Prices show next time the screen opens.');
+    storePromise = null;
+  }
+  return out;
+}
 
 // ── Sending a transaction to the server ──────────────────────────────────────
 // Finish (take it out of StoreKit's queue) once the server has answered for

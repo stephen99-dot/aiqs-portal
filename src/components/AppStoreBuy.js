@@ -1,7 +1,8 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { Button, useToast } from '../ui';
 import { useAuth } from '../context/AuthContext';
-import { loadStore, buy, restore } from '../native/iap';
+import { loadStore, buy, restore, diagnoseStore } from '../native/iap';
+import { isNative } from '../native/platform';
 import { openExternal } from '../native/openExternal';
 import { announceCreditsChanged } from '../utils/creditsEvents';
 import { TERMS_URL, PRIVACY_URL } from './TermsTick';
@@ -89,6 +90,43 @@ export function AppStorePacks({ compact = false, fallback = null, onBought, styl
         Paid with your Apple ID. One credit is one BOQ; credits never expire and are added to your account straight away.
       </div>
       {!compact && <AppStoreLegal />}
+    </div>
+  );
+}
+
+// Tap the wrapped notice five times to see why the App Store has nothing to
+// sell here (diagnoseStore). Hidden: nothing hints at it, and it only lists
+// facts about this build, the server and Apple's answer.
+export function AppStoreCheck({ children }) {
+  const taps = useRef([]);
+  const [lines, setLines] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    setBusy(true);
+    try { setLines(await diagnoseStore()); } catch (e) { setLines([{ ok: false, text: (e && e.message) || String(e) }]); } finally { setBusy(false); }
+  };
+  const tap = () => {
+    if (!isNative() || busy) return;
+    const now = Date.now();
+    taps.current = taps.current.filter((t) => now - t < 4000).concat(now);
+    if (taps.current.length >= 5) { taps.current = []; run(); }
+  };
+  return (
+    <div className="appstore-check-wrap">
+      <div onClick={tap}>{children}</div>
+      {(busy || lines) && (
+        <div className="appstore-check" role="status">
+          <div className="appstore-check__title">App Store check</div>
+          {busy && !lines && <div className="appstore-check__line">Checking…</div>}
+          {lines && lines.map((l, i) => (
+            <div key={i} className={'appstore-check__line' + (l.ok ? '' : ' appstore-check__line--bad')}>{l.ok ? '✓' : '✗'} {l.text}</div>
+          ))}
+          <div className="appstore-check__actions">
+            <button type="button" className="appstore-legal__link" onClick={run} disabled={busy}>{busy ? 'Checking…' : 'Check again'}</button>
+            <button type="button" className="appstore-legal__link" onClick={() => setLines(null)}>Close</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { apiFetch } from '../utils/api';
 import { withUserRef } from '../utils/stripeLinks';
 import { canShowPurchases, purchaseChannel } from '../utils/purchases';
-import { useAppStore, AppStoreLegal, RestoreButton } from '../components/AppStoreBuy';
+import { useAppStore, AppStoreLegal, RestoreButton, AppStoreCheck } from '../components/AppStoreBuy';
 import { buy as appleBuyProduct, manageSubscriptions, freeTrialText } from '../native/iap';
 import { Button, Badge, PageHeader, Modal, useToast } from '../ui';
 import MaxCharacter from '../components/max/MaxCharacter';
@@ -170,15 +170,18 @@ export default function UpgradePage() {
         </div>
       )}
 
-      {/* Inside the app: the packages described, nothing sold. */}
+      {/* Inside the app: the packages described, nothing sold. Five taps on
+          it show why the App Store has nothing to sell (AppStoreCheck). */}
       {!sell && !appleSell && !appleBilled && !(appleChannel && appStore.status === 'loading') && (
-        <div className="plans__native">
-          <LockIcon size={16} color="var(--text-muted)" />
-          <div>
-            <div className="plans__native-title">Plans are managed in your AI QS account</div>
-            <div className="plans__native-body">{subscribed ? 'Your plan and billing are looked after in your account outside the app. The app shows what is on.' : 'MAX, Scan a room and the Visualiser switch on in the app as soon as a package is on your account.'}</div>
+        <AppStoreCheck>
+          <div className="plans__native">
+            <LockIcon size={16} color="var(--text-muted)" />
+            <div>
+              <div className="plans__native-title">Plans are managed in your AI QS account</div>
+              <div className="plans__native-body">{subscribed ? 'Your plan and billing are looked after in your account outside the app. The app shows what is on.' : 'MAX, Scan a room and the Visualiser switch on in the app as soon as a package is on your account.'}</div>
+            </div>
           </div>
-        </div>
+        </AppStoreCheck>
       )}
 
       {/* The two packages */}

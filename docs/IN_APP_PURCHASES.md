@@ -159,6 +159,26 @@ Builds 1.1.0 and older have no StoreKit. They keep showing the plain
 "credits are managed in your account" notice, even after a live update, until
 the customer updates the app.
 
+### No prices in the app? Tap five times
+
+If the app shows the plain *"BOQ credits — your balance updates
+automatically…"* box (dashboard, Submit Drawings) or *"Plans are managed in
+your AI QS account"* (Plans page) instead of App Store prices, **tap that box
+five times quickly**. An **App Store check** opens under it and says where
+the chain stops:
+
+| It says | What to do |
+|---|---|
+| ✗ This build has no App Store plugin | Xcode built an older copy of the project. Quit Xcode, then `cd ~/aiqs-portal`, `git pull`, `npm ci`, `npm run ios:sync`, `npx cap open ios`, and press Play again |
+| ✗ The server has no App Store update yet (404) | Render is not running the latest `main`: deploy it |
+| ✗ App Store sales are switched off on the server | Remove `APPLE_IAP_ENABLED=0` on Render |
+| ✗ Apple returned none of the 8 products | Business → Paid Apps Agreement must say **Active**; every product must say **Ready to Submit**, not Missing Metadata; new products can take an hour to appear |
+| ✗ Apple is missing: max.monthly, … | Those products are not set up yet (step 3 or 4), or their ID has a typo |
+| ✓ All 8 products found | Leave the screen and open it again |
+
+Nothing hints that the check exists, and it only states facts about the
+build, the server and Apple's answer, so it can stay in the App Store build.
+
 ### 9. Optional settings on Render
 
 None are needed: the defaults are right.

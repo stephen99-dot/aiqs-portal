@@ -329,6 +329,12 @@
 .appstore-packs__fine { font-size: 0.76rem; color: var(--text-muted); line-height: 1.45; }
 .appstore-legal { font-size: 0.76rem; color: var(--text-muted); }
 .appstore-legal__link { background: none; border: 0; padding: 0; font: inherit; color: var(--text-secondary); text-decoration: underline; cursor: pointer; }
+.appstore-check-wrap { min-width: 0; }
+.appstore-check { margin-top: 10px; padding: 12px 14px; border-radius: 10px; border: 1px dashed var(--border); background: var(--bg-card); font-size: 0.8rem; line-height: 1.5; color: var(--text-secondary); display: flex; flex-direction: column; gap: 6px; }
+.appstore-check__title { font-weight: 700; color: var(--text-primary); }
+.appstore-check__line { overflow-wrap: anywhere; }
+.appstore-check__line--bad { color: var(--danger); font-weight: 600; }
+.appstore-check__actions { display: flex; gap: 16px; }
 @media (max-width: 520px) {
   .appstore-packs--compact .appstore-packs__list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

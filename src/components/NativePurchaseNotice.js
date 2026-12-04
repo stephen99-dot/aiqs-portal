@@ -1,7 +1,7 @@
 import React from 'react';
 import { CreditCardIcon } from './Icons';
 import { purchaseChannel } from '../utils/purchases';
-import { AppStorePacks } from './AppStoreBuy';
+import { AppStorePacks, AppStoreCheck } from './AppStoreBuy';
 
 // Shown inside the app where the website shows Stripe buy buttons.
 //
@@ -11,7 +11,8 @@ import { AppStorePacks } from './AppStoreBuy';
 // nothing more: no link, no price, and no mention of buying anywhere else,
 // which Apple's reviewers reject under guideline 3.1.1.
 export default function NativePurchaseNotice({ compact = false, style, onBought }) {
-  const notice = <BalanceNotice compact={compact} style={style} />;
+  // Five taps on it show why there is nothing to buy (AppStoreCheck).
+  const notice = <AppStoreCheck><BalanceNotice compact={compact} style={style} /></AppStoreCheck>;
   if (purchaseChannel() === 'apple') return <AppStorePacks compact={compact} style={style} onBought={onBought} fallback={notice} />;
   return notice;
 }
