@@ -60,8 +60,8 @@ For each one:
    the price point nearest the website price. Apple fills in every other
    country; leave those as they are.
 3. **App Store Localization → English (U.K.):** the display name above, and a
-   description such as *"Five bills of quantities, each priced from the
-   drawings you upload."*
+   description such as *"Five BOQs priced from your drawings"*. Apple
+   allows 30 characters for the name and 45 for the description.
 4. **Review Information:** a screenshot of the purchase screen (the "Need more
    BOQs?" sheet in the app; a simulator screenshot is fine), and a note:
    *"One credit is spent each time the customer submits drawings in the app
@@ -80,7 +80,7 @@ For each one:
 | MAX monthly | `uk.co.theaiqs.portal.max.monthly` | 1 month | AI QS MAX | £59.99 |
 | MAX yearly | `uk.co.theaiqs.portal.max.yearly` | 1 year | AI QS MAX (yearly) | £599.99 |
 | MAX + Visualiser monthly | `uk.co.theaiqs.portal.maxvis.monthly` | 1 month | AI QS MAX + Visualiser | £79.99 |
-| MAX + Visualiser yearly | `uk.co.theaiqs.portal.maxvis.yearly` | 1 year | AI QS MAX + Visualiser (yearly) | £799.99 |
+| MAX + Visualiser yearly | `uk.co.theaiqs.portal.maxvis.yearly` | 1 year | MAX + Visualiser (yearly) | £799.99 |
 
    Keep each yearly price at about ten times its monthly one: the Plans page
    says "2 months free" next to Yearly.
@@ -91,7 +91,8 @@ For each one:
    at the next renewal. Apple handles the refund or charge for the
    difference.
 4. For each subscription: price (as above), English (U.K.) localization
-   (display name and a one-line description), and a review screenshot of the
+   (display name, up to 30 characters, and a description of up to 45, such
+   as *"Price small jobs from your own rates"*), and a review screenshot of the
    Plans page in the app.
 5. **Free trial:** on each subscription, **Subscription Prices → + → Create
    Introductory Offer**: all countries, starting today, no end date, type
