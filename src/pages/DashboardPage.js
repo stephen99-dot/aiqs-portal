@@ -97,7 +97,10 @@ function UsageBar({ usage, user }) {
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <Badge tone="warning" size="sm"><ZapIcon size={11} color="currentColor" /> Pay As You Go</Badge>
             <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
-              <strong style={{ color: 'var(--text-primary)' }}>{remaining}</strong> BOQ{remaining !== 1 ? 's' : ''} available · {sale ? <>Black Friday: from {gbp(29.45)} per BOQ</> : <>{gbp(150)} per BOQ</>}
+              <strong style={{ color: 'var(--text-primary)' }}>{remaining}</strong> BOQ{remaining !== 1 ? 's' : ''} available
+              {/* The website's price (and its sales) only where it can be paid:
+                  in the app the App Store packs below show Apple's own. */}
+              {canShowPurchases() && (sale ? <> · Black Friday: from {gbp(29.45)} per BOQ</> : <> · {gbp(150)} per BOQ</>)}
             </span>
           </div>
           <BuyBoqButtons user={user} compact />
