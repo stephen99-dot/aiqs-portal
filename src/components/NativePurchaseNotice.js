@@ -1,11 +1,22 @@
 import React from 'react';
 import { CreditCardIcon } from './Icons';
+import { purchaseChannel } from '../utils/purchases';
+import { AppStorePacks } from './AppStoreBuy';
 
-// Shown inside the iOS app where the website shows Stripe buy buttons. No
-// link, no price, and no mention of buying anywhere else — Apple's reviewers
-// reject all three under guideline 3.1.1. It states a fact about the balance
-// and nothing more.
-export default function NativePurchaseNotice({ compact = false, style }) {
+// Shown inside the app where the website shows Stripe buy buttons.
+//
+// On an iOS build with StoreKit it is the App Store packs (Apple's prices,
+// Apple's purchase sheet). Anywhere else — an older build, Android, or the App
+// Store having nothing to offer — it states a fact about the balance and
+// nothing more: no link, no price, and no mention of buying anywhere else,
+// which Apple's reviewers reject under guideline 3.1.1.
+export default function NativePurchaseNotice({ compact = false, style, onBought }) {
+  const notice = <BalanceNotice compact={compact} style={style} />;
+  if (purchaseChannel() === 'apple') return <AppStorePacks compact={compact} style={style} onBought={onBought} fallback={notice} />;
+  return notice;
+}
+
+function BalanceNotice({ compact, style }) {
   return (
     <div style={{
       display: 'flex', alignItems: 'flex-start', gap: 10,

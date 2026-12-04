@@ -34,8 +34,14 @@ function longDate(iso) {
 
 function priceText(sub) {
   const plan = plans.PLANS[sub.plan];
+  // Bought in the iPhone app: Apple's price in the buyer's own currency.
+  if (sub.billed_by === 'apple') {
+    const per = sub.interval === 'year' ? ' a year' : ' a month';
+    return (sub.price_text ? sub.price_text + per : (sub.interval === 'year' ? 'Yearly' : 'Monthly')) + ', billed by Apple';
+  }
   return sub.interval === 'year' ? `£${plan.yearly_gbp} a year (two months free)` : `£${plan.monthly_gbp} a month`;
 }
+const APPLE_CANCEL = 'On your iPhone: Settings &#8594; your name &#8594; Subscriptions &#8594; AI QS.';
 
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 
@@ -90,7 +96,7 @@ function planBox(sub) {
         row('Your plan', esc(plan.name)),
         row('Free until', ends ? esc(ends) : 'the end of your free trial'),
         row('Then', esc(priceText(sub)) + (ends ? `, from ${esc(ends)}` : '')),
-        row('To stop', 'Cancel on the Plans page before then and you pay nothing.', true),
+        row('To stop', sub.billed_by === 'apple' ? 'Cancel before then and you pay nothing. ' + APPLE_CANCEL : 'Cancel on the Plans page before then and you pay nothing.', true),
       ]
     : [
         row('Your plan', esc(plan.name)),
@@ -191,7 +197,9 @@ function startedEmail({ user, sub }) {
             </table>
           </td></tr>
           <tr><td style="padding:24px 0 0;border-top:1px solid #E2E8F0;font-family:${FONT};font-size:13px;line-height:1.6;color:#64748B;">
-            MAX is in the portal and the AI QS app on iPhone &amp; Android &#8212; sign in with this email. Change or cancel your plan any time on the <a href="${portal}/upgrade" style="color:#B45309;font-weight:600;">Plans page</a>.
+            MAX is in the portal and the AI QS app on iPhone &amp; Android &#8212; sign in with this email. ${sub.billed_by === 'apple'
+              ? 'You subscribed through the App Store, so Apple bills it: change or cancel it any time ' + APPLE_CANCEL.replace(/^On/, 'on')
+              : `Change or cancel your plan any time on the <a href="${portal}/upgrade" style="color:#B45309;font-weight:600;">Plans page</a>.`}
           </td></tr>`;
   const preheader = trial && ends
     ? `MAX is unlocked on your account and free until ${ends}.`

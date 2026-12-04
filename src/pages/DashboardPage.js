@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { apiFetch } from '../utils/api';
 import { withUserRef } from '../utils/stripeLinks';
 import { canShowPurchases } from '../utils/purchases';
+import { CREDITS_CHANGED } from '../utils/creditsEvents';
 import NativePurchaseNotice from '../components/NativePurchaseNotice';
 import AskMaxBox from '../components/max/AskMaxBox';
 import LearnCard from '../components/learn/LearnCard';
@@ -416,7 +417,9 @@ export default function DashboardPage() {
     // they switch back instead of having to hard-refresh.
     function onFocus() { load(false); }
     window.addEventListener('focus', onFocus);
-    return () => { cancelled = true; window.removeEventListener('focus', onFocus); };
+    // …and when a pack is bought in the app (App Store), at once.
+    window.addEventListener(CREDITS_CHANGED, onFocus);
+    return () => { cancelled = true; window.removeEventListener('focus', onFocus); window.removeEventListener(CREDITS_CHANGED, onFocus); };
   }, []);
 
   async function dismissOnboardingBanner() {

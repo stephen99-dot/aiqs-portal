@@ -1,0 +1,229 @@
+# In-app purchases on iPhone
+
+Inside the iOS app, BOQ credit packs and the two MAX packages are sold
+through Apple (StoreKit 2). The website keeps selling through Stripe, exactly
+as before. App Store rule 3.1.1 does not allow the app to send anyone to
+Stripe for something used in the app, so in the app it is Apple or nothing.
+
+This page has two halves: **what you do in App Store Connect** (once, about
+an hour), and **how it works** (for whoever changes it later).
+
+---
+
+## Part 1: App Store Connect, step by step
+
+Do these in order. Nothing can be bought, even by a tester, until step 1 is
+done.
+
+### 1. Paid Apps Agreement, bank and tax
+
+App Store Connect → **Business** (it was "Agreements, Tax, and Banking").
+
+1. Accept the **Paid Apps Agreement** (the Account Holder must do this).
+2. Add the bank account Apple pays into.
+3. Fill in the tax forms (a UK company completes the US W-8BEN-E; Apple's
+   form walks you through it).
+
+The agreement shows **Active** when all three are done. Until it does,
+StoreKit returns no products and the app quietly shows the old "credits are
+managed in your account" notice instead of the buy buttons.
+
+### 2. Apple's commission: join the Small Business Program
+
+Apple keeps **30%** of each sale, or **15%** if you are in the App Store
+Small Business Program (under US$1 million a year in App Store sales).
+Apply at developer.apple.com → App Store → Small Business Program. It takes
+effect from the next fiscal month after approval, so apply now.
+
+UK App Store prices include VAT, which Apple pays over for you. A £59.99
+subscription is £49.99 before VAT; at 15% you receive about £42.49.
+
+### 3. The four BOQ packs (In-App Purchases page)
+
+The page in your screenshot: **Monetization → In-App Purchases → Create** (+).
+Make four, all **Consumable**:
+
+| Reference name | Product ID (type exactly) | Display name | Suggested price |
+|---|---|---|---|
+| BOQ pack 1 | `uk.co.theaiqs.portal.boq1` | 1 BOQ credit | £149.99 |
+| BOQ pack 5 | `uk.co.theaiqs.portal.boq5` | 5 BOQ credits | £349.99 |
+| BOQ pack 10 | `uk.co.theaiqs.portal.boq10` | 10 BOQ credits | £579.99 |
+| BOQ pack 20 | `uk.co.theaiqs.portal.boq20` | 20 BOQ credits | £979.99 |
+
+**A product ID can never be used again, even after you delete it.** A typo
+means a new ID and a code change, so copy them from this table.
+
+For each one:
+
+1. **Availability:** all countries, or just the United Kingdom.
+2. **Price Schedule → Add Pricing:** base country United Kingdom, then pick
+   the price point nearest the website price. Apple fills in every other
+   country; leave those as they are.
+3. **App Store Localization → English (U.K.):** the display name above, and a
+   description such as *"Five bills of quantities, each priced from the
+   drawings you upload."*
+4. **Review Information:** a screenshot of the purchase screen (the "Need more
+   BOQs?" sheet in the app; a simulator screenshot is fine), and a note:
+   *"One credit is spent each time the customer submits drawings in the app
+   for a bill of quantities. The BOQ is delivered back in the app."*
+
+### 4. The MAX packages (Subscriptions page)
+
+**Monetization → Subscriptions.**
+
+1. **Create a subscription group** called `AI QS MAX`. Under the group's
+   **App Store Localization**, set the display name to *AI QS MAX*.
+2. In that group, create four subscriptions:
+
+| Reference name | Product ID (type exactly) | Duration | Display name | Suggested price |
+|---|---|---|---|---|
+| MAX monthly | `uk.co.theaiqs.portal.max.monthly` | 1 month | AI QS MAX | £59.99 |
+| MAX yearly | `uk.co.theaiqs.portal.max.yearly` | 1 year | AI QS MAX (yearly) | £599.99 |
+| MAX + Visualiser monthly | `uk.co.theaiqs.portal.maxvis.monthly` | 1 month | AI QS MAX + Visualiser | £79.99 |
+| MAX + Visualiser yearly | `uk.co.theaiqs.portal.maxvis.yearly` | 1 year | AI QS MAX + Visualiser (yearly) | £799.99 |
+
+   Keep each yearly price at about ten times its monthly one: the Plans page
+   says "2 months free" next to Yearly.
+
+3. **Levels:** on the group page, drag both **MAX + Visualiser** subscriptions
+   to the top (level 1) and both **MAX** ones below them (level 2). Moving up
+   a level is then an upgrade that starts at once; moving down takes effect
+   at the next renewal. Apple handles the refund or charge for the
+   difference.
+4. For each subscription: price (as above), English (U.K.) localization
+   (display name and a one-line description), and a review screenshot of the
+   Plans page in the app.
+5. **Free trial:** on each subscription, **Subscription Prices → + → Create
+   Introductory Offer**: all countries, starting today, no end date, type
+   **Free**, duration **1 week**. The app reads the trial from Apple and says
+   "7 days free" by itself. (The Stripe trial on the website is set
+   separately, by `MAX_TRIAL_DAYS`.)
+
+### 5. Tell Apple where to send renewals and refunds
+
+**General → App Information → App Store Server Notifications.**
+
+* **Production Server URL:** `https://aiqs-portal.onrender.com/api/apple/notifications`
+* **Sandbox Server URL:** the same URL
+* **Version:** Version 2
+
+Apple then tells the portal about every renewal, cancellation, failed
+payment, refund and expiry. Each one is checked against Apple's signature
+before anything changes. To check the link works, use **Request a Test
+Notification** on the same page; the Render log shows
+`test notification received`.
+
+No shared secret or API key is needed.
+
+### 6. Terms of Use and Privacy Policy
+
+Apple rejects subscription apps without both:
+
+* **Privacy Policy URL** (App Privacy page): `https://theaiqs.co.uk/privacy.html`
+* **Terms of Use:** add this line to the end of the App Store description:
+  `Terms of Use: https://theaiqs.co.uk/terms.html`
+
+The app already links to both under every buy button.
+
+### 7. A sandbox tester
+
+**Users and Access → Sandbox → Test Accounts → +.** Use an email address
+that has never been an Apple ID. On your iPhone, sign in to it under
+**Settings → Developer → Sandbox Apple Account** (Developer appears once
+Xcode has installed a build on the phone).
+
+TestFlight builds also buy in the sandbox, with your normal Apple ID. Nothing
+is charged in the sandbox, and subscriptions renew every few minutes rather
+than every month, so a whole subscription's life can be watched in an hour.
+Sandbox purchases are marked **[sandbox]** in the admin notifications.
+
+### 8. Build, submit and switch on live updates
+
+The app needs a new build because it gains the StoreKit plugin.
+
+1. On the Mac: `git pull`, `npm ci`, `npm run ios:sync`, `npx cap open ios`.
+2. In Xcode: **Signing & Capabilities → + Capability → In-App Purchase**.
+   Set the version to **1.2.0** and raise the build number.
+3. Archive and upload as usual (IOS_APP.md §8).
+4. In App Store Connect create version **1.2.0**. On its page, under
+   **In-App Purchases and Subscriptions**, add all eight products. The first
+   in-app purchases have to be submitted together with an app version.
+5. **App Review notes:** the demo account, and *"BOQ credits and the MAX
+   subscriptions are on the Plans page (menu → Upgrade to MAX) and on Submit
+   Drawings when the account has no credits."*
+6. Submit for review.
+7. Once Apple approves it, add the new build number to
+   `APP_LIVE_UPDATE_BUILDS` on Render (IOS_APP.md §10).
+
+Builds 1.1.0 and older have no StoreKit. They keep showing the plain
+"credits are managed in your account" notice, even after a live update, until
+the customer updates the app.
+
+### 9. Optional settings on Render
+
+None are needed: the defaults are right.
+
+| Variable | Default | Use |
+|---|---|---|
+| `APPLE_IAP_ENABLED` | on | `0` hides every App Store buy button in the app at once |
+| `APPLE_ALLOW_SANDBOX` | on | `0` refuses sandbox purchases. Leave on: App Review buys in the sandbox, and a purchase that does nothing gets the app rejected |
+| `APPLE_BUNDLE_ID` | `uk.co.theaiqs.portal` | only if the bundle ID ever changes |
+| `APPLE_PRODUCT_PREFIX` | the bundle ID | only if the product IDs were made with another prefix |
+
+---
+
+## Part 2: How it works
+
+```
+iPhone app                                  Portal (Render)                    Apple
+──────────                                  ───────────────                    ─────
+GET /api/apple/products  ─────────────────► product ids + appAccountToken
+StoreKit purchase sheet  ─────────────────────────────────────────────────────► charges the Apple ID
+signed transaction (JWS) ─► POST /api/apple/purchase
+                             verify Apple's signature (appleJws.js)
+                             credits → users.free_credits
+                             MAX → users.max_plan*  (max_subscription_id = 'apple:<original id>')
+finishTransaction ◄─────────  200
+                            POST /api/apple/notifications ◄──────────────────── renewals, refunds, expiry
+```
+
+**Files**
+
+| File | Does |
+|---|---|
+| `server/appleJws.js` | Verifies Apple's signed data: chain to Apple Root CA - G3 (pinned by fingerprint), Apple's marker extensions, dates, the ES256 signature. Node crypto only. |
+| `server/appleIap.js` | The catalogue, who owns a transaction, credits, refunds, the MAX plan, the notification types |
+| `server/appleRoutes.js` | `/api/apple/products`, `/purchase`, `/restore`, `/notifications` |
+| `server/appleIap.test.js`, `server/appleJws.test.js` | Tests, signed with a throwaway chain in `server/fixtures/apple-test-chain/` |
+| `src/native/iap.js` | StoreKit through `@capgo/native-purchases`: buy, finish only after the server answers, resend anything unfinished on launch, restore, manage |
+| `src/components/AppStoreBuy.js` | The pack buttons, Restore purchases, the Terms and Privacy links |
+| `src/utils/purchases.js` | `purchaseChannel()`: `stripe` on the website, `apple` in an app build with StoreKit, `none` in an older one |
+
+**Rules it keeps**
+
+* **Nothing is lost.** A transaction is finished in StoreKit only after the
+  portal has applied it. If the reply never arrives (no signal, the app
+  closed), StoreKit hands it back on the next launch and it is sent again.
+  Apple's own notification (`ONE_TIME_CHARGE`, `SUBSCRIBED`) gets there
+  either way.
+* **Nothing is applied twice.** Every Apple transaction id is recorded once in
+  `apple_transactions`, and every notification id in `apple_notifications`.
+* **The right account.** The app passes StoreKit a UUID for the signed-in
+  account (`users.apple_account_token`; for most accounts this is the
+  account id), so every transaction names who bought it. A subscription
+  stays with the account that bought it: signing in to a second AI QS account
+  with the same Apple ID and tapping Restore does not unlock it twice.
+* **Apple and Stripe stay apart.** A plan bought in the app is billed by
+  Apple: the website's Change/Cancel buttons answer "manage it on your
+  iPhone" (`APPLE_BILLED`), and an old Stripe subscription ending cannot
+  switch it off. If someone ends up paying both, the admin email says so.
+* **Refunds.** A refunded pack takes its credits back (never below zero; the
+  email says if some were already used). A refunded or revoked subscription
+  ends the plan at once.
+* **Billing problems.** If Apple has a grace period on, MAX stays on as
+  *Payment due* while Apple retries the card, then ends if it never succeeds.
+
+**Admin.** Every App Store sale, refund and unmatched purchase comes to the
+admin inbox and the bell, like a Stripe sale. App Store money is paid by
+Apple with your other App Store proceeds (monthly, less commission). It
+never appears in Stripe.

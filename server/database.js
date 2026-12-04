@@ -1187,6 +1187,10 @@ const migrations = [
   // Which route a mail_log send took: 'google' / 'microsoft' (the builder's
   // connected mailbox) or 'shared' (the AI QS SMTP account). See mailer.js.
   { column: 'sent_via', table: 'mail_log', sql: "ALTER TABLE mail_log ADD COLUMN sent_via TEXT" },
+  // In-app purchases on iPhone (appleIap.js): the UUID the app hands StoreKit
+  // as appAccountToken, so every Apple transaction names the account that
+  // bought it. Set the first time the app asks for the catalogue.
+  { column: 'apple_account_token', table: 'users', sql: 'ALTER TABLE users ADD COLUMN apple_account_token TEXT' },
 ];
 
 for (const { column, table, sql } of migrations) {
@@ -1303,6 +1307,47 @@ try {
   `);
 } catch (err) {
   console.log('authorized_emails table:', err.message);
+}
+
+// In-app purchases on iPhone (appleIap.js). Every Apple transaction the
+// server has acted on, once: the BOQ credits it added (and took back on a
+// refund) or the MAX subscription it belongs to. original_transaction_id ties
+// a subscription's renewals together and to the account that first bought it.
+// apple_notifications makes App Store Server Notifications idempotent.
+try {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS apple_transactions (
+      transaction_id TEXT PRIMARY KEY,
+      original_transaction_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      product_id TEXT NOT NULL,
+      kind TEXT NOT NULL,                   -- credits | subscription
+      credits INTEGER DEFAULT 0,            -- credits added (pack size x quantity)
+      plan TEXT,                            -- max | max_visualiser
+      interval TEXT,                        -- month | year
+      environment TEXT,                     -- Production | Sandbox
+      price_milli INTEGER,                  -- Apple's price in milliunits
+      currency TEXT,
+      purchase_date TEXT,
+      expires_date TEXT,
+      revoked_at TEXT,
+      refunded_credits INTEGER DEFAULT 0,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_apple_tx_original ON apple_transactions(original_transaction_id);
+    CREATE INDEX IF NOT EXISTS idx_apple_tx_user ON apple_transactions(user_id);
+    CREATE TABLE IF NOT EXISTS apple_notifications (
+      notification_uuid TEXT PRIMARY KEY,
+      type TEXT,
+      subtype TEXT,
+      transaction_id TEXT,
+      outcome TEXT,
+      received_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+  `);
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_apple_token ON users(apple_account_token)');
+} catch (err) {
+  console.log('apple purchase tables:', err.message);
 }
 
 // Rename projects that got the auto-generated "<type> — <date>" title even

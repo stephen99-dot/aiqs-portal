@@ -19,7 +19,7 @@ import BlackFridayPopup from './BlackFriday';
 import { CountryPromptModal, CountrySettingsModal, useCountries } from './CountryPicker';
 import DeleteAccountModal from './DeleteAccountModal';
 import { selectionChanged } from '../native/haptics';
-import { canShowPurchases } from '../utils/purchases';
+import { canBuy } from '../utils/purchases';
 import { pushAvailable, sendTestPush } from '../native/push';
 
 // Nav groups ("Settings") — expandable parents containing workflow pages.
@@ -117,8 +117,9 @@ export default function Layout() {
     { path: '/chat', label: 'AI Chat', Icon: ChatIcon },
     // Short videos of the portal doing each thing, ticked off as they go.
     { path: '/learn', label: 'How-to videos', Icon: PlayIcon },
-    // The MAX packages, for accounts without one. Website only: the iOS app
-    // sells nothing (App Store rule 3.1.1), so there it has no entry.
+    // The MAX packages, for accounts without one. On the website (Stripe) and
+    // in an iOS build with StoreKit (App Store); an app build without it sells
+    // nothing (App Store rule 3.1.1), so there it has no entry.
     { path: '/upgrade', label: 'Upgrade to MAX', Icon: SparklesIcon, upsell: true, clientOnly: true },
     { group: 'settings', label: 'Settings', Icon: SettingsIcon, children: settingsChildren, tour: 'settings' },
     { path: '/admin/submissions', label: 'Submissions Inbox', Icon: ClientsIcon, adminOnly: true, badge: 'New' },
@@ -130,7 +131,7 @@ export default function Layout() {
     if (item.adminOnly && !isAdmin) return false;
     if (item.clientOnly && isAdmin) return false;
     if (item.maxOnly && !maxEnabled) return false;
-    if (item.upsell && (maxEnabled || !canShowPurchases())) return false;
+    if (item.upsell && (maxEnabled || !canBuy())) return false;
     return true;
   });
 

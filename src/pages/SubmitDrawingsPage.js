@@ -3,7 +3,8 @@ import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch, apiUpload } from '../utils/api';
 import { withUserRef } from '../utils/stripeLinks';
-import { canShowPurchases } from '../utils/purchases';
+import { canShowPurchases, canBuy } from '../utils/purchases';
+import { useCreditsChanged } from '../utils/creditsEvents';
 import NativePurchaseNotice from '../components/NativePurchaseNotice';
 import {
   UploadIcon, XIcon, PaperclipIcon, FileTextIcon, FileImageIcon,
@@ -165,6 +166,8 @@ export default function SubmitDrawingsPage() {
   useEffect(() => {
     apiFetch('/credits').then(setCredits).catch(() => {});
   }, []);
+  // A pack bought in the app (App Store): re-read the balance at once.
+  useCreditsChanged(() => { apiFetch('/credits').then(setCredits).catch(() => {}); });
 
   // Handed over by MAX (a job over the small-job limit, or "send this to the
   // team"): the brief, type of work and site arrive in the query string so the
@@ -708,9 +711,9 @@ export default function SubmitDrawingsPage() {
           <div style={{ fontSize: '0.9rem', color: 'var(--text-muted)', lineHeight: 1.55, marginBottom: 14 }}>
             You're out of BOQ credits.
           </div>
-          <NativePurchaseNotice />
+          <NativePurchaseNotice onBought={() => setShowTopUpModal(false)} />
           <Button variant="ghost" size="sm" full style={{ marginTop: 12 }} onClick={() => setShowTopUpModal(false)}>
-            OK
+            {canBuy() ? 'Maybe later' : 'OK'}
           </Button>
         </Modal>
       )}
@@ -785,7 +788,7 @@ export default function SubmitDrawingsPage() {
 
       {/* Persistent floating offer — always reachable when credits are out.
           Bespoke pulsing pill, deliberately kept inline. */}
-      {noCredits && !showTopUpModal && !submitting && canShowPurchases() && (
+      {noCredits && !showTopUpModal && !submitting && canBuy() && (
         <button
           type="button"
           onClick={() => setShowTopUpModal(true)}
