@@ -206,6 +206,13 @@ function fromStripe(subscription) {
 function syncFromStripe(user, subscription) {
   const sub = fromStripe(subscription);
   if (!sub) return null;
+  // A plan billed by Apple (in-app purchase on iPhone, appleIap.js) is not
+  // Stripe's to end: an old Stripe subscription found by email going dead
+  // must not switch off what the builder is paying Apple for.
+  if (billedBy(user) === 'apple' && isSubscribed(user) && user.max_subscription_id !== subscription.id && !LIVE_STATUSES.includes(subscription.status)) {
+    console.log(`[MAX plans] ignoring ${subscription.status} Stripe subscription ${subscription.id} — ${user.email}'s plan is billed by Apple`);
+    return null;
+  }
   if (LIVE_STATUSES.includes(subscription.status)) return activate(user, sub);
   if (DEAD_STATUSES.includes(subscription.status)) { deactivate(user, subscription.status); return { plan: null, status: subscription.status }; }
   console.log(`[MAX plans] subscription ${subscription.id} is ${subscription.status} — leaving ${user.email} unchanged`);
@@ -218,6 +225,14 @@ function parseOverrides(raw) {
   try { const o = JSON.parse(raw); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; }
 }
 
+// Who bills the plan: 'apple' (bought in the iPhone app — the subscription
+// id is 'apple:' + Apple's original transaction id) or 'stripe'.
+function billedBy(user) {
+  const id = user && user.max_subscription_id ? String(user.max_subscription_id) : '';
+  if (!id) return null;
+  return id.startsWith('apple:') ? 'apple' : 'stripe';
+}
+
 // A paid plan that is currently live on the account.
 function isSubscribed(user) {
   return !!(user && user.max_plan && PLANS[user.max_plan] && LIVE_STATUSES.includes(user.max_plan_status || 'active'));
@@ -226,7 +241,7 @@ function isSubscribed(user) {
 // What the account can do and why. `user` is a users row (role, feature_overrides,
 // max_plan, max_plan_status, …) — req.user carries these columns.
 function entitlements(user) {
-  if (!user) return { max: false, visualiser: false, source: null, plan: null, status: null, interval: null, renews_at: null, cancels_at: null };
+  if (!user) return { max: false, visualiser: false, source: null, plan: null, status: null, interval: null, renews_at: null, cancels_at: null, billed_by: null };
   const o = parseOverrides(user.feature_overrides);
   const subscribed = isSubscribed(user);
   const plan = subscribed ? user.max_plan : null;
@@ -244,6 +259,7 @@ function entitlements(user) {
     renews_at: subscribed ? user.max_plan_renews_at || null : null,
     cancels_at: subscribed ? user.max_plan_cancels_at || null : null,
     visualiser_source: admin ? 'admin' : (subscribed && PLANS[plan].visualiser) ? 'subscription' : o.visualiser === true ? 'grant' : null,
+    billed_by: subscribed ? billedBy(user) : null,
   };
 }
 
@@ -305,5 +321,5 @@ module.exports = {
   PLANS, PLAN_KEYS, INTERVALS, LIVE_STATUSES, DEAD_STATUSES, TRIAL_DAYS, trialDays,
   catalogue, paymentLinks, linksConfigured, priceIds, configuredPriceIds,
   planForPrice, planForSubscription, fromStripe, activate, deactivate, syncFromStripe,
-  isSubscribed, entitlements, setVisualiserGrant, hasVisualiserGrant, subscriberCounts, backfillVisualiserGrants,
+  isSubscribed, billedBy, entitlements, setVisualiserGrant, hasVisualiserGrant, subscriberCounts, backfillVisualiserGrants,
 };

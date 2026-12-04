@@ -46,6 +46,9 @@
       "autoDeleteFailed": true,
       "autoDeletePrevious": true,
       "resetWhenUpdate": true
+    },
+    "NativePurchases": {
+      "autoFinishTransactions": false
     }
   }
 }

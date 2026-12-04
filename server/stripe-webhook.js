@@ -745,3 +745,7 @@ function updateUserPlan(email, plan, msgQuota, boqQuota, subscriptionId, cycleSt
     .run(plan, msgQuota, boqQuota, subscriptionId, cycleStart, user.id);
   return user;
 }
+
+// The buyer's purchase confirmation, also sent for packs bought in the iPhone
+// app (appleIap.js).
+module.exports.sendPurchaseEmail = sendPurchaseEmail;

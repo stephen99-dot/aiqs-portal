@@ -16,6 +16,9 @@
 //   • keeps the app's screens in step with the website (liveUpdate.js)
 //   • registers for push notifications once signed in, and opens the project
 //     a tapped notification is about (push.js)
+//   • once signed in, hands the server any App Store purchase it has not
+//     seen yet — one whose reply never arrived, an Ask to Buy approved
+//     later — and listens for more while the app is open (iap.js)
 import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { App as CapApp } from '@capacitor/app';
@@ -26,6 +29,8 @@ import { isNative, platform } from './platform';
 import { openExternal, isExternalHref, opensAnotherApp } from './openExternal';
 import { confirmReady, checkForNewBundle } from './liveUpdate';
 import { listenForPush, enablePushForUser } from './push';
+import { iapAvailable, syncUnfinished, listenForTransactions } from './iap';
+import { announceCreditsChanged } from '../utils/creditsEvents';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 
@@ -118,6 +123,21 @@ export default function NativeBridge() {
     if (!isNative() || !userId) return undefined;
     const t = setTimeout(() => { enablePushForUser(); }, 1500);
     return () => clearTimeout(t);
+  }, [userId]);
+
+  // App Store purchases StoreKit still holds, and any that arrive while the
+  // app is open. Only signed in: the server needs to know whose they are.
+  useEffect(() => {
+    if (!userId || !iapAvailable()) return undefined;
+    const applied = (results) => {
+      const list = Array.isArray(results) ? results : [results];
+      if (!list.some((r) => r && (r.state === 'granted' || r.state === 'started' || r.state === 'renewed'))) return;
+      announceCreditsChanged({});
+      latest.current.refreshUser();
+    };
+    const stop = listenForTransactions(applied);
+    const t = setTimeout(() => { syncUnfinished().then(applied).catch(() => {}); }, 2500);
+    return () => { clearTimeout(t); stop(); };
   }, [userId]);
 
   // Foreground → refresh the account.

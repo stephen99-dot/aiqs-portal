@@ -165,6 +165,10 @@ app.use('/api/surveys', require('./roomSurveyRoutes'));
 // resume, customer portal. Buying is a Stripe Payment Link; the webhook above
 // writes the plan onto the account. See maxPlans.js and billingRoutes.js.
 app.use('/api/billing', require('./billingRoutes'));
+// In-app purchases on iPhone: BOQ packs and the MAX packages bought through
+// Apple, and App Store Server Notifications (renewals, refunds, expiry) at
+// /api/apple/notifications. See appleIap.js.
+app.use('/api/apple', require('./appleRoutes'));
 // Black Friday 2026: the deals and a Stripe Checkout stamped with the credits.
 app.use('/api/black-friday', require('./blackFriday').router);
 // …and for the website, where the visitor isn't signed in.

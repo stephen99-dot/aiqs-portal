@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { canShowPurchases } from '../../utils/purchases';
+import { canShowPurchases, canBuy } from '../../utils/purchases';
 import MaxCharacter from './MaxCharacter';
 import { SparklesIcon, ArrowRightIcon, CameraIcon, ScanIcon, PoundIcon, ImageIcon, LockIcon } from '../Icons';
 
@@ -9,9 +9,11 @@ import { SparklesIcon, ArrowRightIcon, CameraIcon, ScanIcon, PoundIcon, ImageIco
 // card shown in place of a locked feature — on the dashboard, on Scan a room,
 // and on the room page where "Show the finished room" would be.
 //
-// On the website it says what the package is and links to the Plans page.
-// Inside the iOS app it states the fact and nothing more: no price, no link,
-// no "buy it on the website" — App Store rule 3.1.1 (see utils/purchases.js).
+// On the website it says what the package is and links to the Plans page. In
+// an iOS build with StoreKit it links to the Plans page too, where the App
+// Store sells it — with no Stripe price on the card. An app build without
+// StoreKit states the fact and nothing more: no price, no link, no "buy it on
+// the website" — App Store rule 3.1.1 (see utils/purchases.js).
 
 const COPY = {
   max: {
@@ -34,7 +36,7 @@ const COPY = {
 
 export default function MaxUpsell({ variant = 'max', compact = false, thumb = null, style }) {
   const c = COPY[variant] || COPY.max;
-  if (!canShowPurchases()) {
+  if (!canBuy()) {
     return (
       <div className={'max-upsell max-upsell--native' + (compact ? ' max-upsell--compact' : '')} style={style}>
         <LockIcon size={16} color="var(--text-muted)" />
@@ -71,7 +73,7 @@ export default function MaxUpsell({ variant = 'max', compact = false, thumb = nu
       </ul>
       <div className="max-upsell__row">
         <Link to={c.to} className="ui-btn ui-btn--primary ui-btn--md">{c.cta} <ArrowRightIcon size={15} /></Link>
-        <span className="max-upsell__meta">From £59 a month · two months free paid yearly</span>
+        {canShowPurchases() && <span className="max-upsell__meta">From £59 a month · two months free paid yearly</span>}
       </div>
     </div>
   );

@@ -174,6 +174,12 @@ async function liveSubscription(req, res) {
     res.status(400).json({ error: 'There is no MAX package on this account to change.', code: 'NO_SUBSCRIPTION' });
     return null;
   }
+  // Bought in the iPhone app: Apple bills it, and only the App Store can
+  // change or cancel it.
+  if (plans.billedBy(user) === 'apple') {
+    res.status(409).json({ error: 'Your MAX package is billed by Apple. Change or cancel it on your iPhone: Settings → your name → Subscriptions → AI QS.', code: 'APPLE_BILLED' });
+    return null;
+  }
   const stripe = stripeClient();
   if (!stripe) { res.status(500).json({ error: 'Stripe not configured' }); return null; }
   const sub = await stripe.subscriptions.retrieve(user.max_subscription_id);

@@ -53,6 +53,12 @@ export default function DeleteAccountModal({ onClose }) {
         memory from AI QS. Documents already sent to you by email are unaffected. Any
         subscription is cancelled. <strong style={{ color: 'var(--text-primary)' }}>This cannot be undone.</strong>
       </p>
+      {user && user.maxPlan && user.maxPlan.billedBy === 'apple' && (
+        <p style={{ fontSize: '0.86rem', lineHeight: 1.55, color: 'var(--text-secondary)', marginBottom: 14, padding: '10px 12px', background: 'var(--surface-hover)', border: '1px solid var(--border)', borderRadius: 10 }}>
+          <strong style={{ color: 'var(--text-primary)' }}>Your MAX plan is billed by Apple.</strong> Deleting your account does not stop Apple charging you —
+          cancel it first on your iPhone: Settings → your name → Subscriptions → AI QS.
+        </p>
+      )}
       {needsPassword ? (
         <Field label="Confirm with your password">
           <Input type="password" autoComplete="current-password" value={password}

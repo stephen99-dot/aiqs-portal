@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { apiFetch } from '../utils/api';
 import { withUserRef } from '../utils/stripeLinks';
 import { canShowPurchases } from '../utils/purchases';
+import { useCreditsChanged } from '../utils/creditsEvents';
 import NativePurchaseNotice from '../components/NativePurchaseNotice';
 import {
   ZapIcon, StarIcon, CrownIcon, BanIcon, ArrowRightIcon,
@@ -192,6 +193,10 @@ export default function NewProjectPage() {
       })
       .catch(console.error);
   }, []);
+  // A pack bought in the app (App Store): the limit may have lifted.
+  useCreditsChanged(() => {
+    apiFetch('/usage').then((data) => { setUsage(data); if (!data.atLimit) setShowLimitModal(false); }).catch(() => {});
+  });
 
   function updateField(field, value) { setForm(prev => ({ ...prev, [field]: value })); }
   function handleFiles(fileList) { setFiles(prev => [...prev, ...Array.from(fileList)]); }

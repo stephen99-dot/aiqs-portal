@@ -31,9 +31,10 @@ React app (src/)  ──build──►  build/  ──cap sync──►  ios/App
 * **Native plugins** (all official Capacitor, all Swift Package Manager, no
   CocoaPods): App (deep links, foreground/background), Browser (in-app
   Safari), Filesystem + Share (saving files), Haptics, Keyboard, SplashScreen,
-  StatusBar, PushNotifications (§9). One community plugin,
+  StatusBar, PushNotifications (§9). Two community plugins:
   `@capgo/capacitor-updater`, used in manual mode against our own server
-  only (§10).
+  only (§10), and `@capgo/native-purchases` (StoreKit 2, in-app purchases,
+  §6 and docs/IN_APP_PURCHASES.md).
 * **Everything else is the website.** Camera and photo library come free from
   `<input type="file">` in WKWebView; drag-and-drop, upload progress, SSE chat
   streaming and the blob-based downloads all already worked over HTTPS.
@@ -53,7 +54,7 @@ React app (src/)  ──build──►  build/  ──cap sync──►  ios/App
 | Buttons on phones | `button { font-size: 16px !important }` in `index.html` flattened every small button and the bottom-nav labels to 16px | Only text fields are forced to 16px (that is what stops iOS zooming); buttons keep their designed sizes |
 | Google sign-in | Server redirected to `/auth/google/success?token=…` which the client had no route for — the token was dropped and you bounced back to `/login` | `OAuthSuccessPage` stores the token and signs you in. In the app the Google button is hidden (see §6). |
 | Account deletion | Admin-only | "Delete account" at the foot of the menu → `DELETE /api/auth/me` (password or typed DELETE; removes rows and uploaded files, cancels Stripe). App Store rule 5.1.1(v) requires this. |
-| Purchases | Stripe payment links everywhere | Hidden in the app unless `REACT_APP_NATIVE_PURCHASES=1` (see §6) |
+| Purchases | Stripe payment links everywhere | In the app (1.2.0 on): Apple in-app purchase for BOQ packs and MAX. Older builds: no buy buttons. Never Stripe in the app (see §6) |
 | Offline | Nothing | A red strip when the device is offline |
 | Web manifest / icons | `logo192.png` only | `public/manifest.json` + 192/512/maskable/apple-touch icons |
 
@@ -208,27 +209,38 @@ involved, so nothing to change.
 ## 6. The App Review landmines (already handled, but you must know why)
 
 **Payments — rule 3.1.1.** An app may not link out to Stripe (or anywhere)
-to buy something that is used inside the app. BOQ credits are used inside
-the app. Three ways to handle this:
+to buy something that is used inside the app. BOQ credits and MAX are used
+inside the app, so the app sells them through Apple's in-app purchase and
+never shows a Stripe link or price.
 
-| Option | Effort | Apple's cut | Status |
-|---|---|---|---|
-| **A. Don't sell in the app** (what this branch does). Every buy button is replaced by a neutral "credits are managed in your AI QS account outside the app" card — no link, no price. Customers top up on the website, and the app refreshes the balance when it comes to the foreground. | none | 0% | **default** |
-| B. In-App Purchase. Consumable products (5/10/20 BOQ packs) via StoreKit — `@revenuecat/purchases-capacitor` is the sane route; the Stripe webhook logic gets a StoreKit twin. | 2–4 days | 15–30% | later, if the app becomes a real sales channel |
-| C. External purchase link entitlements (US, EU, UK now have them in various forms). Reporting obligations, still a commission in most regions. | medium | varies | not recommended |
+From version 1.2.0 the app carries StoreKit (`@capgo/native-purchases`):
+
+* **BOQ packs** (1, 5, 10, 20 credits) are consumables. They appear wherever
+  the website shows Stripe pack buttons: the "Need more BOQs?" sheet on
+  Submit Drawings, the dashboard credit strip, New Project, Chat
+  (`NativePurchaseNotice.js` → `AppStoreBuy.js`).
+* **MAX and MAX + Visualiser** are auto-renewable subscriptions, monthly and
+  yearly, with Apple's free trial. They are sold on the Plans page, with
+  Restore purchases, Manage subscription and the Terms/Privacy links Apple
+  requires. "Upgrade to MAX" is back in the menu.
+* The server checks Apple's signature on every transaction and applies it
+  once (`server/appleIap.js`); Apple's server notifications keep renewals,
+  cancellations and refunds in step.
+
+The App Store Connect set-up (products, prices, trial, notification URL,
+sandbox tester) and how it all fits together are in
+**docs/IN_APP_PURCHASES.md**.
+
+Builds before 1.2.0 have no StoreKit. Live updates still reach them, so every
+buy screen checks `purchaseChannel()` (`src/utils/purchases.js`): `apple`
+only when the StoreKit plugin is in the build, otherwise `none`, which shows
+the neutral "credits are managed in your AI QS account" card with no link or
+price, as before. A plan bought on the website (Stripe) shows in the app but
+is not sold again there.
 
 `REACT_APP_NATIVE_PURCHASES=1` at build time brings the Stripe buttons back
 in the app (they open in an in-app Safari sheet). Use that only for an
 internal TestFlight build that is never submitted.
-
-The MAX packages (£59 MAX, £79 MAX + Visualiser; `server/maxPlans.js`) follow
-the same rule. On the website the dashboard, Scan a room and the room page
-show an "upgrade" card and the Plans page sells the two packages. In the app
-the same spots show a neutral notice ("part of the AI QS MAX package — it
-switches on here as soon as MAX is on your account"), the Plans page shows
-the current plan and the feature lists with no prices or links, and the
-"Upgrade to MAX" menu entry is not there at all (`MaxUpsell.js`,
-`UpgradePage.js`, both ask `canShowPurchases()`).
 
 **Sign in — rule 4.8.** If an app offers Google sign-in it must also offer
 Sign in with Apple. Google also refuses OAuth inside embedded web views. So
@@ -443,9 +455,9 @@ itself; those users move to 1.0.1 through the App Store as normal.
 
 * **Same build, both places.** The app receives the build Render made, so
   whatever `REACT_APP_*` variables are set on Render apply inside the app as
-  well. In particular leave `REACT_APP_NATIVE_PURCHASES` unset on Render
-  unless In-App Purchase has shipped (§6), or the app would start showing
-  Stripe links.
+  well. In particular always leave `REACT_APP_NATIVE_PURCHASES` unset on
+  Render, or the app would start showing Stripe links. In-app purchase does
+  not need it (§6).
 * **Stay within what was reviewed.** Apple permits downloading interpreted
   code (JavaScript in a web view) as long as it does not change the app's
   purpose. Fixes and improvements to existing screens are fine; do not use
@@ -489,7 +501,9 @@ curl -s "https://aiqs-portal.onrender.com/api/app/bundle?platform=ios&build=2&cu
 | `ios/App/App/RoomScanPlugin.swift` | The LiDAR room scanner (Apple RoomPlan) behind "Scan with LiDAR" on a room survey. Already in the App target (`project.pbxproj`) and registered with the Capacitor bridge by `MainViewController.swift`, which SceneDelegate and Main.storyboard use instead of a bare `CAPBridgeViewController` — `cap sync` only registers npm plugins, not Swift compiled into the app. Needs iOS 16+ and a LiDAR device (iPhone 12 Pro or later, iPad Pro); the app still runs on iOS 15 and on phones without the sensor, where the button becomes "Import a scan" and photos remain the way in. The camera usage string in Info.plist mentions scanning. |
 | `server/pushNotifications.js` | Device tokens and sending to Apple (§9) |
 | `server/appBundle.js` | The web build the app updates its screens from (§10) |
-| `src/utils/purchases.js` | The native purchase gate |
+| `src/utils/purchases.js` | Which way this build sells: `stripe` (website), `apple` (app with StoreKit), `none` |
+| `src/native/iap.js`, `src/components/AppStoreBuy.js` | In-app purchases on the phone: StoreKit, the pack buttons, restore and manage |
+| `server/appleJws.js`, `server/appleIap.js`, `server/appleRoutes.js` | Apple purchase verification, credits and plans, App Store Server Notifications (docs/IN_APP_PURCHASES.md) |
 | `server/appLinks.js` | The apple-app-site-association route |
 
 ---
@@ -511,7 +525,6 @@ curl -s "https://aiqs-portal.onrender.com/api/app/bundle?platform=ios&build=2&cu
   `src/native/` is platform-neutral; only the icon/splash flags and a
   Play Console pass differ.
 * **Sign in with Apple + Google in-app** — see §6.
-* **In-App Purchase** — see §6, option B.
 
 ---
 
