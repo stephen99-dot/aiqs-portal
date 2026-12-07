@@ -18,7 +18,9 @@ services:
     disk:
       name: aiqs-data
       mountPath: /opt/render/project/src/data
-      sizeGB: 10
+      # Raised from 10 in Dec 2026. Admin → Storage shows what uses it and
+      # clears the server copies of old submitted drawings (server/diskUsage.js).
+      sizeGB: 15
     envVars:
       - key: NODE_ENV
         value: production
