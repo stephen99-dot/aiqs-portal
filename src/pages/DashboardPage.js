@@ -22,6 +22,7 @@ import { currencySymbol } from '../utils/money';
 import { gbp, billingNote } from '../utils/planPrice';
 import { useBlackFriday, openBlackFriday } from '../utils/blackFriday';
 import { BlackFridayBanner, BlackFridayButtons } from '../components/BlackFriday';
+import { OutageBanner } from '../components/OutageNotice';
 
 const STRIPE = {
   starter_payg: 'https://buy.stripe.com/fZu3cvebKenS2go4XW73G0g',  // £150 PAYG single BOQ
@@ -486,6 +487,9 @@ export default function DashboardPage() {
 
   return (
     <div className="page" data-tour="welcome">
+      {/* December 2026 outage: jobs from 4–8 Dec need emailing in (until 16 Dec). */}
+      <OutageBanner user={user} />
+
       {/* Persistent AI profile prompt — shows until user completes or skips */}
       {needsOnboarding && (
         <Banner tone="accent" style={{ padding: '16px 20px' }}>

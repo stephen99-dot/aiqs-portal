@@ -1,0 +1,84 @@
+/* December 2026 system outage notice (components/OutageNotice.js). Above every
+   other popup on purpose. */
+html.outage-lock, html.outage-lock body { overflow: hidden; }
+.outage-overlay {
+  position: fixed; inset: 0; z-index: 1000;
+  background: rgba(15, 23, 42, 0.72); backdrop-filter: blur(4px);
+  display: flex; align-items: center; justify-content: center; overscroll-behavior: contain;
+  padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+}
+.outage {
+  width: 100%; max-width: 560px; max-height: 100%; overflow-y: auto;
+  background: var(--bg-card, #fff); color: var(--text-primary, #14181F);
+  border-radius: 18px; border: 2px solid var(--danger, #DC2626);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+  display: flex; flex-direction: column;
+}
+.outage__head {
+  display: flex; align-items: center; gap: 14px;
+  padding: 20px 22px; background: var(--danger, #DC2626); color: #fff;
+  border-radius: 15px 15px 0 0;
+}
+.outage__icon { flex: none; width: 48px; height: 48px; border-radius: 50%; background: rgba(255, 255, 255, 0.18); display: flex; align-items: center; justify-content: center; }
+.outage__kicker { font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.9; }
+.outage__title { margin: 2px 0 0; font-size: 1.3rem; line-height: 1.25; font-weight: 800; color: #fff; }
+.outage__body { padding: 20px 22px 8px; display: flex; flex-direction: column; gap: 12px; }
+.outage__lead { margin: 0; font-size: 0.98rem; line-height: 1.55; color: var(--text-primary, #14181F); }
+.outage__email {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 14px 16px; border-radius: 12px;
+  background: var(--danger-bg, rgba(220, 38, 38, 0.08)); border: 1px dashed var(--danger, #DC2626);
+}
+.outage__address { font-size: 1.2rem; font-weight: 800; color: var(--text-primary, #14181F); overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
+.outage__copy {
+  display: inline-flex; align-items: center; gap: 6px; flex: none;
+  padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border, #E3E8EF);
+  background: var(--bg-card, #fff); color: var(--text-primary, #14181F); font: inherit; font-size: 0.88rem; font-weight: 700; cursor: pointer;
+}
+.outage__primary {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  padding: 15px 18px; border-radius: 12px; text-decoration: none;
+  background: var(--danger, #DC2626); color: #fff; font-size: 1.05rem; font-weight: 800;
+}
+.outage__primary:hover { filter: brightness(1.06); }
+.outage__hint { margin: -4px 0 0; font-size: 0.82rem; color: var(--text-muted, #64748B); text-align: center; }
+.outage__jobs { margin-top: 4px; border: 1px solid var(--border, #E3E8EF); border-radius: 12px; overflow: hidden; }
+.outage__jobs-title { padding: 10px 14px; font-size: 0.78rem; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-secondary, #475569); background: var(--surface-hover, #F5F7FA); }
+.outage__job { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-top: 1px solid var(--border, #E3E8EF); }
+.outage__job-text { min-width: 0; }
+.outage__job-name { font-weight: 700; font-size: 0.92rem; overflow-wrap: anywhere; }
+.outage__job-meta { font-size: 0.8rem; color: var(--text-muted, #64748B); margin-top: 2px; }
+.outage__job-btn {
+  flex: none; display: inline-flex; align-items: center; gap: 6px;
+  padding: 8px 12px; border-radius: 8px; text-decoration: none; font-size: 0.84rem; font-weight: 700;
+  border: 1px solid var(--danger, #DC2626); color: var(--danger, #DC2626); background: transparent;
+}
+.outage__sorry { margin: 4px 0 0; font-size: 0.86rem; color: var(--text-secondary, #475569); }
+.outage__foot { padding: 12px 22px 20px; display: flex; justify-content: center; }
+.outage__done {
+  min-width: 180px; padding: 12px 20px; border-radius: 10px; cursor: pointer;
+  border: 1px solid var(--border, #E3E8EF); background: var(--surface-hover, #F5F7FA);
+  color: var(--text-primary, #14181F); font: inherit; font-size: 0.95rem; font-weight: 700;
+}
+@media (max-width: 520px) {
+  .outage-overlay { align-items: flex-end; padding-left: 0; padding-right: 0; padding-bottom: 0; }
+  .outage { border-radius: 18px 18px 0 0; border-bottom: 0; max-height: 94%; padding-bottom: env(safe-area-inset-bottom); }
+  .outage__title { font-size: 1.15rem; }
+  .outage__job { flex-direction: column; align-items: stretch; }
+  .outage__job-btn { justify-content: center; }
+}
+
+.outage-banner {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding: 14px 16px; margin-bottom: 18px; border-radius: 12px;
+  background: var(--danger-bg, rgba(220, 38, 38, 0.08)); border: 2px solid var(--danger, #DC2626);
+  color: var(--text-primary, #14181F);
+}
+.outage-banner__icon { color: var(--danger, #DC2626); flex: none; display: flex; }
+.outage-banner__text { flex: 1 1 260px; font-size: 0.9rem; line-height: 1.5; overflow-wrap: anywhere; }
+.outage-banner__actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.outage-banner__btn {
+  display: inline-flex; align-items: center; gap: 6px; padding: 9px 14px; border-radius: 8px;
+  background: var(--danger, #DC2626); color: #fff; text-decoration: none; font-size: 0.86rem; font-weight: 800;
+}
+.outage-banner__link { background: none; border: 0; padding: 0; font: inherit; font-size: 0.86rem; font-weight: 700; color: var(--danger, #DC2626); text-decoration: underline; cursor: pointer; }

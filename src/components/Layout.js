@@ -16,6 +16,7 @@ import LearnWelcome from './learn/LearnWelcome';
 import { openMax } from '../utils/max';
 import TrustpilotPopup from './TrustpilotPopup';
 import BlackFridayPopup from './BlackFriday';
+import OutageNotice, { outageNoticeDue, OUTAGE_OPEN_EVENT } from './OutageNotice';
 import { CountryPromptModal, CountrySettingsModal, useCountries } from './CountryPicker';
 import DeleteAccountModal from './DeleteAccountModal';
 import { selectionChanged } from '../native/haptics';
@@ -80,6 +81,21 @@ export default function Layout() {
 
   const isAdmin = user?.role === 'admin';
   const maxEnabled = !!user?.maxEnabled;
+
+  // December 2026 outage notice: once per account per device, above every
+  // other popup (which wait while it is open); the banners' "Details" reopen it.
+  // Once it has shown, the other popups stay away for the rest of the visit.
+  const [outageOpen, setOutageOpen] = useState(() => outageNoticeDue(user));
+  const [outageShown, setOutageShown] = useState(outageOpen);
+  const userId = user && user.id;
+  useEffect(() => {
+    if (outageNoticeDue(user)) { setOutageOpen(true); setOutageShown(true); }
+  }, [userId]);
+  useEffect(() => {
+    const open = () => { setOutageOpen(true); setOutageShown(true); };
+    window.addEventListener(OUTAGE_OPEN_EVENT, open);
+    return () => window.removeEventListener(OUTAGE_OPEN_EVENT, open);
+  }, []);
 
   useEffect(() => { setMobileOpen(false); }, [location.pathname]);
   useEffect(() => {
@@ -437,22 +453,25 @@ export default function Layout() {
         </nav>
       )}
 
+      {/* December 2026 system outage: email jobs from 4–8 Dec to submissions@. */}
+      {outageOpen && <OutageNotice user={user} onClose={() => setOutageOpen(false)} />}
+
       {/* Trustpilot review ask — every non-admin user, once. */}
-      {!isAdmin && <TrustpilotPopup />}
+      {!isAdmin && !outageShown && <TrustpilotPopup />}
 
       {/* Black Friday 2026 scratch card — by itself once a day on the
           dashboard while the sale runs; ?deals=1 opens it anywhere (admins
           too, to see it). Nothing outside the sale or inside the iOS app. */}
-      <BlackFridayPopup />
+      {!outageShown && <BlackFridayPopup />}
 
       {/* MAX has arrived — what it does and the plans, once per account
           (admins see it with ?launch=1 on any page). */}
       {/* Once per account: the how-to videos exist. In place of the old tour and MAX showcase. */}
-      <LearnWelcome />
+      {!outageShown && <LearnWelcome />}
 
       {/* Country: asked once of anyone who hasn't set it (onboarding sets it
           itself, so it isn't asked twice there). */}
-      {!isAdmin && user && !user.country && location.pathname !== '/onboarding' && <CountryPromptModal />}
+      {!isAdmin && !outageShown && user && !user.country && location.pathname !== '/onboarding' && <CountryPromptModal />}
       {countryOpen && <CountrySettingsModal onClose={() => setCountryOpen(false)} />}
       {deleteOpen && <DeleteAccountModal onClose={() => setDeleteOpen(false)} />}
 

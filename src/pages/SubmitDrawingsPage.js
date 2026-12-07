@@ -19,6 +19,7 @@ import {
 import { gbp } from '../utils/planPrice';
 import { useBlackFriday } from '../utils/blackFriday';
 import { BlackFridayDealList } from '../components/BlackFriday';
+import { OutageBanner } from '../components/OutageNotice';
 
 const BOQ_5_PACK_LINK = 'https://buy.stripe.com/00w7sLgjSenSdZ6aig73G0h';
 const BOQ_10_PACK_LINK = 'https://buy.stripe.com/9B628raZy2Fa4ow62073G0f';
@@ -326,6 +327,9 @@ export default function SubmitDrawingsPage() {
         subtitle="Upload your plans, elevations, and specs. We'll produce a professional Bill of Quantities and Findings Report — typically within 24 hours."
         actions={<WatchHow video="submit" label="Watch how it works" />}
       />
+
+      {/* December 2026 outage: email drawings in until 9 Dec (until 16 Dec). */}
+      <OutageBanner user={user} page="submit" />
 
       {/* What happens next — sets the expectation that everything comes back here */}
       <div className="ui-grid" style={{ '--grid-min': '220px', gap: 10, marginBottom: 22 }}>
