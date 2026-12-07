@@ -77,6 +77,10 @@ app.use('/api', ratesExtra);
 app.use('/api', rateImportRoutes);
 app.use('/api', projectsUsage);
 app.use('/api', activityRoutes);
+// Admin → Storage: what is on the Render disk; leftover temp folders are
+// swept on start-up and every few hours (server/diskUsage.js).
+app.use('/api', require('./storageRoutes').router);
+require('./diskUsage').startSweeper();
 app.use('/api', pipelineRoutes);
 app.use('/api', variationRoutes);
 app.use('/api', deliverableRoutes);
