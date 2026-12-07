@@ -4,8 +4,9 @@ import { AlertTriangleIcon, MailIcon, CopyIcon, CheckIcon } from './Icons';
 import './outage.css';
 
 // ═══ December 2026 system outage ═════════════════════════════════════════════
-// Drawings sent through the portal from Friday 4 to Tuesday 8 December may not
-// have reached the office. Every signed-in account gets a prominent popup (once
+// The portal has been down since Friday 4 December; we expect it back on
+// Tuesday 8 or Wednesday 9 December. Drawings sent through it meanwhile may not
+// reach the office. Every signed-in account gets a prominent popup (once
 // per device, until "Got it") asking them to email those jobs to SUBMISSIONS,
 // listing their own submissions from those days with a ready-made email for
 // each. A red banner stays on the dashboard and Submit Drawings until
@@ -15,7 +16,7 @@ import './outage.css';
 
 export const SUBMISSIONS_EMAIL = 'submissions@theaiqs.com';
 const FROM = Date.parse('2026-12-04T00:00:00Z');   // Fri 4 Dec (UK is on GMT)
-const BACK = Date.parse('2026-12-09T00:00:00Z');   // after Tue 8 Dec
+const BACK = Date.parse('2026-12-10T00:00:00Z');   // after Wed 9 Dec, the latest we expect to be back
 const SHOW_UNTIL = Date.parse('2026-12-16T00:00:00Z');
 const SEEN_KEY = 'aiqs_outage_2026_12_seen_';
 export const OUTAGE_OPEN_EVENT = 'aiqs:outage-open';
@@ -154,15 +155,26 @@ export default function OutageNotice({ user, onClose }) {
         </div>
 
         <div className="outage__body" id="outage-body">
-          <p className="outage__lead">
-            Our system had an outage from <strong>Friday 4 December</strong> to <strong>Tuesday 8 December</strong>.
-            Drawings sent through the portal in that time may not have reached us.
-          </p>
-          <p className="outage__lead">
-            {down
-              ? <>If you sent us a job since Friday, or need to send one before Wednesday 9 December, <strong>please email the drawings straight to us</strong>:</>
-              : <>If you sent us a job between those dates, <strong>please email the drawings straight to us</strong>:</>}
-          </p>
+          {down ? (
+            <>
+              <p className="outage__lead">
+                Our system has been down since <strong>Friday 4 December</strong>. We expect it to be back up and running
+                on <strong>Tuesday 8 or Wednesday 9 December</strong>. Drawings sent through the portal in the meantime may not reach us.
+              </p>
+              <p className="outage__lead">
+                If you've sent us a job since Friday, or need to send one before we're back up, <strong>please email the drawings straight to us</strong>:
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="outage__lead">
+                Our system had an outage from <strong>Friday 4 December</strong>. Drawings sent through the portal during the outage may not have reached us.
+              </p>
+              <p className="outage__lead">
+                If you sent us a job in that time, <strong>please email the drawings straight to us</strong>:
+              </p>
+            </>
+          )}
 
           <CopyEmail />
 
@@ -201,9 +213,11 @@ export default function OutageNotice({ user, onClose }) {
 export function OutageBanner({ user, page }) {
   if (!outageNoticeLive()) return null;
   const down = stillDown();
-  const text = page === 'submit' && down
-    ? <>Our system had an outage. <strong>Until Wednesday 9 December, please email your drawings to {SUBMISSIONS_EMAIL}</strong> instead of using this form.</>
-    : <>System outage: <strong>jobs sent between Friday 4 and Tuesday 8 December need emailing to {SUBMISSIONS_EMAIL}</strong>.</>;
+  const text = !down
+    ? <>System outage: <strong>jobs sent during the outage (from Friday 4 December) need emailing to {SUBMISSIONS_EMAIL}</strong>.</>
+    : page === 'submit'
+      ? <>Our system is down. We expect it back up and running on Tuesday 8 or Wednesday 9 December. <strong>Until then, please email your drawings to {SUBMISSIONS_EMAIL}</strong> instead of using this form.</>
+      : <>System outage: we expect to be back up and running on Tuesday 8 or Wednesday 9 December. <strong>Until then, please email your drawings to {SUBMISSIONS_EMAIL}</strong>, including any jobs sent since Friday 4 December.</>;
   return (
     <div className="outage-banner" role="alert">
       <span className="outage-banner__icon"><AlertTriangleIcon size={18} color="currentColor" /></span>

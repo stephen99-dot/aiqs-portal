@@ -453,7 +453,7 @@ export default function Layout() {
         </nav>
       )}
 
-      {/* December 2026 system outage: email jobs from 4–8 Dec to submissions@. */}
+      {/* December 2026 system outage: email jobs sent since 4 Dec to submissions@. */}
       {outageOpen && <OutageNotice user={user} onClose={() => setOutageOpen(false)} />}
 
       {/* Trustpilot review ask — every non-admin user, once. */}

@@ -487,7 +487,7 @@ export default function DashboardPage() {
 
   return (
     <div className="page" data-tour="welcome">
-      {/* December 2026 outage: jobs from 4–8 Dec need emailing in (until 16 Dec). */}
+      {/* December 2026 outage: jobs sent since 4 Dec need emailing in (shown until 16 Dec). */}
       <OutageBanner user={user} />
 
       {/* Persistent AI profile prompt — shows until user completes or skips */}

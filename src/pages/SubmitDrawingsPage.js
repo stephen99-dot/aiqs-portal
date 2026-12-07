@@ -328,7 +328,7 @@ export default function SubmitDrawingsPage() {
         actions={<WatchHow video="submit" label="Watch how it works" />}
       />
 
-      {/* December 2026 outage: email drawings in until 9 Dec (until 16 Dec). */}
+      {/* December 2026 outage: email drawings in until we are back on 8/9 Dec (shown until 16 Dec). */}
       <OutageBanner user={user} page="submit" />
 
       {/* What happens next — sets the expectation that everything comes back here */}
