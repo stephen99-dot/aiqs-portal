@@ -62,6 +62,7 @@ const PLANS = {
     features: [
       'Ask MAX — the AI estimator that prices small jobs from your rates',
       'Editable estimates, sent to the customer as a quote',
+      'Live merchant material prices: every job\'s materials priced at today\'s Wickes, Screwfix, Toolstation and B&Q prices',
       'Scan a room: photos, sizes, doors and windows, finishes and notes per room',
       'LiDAR scanning on iPhone Pro, with the plan drawn for you',
       'AI room survey and quantities, priced by MAX',

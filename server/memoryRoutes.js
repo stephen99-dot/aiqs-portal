@@ -403,7 +403,7 @@ router.get('/pricing-prefs', authMiddleware, (req, res) => {
 // so a typo cannot silently price nothing.
 router.put('/pricing-prefs', authMiddleware, (req, res) => {
   try {
-    const { ohp_pct, contingency_pct, trade_markup } = req.body || {};
+    const { ohp_pct, contingency_pct, trade_markup, live_materials } = req.body || {};
     const bad = (v) => v !== undefined && v !== null && v !== '' && (!Number.isFinite(Number(v)) || Number(v) < 0 || Number(v) > 100);
     if (bad(ohp_pct) || bad(contingency_pct)) {
       return res.status(400).json({ error: 'Percentages must be numbers between 0 and 100' });
@@ -419,7 +419,7 @@ router.put('/pricing-prefs', authMiddleware, (req, res) => {
         if (bad(v)) return res.status(400).json({ error: 'Markup for ' + k + ' must be a number between 0 and 100' });
       }
     }
-    const prefs = require('./playbooks').setPricingPrefs(db, req.user.id, { ohp_pct, contingency_pct, trade_markup });
+    const prefs = require('./playbooks').setPricingPrefs(db, req.user.id, { ohp_pct, contingency_pct, trade_markup, live_materials: typeof live_materials === 'boolean' ? live_materials : undefined });
     res.json({ ...prefs, trades: require('./deterministicPricer').TRADES });
   } catch (e) {
     console.error('[PricingPrefs] save error:', e.message);

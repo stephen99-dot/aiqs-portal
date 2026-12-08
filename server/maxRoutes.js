@@ -339,6 +339,82 @@ router.get('/search', (req, res) => {
   }
 });
 
+// ── Live merchant material prices (part of the MAX package) ───────────────────
+// The shared catalogue is read-only here: search, browse, one product's
+// prices, and how current they are. See materialPrices.js for the rules.
+router.get('/materials/status', (req, res) => {
+  try { res.json(require('./materialPrices').status()); } catch (err) { res.status(500).json({ error: 'Could not load material prices.' }); }
+});
+
+router.get('/materials/search', (req, res) => {
+  try {
+    const mp = require('./materialPrices');
+    const q = String(req.query.q || '').slice(0, 120);
+    const category = req.query.category ? String(req.query.category).slice(0, 80) : null;
+    const live = req.query.live === '1' || req.query.live === 'true';
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 24, 1), 60);
+    const results = q.trim() ? mp.search(q, { limit, category, live }) : mp.browse({ category, limit, live: live || !category });
+    res.json({ query: q, results, categories: q.trim() ? undefined : mp.categories(), status: mp.status() });
+  } catch (err) {
+    console.error('[max] materials search failed:', err);
+    res.status(500).json({ error: 'Material search failed.' });
+  }
+});
+
+router.get('/materials/product/:id', (req, res) => {
+  try {
+    const p = require('./materialPrices').product(String(req.params.id));
+    if (!p) return res.status(404).json({ error: 'Product not found.' });
+    res.json({ product: p, stale_after_days: require('./materialPrices').STALE_DAYS });
+  } catch (err) { res.status(500).json({ error: 'Could not load that product.' }); }
+});
+
+// One estimate's materials. GET prices the buy list today; POST acts on it:
+//   { action: 'build', force? }   list the materials from the lines (model)
+//   { action: 'apply' }           top up light library / estimated lines
+//   { action: 'undo' }            put back what a top-up changed
+// ?supplier= / { supplier } prices everything at one merchant where it can.
+function materialsError(res, err) {
+  const status = err.status && err.status >= 400 && err.status < 600 ? err.status : 500;
+  if (status >= 500) console.error('[max] estimate materials failed:', err);
+  return res.status(status).json({ error: err.message || 'Could not work out the materials.', code: err.code || (err.body && err.body.code) || null });
+}
+function maxApi(req) { return engine.makeApi({ baseUrl: loopbackBase(req), headers: forwardedHeaders(req) }); }
+
+router.get('/estimates/:id/materials', async (req, res) => {
+  try {
+    const v = await require('./maxMaterials').view(maxApi(req), req.user, req.params.id, { supplier: req.query.supplier ? String(req.query.supplier).slice(0, 60) : null });
+    if (req.query.format === 'csv') {
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="' + String(v.estimate.quote_number || 'estimate').replace(/[^A-Za-z0-9_-]/g, '') + '-materials.csv"');
+      return res.send(require('./maxMaterials').toCsv(v));
+    }
+    res.json(v);
+  } catch (err) { materialsError(res, err); }
+});
+
+router.post('/estimates/:id/materials', async (req, res) => {
+  const b = req.body || {};
+  const action = String(b.action || '');
+  const supplier = b.supplier ? String(b.supplier).slice(0, 60) : null;
+  const M = require('./maxMaterials');
+  try {
+    let out;
+    if (action === 'build') {
+      if (!process.env.ANTHROPIC_API_KEY) return res.status(503).json({ error: "MAX isn't connected to the AI service on this server yet.", code: 'AI_NOT_CONFIGURED' });
+      out = await M.build(maxApi(req), req.user, req.params.id, { force: b.force === true, supplier });
+    } else if (action === 'apply') out = await M.apply(maxApi(req), req.user, req.params.id, { supplier });
+    else if (action === 'undo') out = await M.undo(maxApi(req), req.user, req.params.id);
+    else return res.status(400).json({ error: 'action must be build, apply or undo.' });
+    if (action !== 'build') {
+      try {
+        require('./activityRoutes').logActivity({ event_type: 'max_action', title: action === 'apply' ? 'Topped up material costs to today\'s merchant prices on ' + (out.estimate.quote_number || 'an estimate') : 'Undid the material top-ups on ' + (out.estimate.quote_number || 'an estimate'), detail: JSON.stringify({ estimate: req.params.id, changes: out.applied ? out.applied.changes : out.undone }).slice(0, 4000), user_id: req.user.id, user_name: req.user.full_name || null, user_email: req.user.email || null });
+      } catch (e) { /* audit only */ }
+    }
+    res.json(out);
+  } catch (err) { materialsError(res, err); }
+});
+
 // Only this builder's rows.
 router.get('/activity', (req, res) => {
   try {

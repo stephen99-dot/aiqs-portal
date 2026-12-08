@@ -17,6 +17,7 @@ import ChatPage from './pages/ChatPage';
 import AdminPage from './pages/AdminPage';
 import PaymentSuccessPage from './pages/PaymentSuccessPage';
 import MaxWelcomePage from './pages/MaxWelcomePage';
+import MaterialsPage from './pages/MaterialsPage';
 import UpgradePage from './pages/UpgradePage';
 import UserManagementPage from './pages/UserManagementPage';
 import MyRatesPage from './pages/MyRatesPage';
@@ -124,6 +125,7 @@ function AppInner() {
           {/* MAX small-job estimates — drafted by MAX, edited and sent here. */}
           <Route path="/estimates" element={<EstimatesPage />} />
           <Route path="/estimates/:id" element={<EstimatePage />} />
+          <Route path="/materials" element={<MaterialsPage />} />
           <Route path="/surveys" element={<SurveysPage />} />
           <Route path="/jobs/new" element={<NewJobPage />} />
           <Route path="/surveys/new" element={<NewJobPage />} />
@@ -154,7 +156,6 @@ function AppInner() {
           <Route path="/tools" element={<Navigate to="/dashboard" replace />} />
           <Route path="/estimator" element={<Navigate to="/dashboard" replace />} />
           <Route path="/calculators" element={<Navigate to="/dashboard" replace />} />
-          <Route path="/materials" element={<Navigate to="/dashboard" replace />} />
           <Route path="/pm" element={<Navigate to="/dashboard" replace />} />
           <Route path="/finance" element={<Navigate to="/dashboard" replace />} />
           <Route path="/invoices" element={<Navigate to="/dashboard" replace />} />

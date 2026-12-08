@@ -7,7 +7,7 @@ import {
   SunIcon, MoonIcon, LogOutIcon, MenuIcon, XIcon,
   UploadIcon, SettingsIcon,
   InboxIcon, FolderIcon, MapPinIcon, BellIcon,
-  MicIcon, PoundIcon, CameraIcon, SparklesIcon, PlayIcon,
+  MicIcon, PoundIcon, CameraIcon, SparklesIcon, PlayIcon, PackageIcon,
 } from './Icons';
 import { Badge } from '../ui';
 import NotificationBell from './NotificationBell';
@@ -128,6 +128,8 @@ export default function Layout() {
     { path: '/submit-drawings', label: 'Submit Drawings', Icon: UploadIcon },
     { path: '/dashboard', label: 'My Projects', Icon: NewProjectIcon },
     { path: '/estimates', label: 'Estimates', Icon: PoundIcon, maxOnly: true },
+    // Live merchant prices: what MAX costs every estimate's materials at.
+    { path: '/materials', label: 'Material prices', Icon: PackageIcon, maxOnly: true, badge: 'Live' },
     // Jobs: the New job flow, the rooms scanned on site and the price from MAX.
     { path: '/surveys', label: 'Jobs', Icon: CameraIcon, badge: 'New' },
     { path: '/chat', label: 'AI Chat', Icon: ChatIcon },
@@ -185,7 +187,7 @@ export default function Layout() {
             { path: '/chat', label: 'Chat', Icon: ChatIcon },
           ]);
   const bottomNavRoutes = [
-    '/dashboard', '/submit-drawings', '/estimates', '/surveys', '/learn',
+    '/dashboard', '/submit-drawings', '/estimates', '/materials', '/surveys', '/learn',
     '/my-rates', '/ai-memory', '/branding',
     '/admin', '/admin/users', '/admin/submissions',
   ];

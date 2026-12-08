@@ -128,6 +128,10 @@ function getPricingPrefs(db, userId) {
     ohp_pct: num(pb && pb.ohp_pct) != null ? num(pb.ohp_pct) : 0,
     contingency_pct: num(pb && pb.contingency_pct) != null ? num(pb.contingency_pct) : 0,
     trade_markup: normaliseTradeMarkup(pb && pb.trade_markup),
+    // MAX tops up a library or estimated rate whose materials allowance is
+    // below today's merchant prices (materialPrices.js). On unless switched off.
+    live_materials: !(pb && pb.live_materials === false),
+    materials_markup: num(pb && pb.materials_markup) != null ? num(pb.materials_markup) : 0,
   };
 }
 
@@ -138,7 +142,7 @@ function getPricingPrefs(db, userId) {
 // trade_markup replaces the whole map when given (an object); a trade left
 // out, or set to null/'', falls back to ohp_pct. Pass null to clear every
 // per-trade override.
-function setPricingPrefs(db, userId, { ohp_pct, contingency_pct, trade_markup } = {}) {
+function setPricingPrefs(db, userId, { ohp_pct, contingency_pct, trade_markup, live_materials } = {}) {
   const pb = getPlaybook(db, userId) || defaultPlaybook();
   const num = (v) => (v != null && v !== '' && Number.isFinite(Number(v)) ? Math.max(0, Math.min(100, Number(v))) : null);
   if (ohp_pct !== undefined) pb.ohp_pct = num(ohp_pct);
@@ -147,6 +151,7 @@ function setPricingPrefs(db, userId, { ohp_pct, contingency_pct, trade_markup } 
     const { normaliseTradeMarkup } = require('./deterministicPricer');
     pb.trade_markup = trade_markup === null ? {} : normaliseTradeMarkup(trade_markup);
   }
+  if (live_materials !== undefined && live_materials !== null) pb.live_materials = !(live_materials === false || live_materials === 'false' || live_materials === 0);
   savePlaybook(db, userId, pb);
   return getPricingPrefs(db, userId);
 }
