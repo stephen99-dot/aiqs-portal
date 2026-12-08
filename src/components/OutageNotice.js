@@ -1,15 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { apiFetch } from '../utils/api';
-import { AlertTriangleIcon, MailIcon, CopyIcon, CheckIcon } from './Icons';
+import { WrenchIcon, MailIcon, CopyIcon, CheckIcon } from './Icons';
 import './outage.css';
 
-// ═══ December 2026 system outage ═════════════════════════════════════════════
-// The portal has been down since Friday 4 December; we expect it back on
+// ═══ December 2026 scheduled maintenance ═════════════════════════════════════
+// Shown to customers as scheduled maintenance (calm blue, not an alarm): the
+// system has been down since Friday 4 December; we expect it back on
 // Tuesday 8 or Wednesday 9 December. Drawings sent through it meanwhile may not
 // reach the office. Every signed-in account gets a prominent popup (once
 // per device, until "Got it") asking them to email those jobs to SUBMISSIONS,
 // listing their own submissions from those days with a ready-made email for
-// each. A red banner stays on the dashboard and Submit Drawings until
+// each. A blue banner stays on the dashboard and Submit Drawings until
 // SHOW_UNTIL, and reopens the popup.
 //
 // Remove after SHOW_UNTIL (or move the dates) — nothing else depends on it.
@@ -145,12 +146,12 @@ export default function OutageNotice({ user, onClose }) {
 
   return (
     <div className="outage-overlay">
-      <div className="outage" role="alertdialog" aria-modal="true" aria-labelledby="outage-title" aria-describedby="outage-body">
+      <div className="outage" role="dialog" aria-modal="true" aria-labelledby="outage-title" aria-describedby="outage-body">
         <div className="outage__head">
-          <span className="outage__icon"><AlertTriangleIcon size={26} color="currentColor" /></span>
+          <span className="outage__icon"><WrenchIcon size={26} color="currentColor" /></span>
           <div>
-            <div className="outage__kicker">Important</div>
-            <h2 id="outage-title" className="outage__title">System outage: please email your drawings</h2>
+            <div className="outage__kicker">Service update</div>
+            <h2 id="outage-title" className="outage__title">Scheduled maintenance: please email your drawings</h2>
           </div>
         </div>
 
@@ -158,17 +159,17 @@ export default function OutageNotice({ user, onClose }) {
           {down ? (
             <>
               <p className="outage__lead">
-                Our system has been down since <strong>Friday 4 December</strong>. We expect it to be back up and running
-                on <strong>Tuesday 8 or Wednesday 9 December</strong>. Drawings sent through the portal in the meantime may not reach us.
+                We're carrying out <strong>scheduled maintenance</strong> on our system, and expect to be back up and running
+                on <strong>Tuesday 8 or Wednesday 9 December</strong>. While the work is under way, drawings sent through the portal may not reach us.
               </p>
               <p className="outage__lead">
-                If you've sent us a job since Friday, or need to send one before we're back up, <strong>please email the drawings straight to us</strong>:
+                If you've sent us a job since <strong>Friday 4 December</strong>, or need to send one before we're finished, <strong>please email the drawings straight to us</strong>:
               </p>
             </>
           ) : (
             <>
               <p className="outage__lead">
-                Our system had an outage from <strong>Friday 4 December</strong>. Drawings sent through the portal during the outage may not have reached us.
+                Our scheduled maintenance is finished. Drawings sent through the portal while it was under way (from <strong>Friday 4 December</strong>) may not have reached us.
               </p>
               <p className="outage__lead">
                 If you sent us a job in that time, <strong>please email the drawings straight to us</strong>:
@@ -198,7 +199,7 @@ export default function OutageNotice({ user, onClose }) {
             </div>
           )}
 
-          <p className="outage__sorry">We're sorry for the trouble, and thank you for bearing with us.</p>
+          <p className="outage__sorry">Thank you for bearing with us while we make things better.</p>
         </div>
 
         <div className="outage__foot">
@@ -214,12 +215,12 @@ export function OutageBanner({ user, page }) {
   if (!outageNoticeLive()) return null;
   const down = stillDown();
   const text = !down
-    ? <>System outage: <strong>jobs sent during the outage (from Friday 4 December) need emailing to {SUBMISSIONS_EMAIL}</strong>.</>
+    ? <>Our scheduled maintenance is finished. <strong>If you sent us a job while it was under way (from Friday 4 December), please email it to {SUBMISSIONS_EMAIL}</strong>.</>
     : page === 'submit'
-      ? <>Our system is down. We expect it back up and running on Tuesday 8 or Wednesday 9 December. <strong>Until then, please email your drawings to {SUBMISSIONS_EMAIL}</strong> instead of using this form.</>
-      : <>System outage: we expect to be back up and running on Tuesday 8 or Wednesday 9 December. <strong>Until then, please email your drawings to {SUBMISSIONS_EMAIL}</strong>, including any jobs sent since Friday 4 December.</>;
+      ? <>We're carrying out scheduled maintenance until Tuesday 8 or Wednesday 9 December. <strong>Until then, please email your drawings to {SUBMISSIONS_EMAIL}</strong> instead of using this form.</>
+      : <>Scheduled maintenance: we expect to be back up and running on Tuesday 8 or Wednesday 9 December. <strong>Until then, please email your drawings to {SUBMISSIONS_EMAIL}</strong>, including any jobs sent since Friday 4 December.</>;
   return (
-    <div className="outage-banner" role="alert">
+    <div className="outage-banner" role="status">
       <span className="outage-banner__icon"><AlertTriangleIcon size={18} color="currentColor" /></span>
       <div className="outage-banner__text">{text}</div>
       <div className="outage-banner__actions">
