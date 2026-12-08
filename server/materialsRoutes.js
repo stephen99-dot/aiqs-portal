@@ -368,6 +368,19 @@ if (staleJob.unref) staleJob.unref();
 // ─── Auth gate (same as the quote builder) ─────────────────────────────────────
 router.use(authMiddleware, requireEstimator, requireEstimatorPassword);
 
+// The catalogue is shared by every account: a row may be changed or removed
+// only by the account that added it, or by an admin. The built-in catalogue
+// and the live scraped prices (created_by catalogue / seed / live) are
+// admin-only, so one builder can never edit or wipe the prices another
+// builder's estimates are checked against.
+function mayEdit(req, row) {
+  if (req.user && req.user.role === 'admin') return true;
+  return !!(row && row.created_by && row.created_by === req.user.id);
+}
+function notYours(res) {
+  return res.status(403).json({ error: 'Only the account that added this, or an admin, can change it.', code: 'NOT_YOURS' });
+}
+
 // ─── Feasibility list (deliverable #4) ─────────────────────────────────────────
 router.get('/meta/feasibility', (req, res) => {
   res.json({ ...FEASIBILITY, supported_scrapers: SUPPORTED_SUPPLIERS });
@@ -532,8 +545,9 @@ router.get('/:id', (req, res) => {
 // ─── Update material ─────────────────────────────────────────────────────────────
 router.patch('/:id', (req, res) => {
   try {
-    const m = db.prepare('SELECT id FROM materials WHERE id = ?').get(req.params.id);
+    const m = db.prepare('SELECT id, created_by FROM materials WHERE id = ?').get(req.params.id);
     if (!m) return res.status(404).json({ error: 'Material not found.' });
+    if (!mayEdit(req, m)) return notYours(res);
     const b = req.body || {};
     const allowed = ['canonical_name', 'category', 'default_unit', 'search_aliases', 'spec_notes', 'image_url'];
     const sets = [], vals = [];
@@ -553,8 +567,9 @@ router.patch('/:id', (req, res) => {
 // ─── Delete material (+ its price entries) ─────────────────────────────────────
 router.delete('/:id', (req, res) => {
   try {
-    const m = db.prepare('SELECT id FROM materials WHERE id = ?').get(req.params.id);
+    const m = db.prepare('SELECT id, created_by FROM materials WHERE id = ?').get(req.params.id);
     if (!m) return res.status(404).json({ error: 'Material not found.' });
+    if (!mayEdit(req, m)) return notYours(res);
     const txn = db.transaction(() => {
       db.prepare('DELETE FROM price_entries WHERE material_id = ?').run(m.id);
       db.prepare('DELETE FROM materials WHERE id = ?').run(m.id);
@@ -607,6 +622,7 @@ router.patch('/price-entries/:id', (req, res) => {
   try {
     const pe = db.prepare('SELECT * FROM price_entries WHERE id = ?').get(req.params.id);
     if (!pe) return res.status(404).json({ error: 'Price entry not found.' });
+    if (!mayEdit(req, pe)) return notYours(res);
     const b = req.body || {};
     const allowed = ['price', 'unit', 'source_url', 'in_stock', 'notes', 'supplier_id', 'captured_via', 'image_url'];
     const sets = [], vals = [];
@@ -635,8 +651,10 @@ router.patch('/price-entries/:id', (req, res) => {
 
 router.delete('/price-entries/:id', (req, res) => {
   try {
-    const info = db.prepare('DELETE FROM price_entries WHERE id = ?').run(req.params.id);
-    if (info.changes === 0) return res.status(404).json({ error: 'Price entry not found.' });
+    const pe = db.prepare('SELECT id, created_by FROM price_entries WHERE id = ?').get(req.params.id);
+    if (!pe) return res.status(404).json({ error: 'Price entry not found.' });
+    if (!mayEdit(req, pe)) return notYours(res);
+    db.prepare('DELETE FROM price_entries WHERE id = ?').run(req.params.id);
     res.json({ ok: true });
   } catch (err) {
     console.error('[Materials] delete price error:', err);

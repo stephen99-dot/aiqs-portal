@@ -6,9 +6,11 @@ name: Scrape live material prices
 # it back. The app imports that file on boot, so this is what puts REAL data in
 # the catalogue.
 #
-# For reliable results against Cloudflare/Akamai-protected retailers, add a repo
-# secret SCRAPER_API_KEY (ScraperAPI-compatible). Without it the job tries direct
-# and the big retailers will likely block it.
+# Optional: a repo secret SCRAPER_API_KEY (ScraperAPI-compatible) routes pages
+# through that service. Without one the job fetches direct (robots.txt honoured,
+# a polite gap per site) — Wickes and some others answer that way. If the
+# service refuses the key (cancelled, out of credits, mistyped), the run says so
+# in a warning and carries on direct, so a dead key never empties a run.
 
 on:
   workflow_dispatch:        # run on demand from the Actions tab

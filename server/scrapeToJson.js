@@ -30,7 +30,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { scrapeUrl, adapterFor, discoverProduct, USING_SCRAPER_API } = require('./materialsScrapers');
+const { scrapeUrl, adapterFor, discoverProduct, USING_SCRAPER_API, scraperApiState } = require('./materialsScrapers');
 const { CATALOGUE } = require('./materialsCatalogue');
 
 const URLS_FILE = path.join(__dirname, 'materials-urls.json');
@@ -165,6 +165,13 @@ async function run() {
   fs.writeFileSync(OUT_FILE, JSON.stringify(results, null, 2) + '\n');
   fs.writeFileSync(RESOLVED_FILE, JSON.stringify({ resolved, failures }, null, 2) + '\n');
   console.log('\nWrote ' + results.length + ' live prices (ok=' + ok + ' fail=' + fail + ' newly-discovered=' + discovered + ')');
+  const api = scraperApiState();
+  if (api.gaveUp) {
+    console.log('::warning title=Scraping API key refused::The scraping API refused SCRAPER_API_KEY (HTTP ' + api.lastStatus + ') after '
+      + api.ok + ' good requests, so this run carried on direct. Renew the key at the scraping service, or delete the SCRAPER_API_KEY repo secret to always go direct.');
+  } else if (api.configured) {
+    console.log('Scraping API: ' + api.ok + ' pages fetched through it, ' + api.refused + ' refused.');
+  }
   console.log('Resolved cache: ' + resolved.length + ' product URLs, ' + Object.keys(failures).length + ' recent misses.');
   // Don't fail CI on partial scrape failures — committing what we got is useful.
   process.exit(0);

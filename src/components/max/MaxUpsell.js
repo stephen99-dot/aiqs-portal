@@ -2,7 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { canShowPurchases, canBuy } from '../../utils/purchases';
 import MaxCharacter from './MaxCharacter';
-import { SparklesIcon, ArrowRightIcon, CameraIcon, ScanIcon, PoundIcon, ImageIcon, LockIcon } from '../Icons';
+import { SparklesIcon, ArrowRightIcon, CameraIcon, ScanIcon, PoundIcon, ImageIcon, LockIcon, PackageIcon } from '../Icons';
 
 // ═══ The MAX packages, where a feature is locked ═════════════════════════════
 // Two tiers (server/maxPlans.js): AI QS MAX, and MAX + Visualiser. This is the
@@ -19,7 +19,7 @@ const COPY = {
   max: {
     title: 'Meet MAX — the AI estimator',
     sub: 'Describe a small job and MAX prices it from your own rates in minutes. Scan a room on site, measure it with LiDAR, and send a branded survey report.',
-    points: [[PoundIcon, 'Small jobs priced from your rates'], [CameraIcon, 'Scan a room: photos, sizes and notes'], [ScanIcon, 'LiDAR measuring on iPhone Pro'], [SparklesIcon, 'AI room survey and quantities']],
+    points: [[PoundIcon, 'Small jobs priced from your rates'], [PackageIcon, 'Materials at today\'s Wickes, Screwfix, Toolstation and B&Q prices'], [CameraIcon, 'Scan a room: photos, sizes and notes'], [ScanIcon, 'LiDAR measuring on iPhone Pro'], [SparklesIcon, 'AI room survey and quantities']],
     cta: 'See the MAX plans',
     to: '/upgrade',
     native: { title: 'AI QS MAX', body: 'MAX, Scan a room and LiDAR measuring are part of the AI QS MAX package. They switch on here as soon as MAX is on your account.' },

@@ -40,6 +40,33 @@ How a small job is priced (`server/maxPricing.js`):
    the rough figure and a button that opens Submit Drawings with the brief filled in, so the AI QS
    team prices it from drawings. The refusal is logged (`max_over_limit`).
 
+4. **Live materials (`server/materialPrices.js`).** The take-off also lists the job's main
+   materials to buy (merchant product names with sizes, purchase quantities with waste, and the
+   line each is for). Each is matched to the shared catalogue and priced from the merchants' own
+   product pages (Wickes, Screwfix, Toolstation, B&Q — the scraper writes
+   `server/materials-live.json`, loaded on boot). The rules are enforced in code, not left to the
+   model:
+   - Shelf prices include VAT; everything that touches an estimate is worked ex VAT (÷ 1.2).
+   - A live price older than 30 days is shown as "older" and never moves an estimate.
+   - A live price more than 3.5× away from the guide (a pack price read as a unit price) is
+     *suspect*: shown with a warning, never used.
+   - Guide figures are never shown as live, never in a merchant basket, never used to move a rate.
+   - Only catalogue rows are read (`created_by` live / catalogue / seed). One builder's own typed
+     prices never reach another builder, even if marked as a scrape.
+   - Live prices only ever **raise** a rate MAX chose itself (library or estimated) whose
+     materials share is lighter than today's prices + 10% sundries + the builder's materials
+     markup. Only when every material for the line is priced and at least half the cost comes
+     from fresh live prices. Never a lower rate, never the builder's own rate (compared only).
+     Builders switch top-ups off with the `live_materials` pricing preference.
+   - "Cheapest" is given only like for like: merchants with the same items, or one with the whole list.
+
+   The estimate keeps the buy list in `max_meta.materials`; the full schedule is priced again
+   whenever it is shown. The estimate page's **Materials at today's merchant prices** card
+   (`/api/max/estimates/:id/materials`) shows the merchant baskets, each line's materials
+   allowance against today's prices, *Update material costs* (draft only), *Undo*, and a
+   shopping-list CSV. **Material prices** (`/materials`, MAX only) searches the catalogue, and
+   MAX's `material_prices`, `estimate_materials` and `update_material_costs` tools do the same by chat.
+
 Estimates are rows in `quotes` (`source = 'max'`, assumptions and provenance in `max_meta`), so
 they use the existing branded PDF / Excel exports and the public `/q/<token>` acceptance page.
 `/estimates` lists them; `/estimates/:id` is the editor (lines, percentages, assumptions, send).

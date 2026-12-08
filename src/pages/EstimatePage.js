@@ -7,6 +7,7 @@ import { SendingFromNote } from '../components/EmailSenderCard';
 import useIsMobile from '../utils/useIsMobile';
 import useDataChanged from '../hooks/useDataChanged';
 import { openMax, fmtMoney2, fmtMoney0 } from '../utils/max';
+import EstimateMaterials from '../components/max/EstimateMaterials';
 import { Button, Card, Badge, PageHeader, Field, Input, Textarea, Modal, SkeletonRows, useToast } from '../ui';
 import { AlertTriangleIcon, UploadIcon, DownloadIcon, FileSpreadsheetIcon, SendIcon, SparklesIcon, CopyIcon, TrashIcon, PlusIcon, LockIcon, CheckCircleIcon, LinkIcon } from '../components/Icons';
 
@@ -84,6 +85,16 @@ export default function EstimatePage() {
   const verdict = verdictFor(totals.exVat, user && user.maxLimits);
   const locked = !!(quote && quote.locked);
   const currency = quote && quote.currency;
+
+  // Lines MAX raised to today's merchant prices (and nobody has changed since).
+  const toppedUp = (line) => {
+    const t = meta && meta.materials && Array.isArray(meta.materials.top_ups) ? meta.materials.top_ups.find((x) => x.item === line.item) : null;
+    return t && Math.abs(num(line.rate) - num(t.to_rate)) < 0.005 ? t : null;
+  };
+  const LiveTag = ({ line }) => {
+    const t = toppedUp(line);
+    return t ? <span className="est-src est-src--live" title={'Raised from ' + fmtMoney2(t.from_rate, currency) + ' to cover today\'s merchant prices for its materials'}>Live materials</span> : null;
+  };
 
   const sourceFor = (line) => {
     const rs = meta && Array.isArray(meta.rate_sources) ? meta.rate_sources.find((r) => r.item === line.item) : null;
@@ -243,7 +254,7 @@ export default function EstimatePage() {
                           <div><label>Rate £</label><input inputMode="decimal" value={line.rate} onChange={(e) => setLine(i, { rate: e.target.value, est_rate: 0 })} disabled={locked} /></div>
                         </div>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <span>{src && <span className={'est-src est-src--' + src[1]}>{src[0]}</span>}</span>
+                          <span>{src && <span className={'est-src est-src--' + src[1]}>{src[0]}</span>}<LiveTag line={line} /></span>
                           <strong style={{ fontFamily: 'var(--font-mono)' }}>{fmtMoney2(num(line.qty) * num(line.rate), currency)}</strong>
                           {!locked && <button type="button" className="ui-icon-btn ui-icon-btn--danger" onClick={() => removeLine(i)} aria-label="Remove line"><TrashIcon size={14} /></button>}
                         </div>
@@ -268,6 +279,7 @@ export default function EstimatePage() {
                             <input className="est-in" value={line.item || ''} onChange={(e) => setLine(i, { item: e.target.value })} placeholder="Item" disabled={locked} style={{ fontWeight: 700, marginBottom: 4 }} />
                             <input className="est-in" value={line.description || ''} onChange={(e) => setLine(i, { description: e.target.value })} placeholder="Description" disabled={locked} style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }} />
                             {src && <span className={'est-src est-src--' + src[1]} title={src[1] === 'est' ? 'Not from your rates or the library — check it' : src[1] === 'own' ? 'Your own saved rate' : 'AI QS rate library, adjusted for the site'}>{src[0]}</span>}
+                            <LiveTag line={line} />
                           </td>
                           <td className="num"><input className="est-in num" inputMode="decimal" value={line.qty} onChange={(e) => setLine(i, { qty: e.target.value })} disabled={locked} /></td>
                           <td><input className="est-in" value={line.unit || ''} onChange={(e) => setLine(i, { unit: e.target.value })} disabled={locked} style={{ minWidth: 50 }} /></td>
@@ -303,6 +315,8 @@ export default function EstimatePage() {
         </Card.Body>
       </Card>
 
+      <EstimateMaterials estimateId={id} version={quote.updated_at} currency={currency} locked={locked} dirty={dirty} onChanged={load} isMobile={isMobile} />
+
       {meta && (meta.assumptions?.length || meta.exclusions?.length || meta.missing_info?.length || meta.flags) ? (
         <Card style={{ marginBottom: 16 }}>
           <Card.Header title="How MAX priced this" extra={meta.location && meta.location.label ? 'Rates adjusted for ' + meta.location.label : null} />
@@ -318,6 +332,7 @@ export default function EstimatePage() {
                     <li>{meta.flags.own_rate_lines || 0} line{meta.flags.own_rate_lines === 1 ? '' : 's'} from your own rates</li>
                     <li>{meta.flags.library_lines || 0} line{meta.flags.library_lines === 1 ? '' : 's'} from the AI QS rate library</li>
                     <li>{meta.flags.estimated_lines || 0} line{meta.flags.estimated_lines === 1 ? '' : 's'} on an estimated rate{meta.flags.estimated_value ? ' (' + fmtMoney2(meta.flags.estimated_value, currency) + ')' : ''}</li>
+                    {meta.flags.material_top_ups > 0 && <li>{meta.flags.material_top_ups} line{meta.flags.material_top_ups === 1 ? '' : 's'} raised to today's merchant material prices (+{fmtMoney2(meta.flags.material_top_up_value, currency)})</li>}
                     {meta.confidence && <li>MAX's confidence in the quantities: {meta.confidence}</li>}
                   </ul>
                 </div>

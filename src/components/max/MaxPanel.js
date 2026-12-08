@@ -10,6 +10,7 @@ import { MAX_OPEN_EVENT, fmtMoney2, fmtMoney0 } from '../../utils/max';
 import { saveBlob } from '../../native/saveFile';
 import { isNative } from '../../native/platform';
 import MaxCharacter from './MaxCharacter';
+import { PriceBasis, Thumb, MerchantLink, ageLabel } from './MaterialBits';
 import { useToast } from '../../ui';
 import {
   XIcon, ArrowRightIcon, CheckIcon, AlertTriangleIcon, RefreshIcon, ChevronRightIcon, MicIcon, MicOffIcon,
@@ -133,6 +134,8 @@ function EstimateCard({ item, onOpen, onNavigate }) {
         <span className="max-estimate__pill">{item.line_count} line{item.line_count === 1 ? '' : 's'}</span>
         {item.coverage_pct != null && <span className={'max-estimate__pill' + (item.coverage_pct >= 90 ? ' max-estimate__pill--own' : '')}>{Math.round(item.coverage_pct)}% from your rates & the library</span>}
         {item.estimated_lines > 0 && <span className="max-estimate__pill max-estimate__pill--est">{item.estimated_lines} estimated rate{item.estimated_lines === 1 ? '' : 's'} to check</span>}
+        {item.materials && item.materials.priced > 0 && <span className="max-estimate__pill max-estimate__pill--live" title="The job's main materials at today's merchant prices">Materials {fmtMoney2(item.materials.cost_ex_vat, item.currency)} ex VAT{item.materials.cheapest_supplier ? ' · cheapest ' + item.materials.cheapest_supplier : ''}</span>}
+        {item.materials && item.materials.top_ups > 0 && <span className="max-estimate__pill max-estimate__pill--live">{item.materials.top_ups} rate{item.materials.top_ups === 1 ? '' : 's'} raised to today's prices</span>}
       </div>
       {v.status === 'notice' && (
         <div className="max-estimate__warn"><AlertTriangleIcon size={15} /><span>At {fmtMoney0(v.price_ex_vat, item.currency)} ex VAT this is above {fmtMoney0(v.notice_gbp)}. The estimate stands, but a full take-off by the AI QS team is worth considering before it goes to your customer.</span></div>
@@ -146,6 +149,71 @@ function EstimateCard({ item, onOpen, onNavigate }) {
       <div className="max-estimate__actions">
         <button type="button" className="ui-btn ui-btn--primary ui-btn--md" onClick={() => onOpen(item.open_path)}>Open estimate <ArrowRightIcon size={14} /></button>
         {v.status === 'notice' && <button type="button" className="ui-btn ui-btn--secondary ui-btn--md" onClick={() => onNavigate('/submit-drawings?from=max&estimate=' + encodeURIComponent(item.id))}><UploadIcon size={14} /> Send to the AI QS team</button>}
+      </div>
+    </div>
+  );
+}
+
+// ── A merchant price (material_prices) ──────────────────────────────────────
+function MaterialPriceCard({ item, onOpen }) {
+  return (
+    <div className="max-mat" role="group" aria-label={item.title}>
+      <Thumb src={item.image_url} alt="" size={46} />
+      <button type="button" className="max-mat__body" onClick={() => onOpen(item.open_path)} title="See every merchant's price">
+        <span className="max-mat__name">{item.title}</span>
+        <span className="max-mat__meta">
+          {item.supplier && <span>{item.supplier}</span>}
+          <PriceBasis basis={item.basis} ageDays={item.age_days} compact />
+          {item.in_stock === false && <span className="mat-oos">Out of stock</span>}
+          {item.live_suppliers && item.live_suppliers.length > 1 && <span>{item.live_suppliers.length} merchants{item.live_low != null && item.live_high != null && item.live_high > item.live_low ? ' · ' + fmtMoney2(item.live_low) + '–' + fmtMoney2(item.live_high) : ''}</span>}
+        </span>
+      </button>
+      <span className="max-mat__price">
+        {item.price != null ? <><strong>{fmtMoney2(item.price)}</strong><small>{item.unit ? '/' + item.unit : ''} inc VAT</small></> : <small>No price</small>}
+        <MerchantLink url={item.url} supplier={item.supplier}>View</MerchantLink>
+      </span>
+    </div>
+  );
+}
+
+// ── An estimate's materials at today's prices (estimate_materials) ──────────
+function MaterialsCard({ item, onOpen }) {
+  return (
+    <div className="max-estimate max-mats" role="group" aria-label={'Materials for ' + (item.quote_number || '')}>
+      <div className="max-estimate__eyebrow">Materials at today's merchant prices · {item.quote_number}</div>
+      <div className="max-estimate__money">
+        <div className="max-estimate__fig max-estimate__fig--hero"><div className="max-estimate__fig-k">Materials ex VAT</div><div className="max-estimate__fig-v">{fmtMoney2(item.cost_ex_vat)}</div></div>
+        <div className="max-estimate__fig"><div className="max-estimate__fig-k">Priced</div><div className="max-estimate__fig-v">{item.priced} of {item.items}</div></div>
+      </div>
+      {Array.isArray(item.baskets) && item.baskets.length > 0 && (
+        <div className="max-mats__baskets">
+          {item.baskets.map((b) => (
+            <span key={b.supplier} className={'max-mats__basket' + (b.cheapest ? ' max-mats__basket--best' : '')}>
+              <span>{b.supplier}{b.cheapest ? ' · cheapest' : b.most_items && item.baskets.length > 1 && b.lines < b.of_lines ? ' · most items' : ''}</span><strong>{fmtMoney2(b.total_ex_vat)}</strong><small>{b.lines}/{b.of_lines} items</small>
+            </span>
+          ))}
+        </div>
+      )}
+      {Array.isArray(item.rows) && item.rows.length > 0 && (
+        <ul className="max-mats__rows">
+          {item.rows.slice(0, 5).map((r, i) => (
+            <li key={i}>
+              <Thumb src={r.image_url} alt="" size={26} />
+              <span title={r.name}>{r.qty} {r.unit} · {r.name}</span>
+              {r.cost_ex_vat != null ? <strong>{fmtMoney2(r.cost_ex_vat)}</strong> : <small>not found</small>}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="max-estimate__rates">
+        <span className="max-estimate__pill max-estimate__pill--own">{item.live} live price{item.live === 1 ? '' : 's'}{item.newest_days != null ? ' · ' + ageLabel(item.newest_days) : ''}</span>
+        {item.guide > 0 && <span className="max-estimate__pill">{item.guide} guide</span>}
+        {item.unmatched > 0 && <span className="max-estimate__pill max-estimate__pill--est">{item.unmatched} not found</span>}
+        {item.top_ups_available > 0 && !item.locked && <span className="max-estimate__pill max-estimate__pill--est">{item.top_ups_available} line{item.top_ups_available === 1 ? '' : 's'} light · +{fmtMoney2(item.top_up_ex_vat)}</span>}
+        {item.top_ups_done > 0 && <span className="max-estimate__pill max-estimate__pill--own">{item.top_ups_done} raised to today's prices</span>}
+      </div>
+      <div className="max-estimate__actions">
+        <button type="button" className="ui-btn ui-btn--primary ui-btn--md" onClick={() => onOpen(item.open_path)}>See the materials <ArrowRightIcon size={14} /></button>
       </div>
     </div>
   );
@@ -492,7 +560,7 @@ export default function MaxPanel() {
           <div className="max__list" ref={listRef}>
             {items.length === 0 && (
               <div className="max__empty">
-                <p>{firstName ? 'Hello ' + firstName + '. ' : ''}Tell me the job and its size and I'll price it from your rates — or ask about your drawings jobs, your rates, or a file.</p>
+                <p>{firstName ? 'Hello ' + firstName + '. ' : ''}Tell me the job and its size and I'll price it from your rates, with the materials at today's merchant prices — or ask what a material costs, or about your drawings jobs, your rates, or a file.</p>
                 {limits && <div className="max__limits">I price small jobs up to {fmtMoney0(limits.limit_gbp)} ex VAT. Anything bigger goes to the AI QS team for a full take-off — I'll tell you when that's the case.</div>}
                 {suggestions.length > 0 && (
                   <div className="max__chips">
@@ -546,6 +614,8 @@ export default function MaxPanel() {
                     {it.items.map((c, i) => {
                       if (c.type === 'estimate') return <EstimateCard key={'e' + c.id + i} item={c} onOpen={openPath} onNavigate={openPath} />;
                       if (c.type === 'over_limit') return <OverLimitCard key={'o' + i} item={c} onNavigate={openPath} />;
+                      if (c.type === 'material') return <MaterialPriceCard key={'m' + c.id + i} item={c} onOpen={openPath} />;
+                      if (c.type === 'materials') return <MaterialsCard key={'s' + c.id + i} item={c} onOpen={openPath} />;
                       return <ResultCard key={c.type + c.id + i} item={c} onOpen={openItem} />;
                     })}
                   </div>
