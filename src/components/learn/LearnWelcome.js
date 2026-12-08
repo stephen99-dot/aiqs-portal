@@ -14,7 +14,7 @@ import VideoModal from './VideoModal';
 // offers the first one. It is marked seen on the account the moment it
 // shows, so it never comes back — on this device or any other.
 
-const QUIET = ['/login', '/register', '/forgot-password', '/onboarding', '/payment-success', '/magic', '/learn', '/v/', '/q/', '/i/'];
+const QUIET = ['/login', '/register', '/forgot-password', '/onboarding', '/payment-success', '/magic', '/learn', '/v/', '/q/', '/i/', '/c/'];
 
 export default function LearnWelcome() {
   const { user } = useAuth();

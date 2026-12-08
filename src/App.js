@@ -31,6 +31,8 @@ import BuilderPackPage from './pages/BuilderPackPage';
 import FindingsEditorPage from './pages/FindingsEditorPage';
 import VariationApprovalPage from './pages/VariationApprovalPage';
 import QuoteAcceptancePage from './pages/QuoteAcceptancePage';
+import ContractSignPage from './pages/ContractSignPage';
+import ContractPage from './pages/ContractPage';
 import InvoicePublicPage from './pages/InvoicePublicPage';
 import BrandingPage from './pages/BrandingPage';
 import OAuthSuccessPage from './pages/OAuthSuccessPage';
@@ -114,6 +116,8 @@ function AppInner() {
             builders' clients keep resolving (Office in a Box itself is
             retired; nothing in the portal creates new ones). */}
         <Route path="/q/:token" element={<QuoteAcceptancePage />} />
+        {/* Public contract signing — the builder's client, no account. */}
+        <Route path="/c/:token" element={<ContractSignPage />} />
         <Route path="/i/:token" element={<InvoicePublicPage />} />
         {/* Protected routes */}
         <Route element={<ProtectedRoute><Layout /></ProtectedRoute>}>
@@ -125,6 +129,7 @@ function AppInner() {
           {/* MAX small-job estimates — drafted by MAX, edited and sent here. */}
           <Route path="/estimates" element={<EstimatesPage />} />
           <Route path="/estimates/:id" element={<EstimatePage />} />
+          <Route path="/estimates/:id/contract" element={<ContractPage />} />
           <Route path="/materials" element={<MaterialsPage />} />
           <Route path="/surveys" element={<SurveysPage />} />
           <Route path="/jobs/new" element={<NewJobPage />} />

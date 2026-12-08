@@ -65,6 +65,10 @@ function findByToken(token) {
   return row;
 }
 
+function liveContract(quoteId) {
+  try { return require('./contractRoutes').liveContractForQuote(quoteId); } catch (e) { return null; }
+}
+
 function getQuoteLines(quoteId) {
   return db.prepare('SELECT * FROM quote_lines WHERE quote_id = ? ORDER BY sort_order ASC, rowid ASC').all(quoteId);
 }
@@ -174,7 +178,10 @@ router.get('/:token', (req, res) => {
     const lines = getQuoteLines(q.id);
     const branding = getBranding(q.user_id);
     const user = getUserDisplay(q.user_id);
-    res.json(publicShape(q, lines, branding, user));
+    const out = publicShape(q, lines, branding, user);
+    const contract = liveContract(q.id);
+    if (contract) out.contract = { path: '/c/' + contract.public_token, status: contract.status, number: contract.number };
+    res.json(out);
   } catch (err) {
     console.error('[QuotePublic] get error:', err);
     res.status(500).json({ error: 'Failed to load.' });
@@ -192,6 +199,9 @@ router.post('/:token/accept', postLimit, (req, res) => {
       const L = docLabel(getBranding(q.user_id));
       return res.status(409).json({ error: 'This ' + L.noun + ' has already been accepted.' });
     }
+    // With a contract out, saying yes means signing the contract.
+    const contract = liveContract(q.id);
+    if (contract) return res.status(409).json({ error: 'Please read and sign the contract for this work instead.', code: 'CONTRACT', contract_path: '/c/' + contract.public_token });
 
     const b = req.body || {};
     const name = String(b.name || '').trim().slice(0, 200);
@@ -203,59 +213,15 @@ router.post('/:token/accept', postLimit, (req, res) => {
     const ip = clientIp(req);
     const ua = (req.headers['user-agent'] || '').toString().slice(0, 500) || null;
 
-    let jobId = q.job_id || null;
     const L = docLabel(getBranding(q.user_id));
-    const txn = db.transaction(() => {
-      db.prepare(
-        'UPDATE quotes SET status=?, locked=1, acceptance_name=?, acceptance_email=?, '
-        + 'acceptance_signature=?, acceptance_ip=?, acceptance_user_agent=?, accepted_at=CURRENT_TIMESTAMP, '
-        + 'updated_at=CURRENT_TIMESTAMP WHERE id=? AND public_token=?'
-      ).run('accepted', name, email, signature, ip, ua, q.id, req.params.token);
-
-      // Auto-create the Finance job (unless the quote is already linked to one)
-      // and seed its budget from the quote's own numbers.
-      if (!jobId) {
-        jobId = uuidv4();
-        db.prepare(
-          'INSERT INTO estimator_jobs (id, user_id, name, client_name, project_type, status, notes) '
-          + 'VALUES (?, ?, ?, ?, ?, ?, ?)'
-        ).run(
-          jobId, q.user_id,
-          (q.project_name || ('Job from ' + L.noun)).slice(0, 200),
-          q.client_name || name,
-          q.project_type || null,
-          'planned',
-          'Created automatically when ' + L.noun + ' ' + (q.quote_number || '') + ' was accepted.'
-        );
-        db.prepare('UPDATE quotes SET job_id = ? WHERE id = ?').run(jobId, q.id);
-
-        const lines = getQuoteLines(q.id);
-        let plannedLabour = 0;
-        let plannedMaterials = 0;
-        for (const ln of lines) {
-          plannedLabour += num(ln.qty) * num(ln.labour);
-          plannedMaterials += num(ln.qty) * num(ln.materials);
-        }
-        db.prepare(
-          'INSERT INTO job_budgets (job_id, user_id, planned_labour, planned_materials, planned_margin_pct, planned_revenue, notes) '
-          + 'VALUES (?, ?, ?, ?, ?, ?, ?)'
-        ).run(
-          jobId, q.user_id,
-          round2(plannedLabour), round2(plannedMaterials),
-          num(q.margin_pct), num(q.grand_total),
-          'Seeded from accepted ' + L.noun + ' ' + (q.quote_number || '') + '.'
-        );
-      }
-
-      // In-app notification for the builder (notification bell).
-      db.prepare('INSERT INTO user_messages (id, user_id, message) VALUES (?, ?, ?)').run(
-        uuidv4(), q.user_id,
-        name + ' accepted your ' + L.noun + ' for ' + fmtMoney(q.grand_total, q.currency)
-        + (q.quote_number ? ' (' + q.quote_number + ')' : '')
-        + '. The job is now in Finance.'
-      );
+    const jobId = require('./quoteAcceptance').acceptQuote(q, {
+      name, email, signature, ip, ua,
+      jobFields: { name: q.project_name || ('Job from ' + L.noun) },
+      jobNote: 'Created automatically when ' + L.noun + ' ' + (q.quote_number || '') + ' was accepted.',
+      budgetNote: 'Seeded from accepted ' + L.noun + ' ' + (q.quote_number || '') + '.',
+      message: name + ' accepted your ' + L.noun + ' for ' + fmtMoney(q.grand_total, q.currency)
+        + (q.quote_number ? ' (' + q.quote_number + ')' : '') + '. The job is now in Finance.',
     });
-    txn();
 
     // A2: email the builder. After the response — the client shouldn't wait on SMTP.
     const owner = getUserDisplay(q.user_id);

@@ -9,6 +9,9 @@
 //   POST /api/partner/link             { email, password }  → { link_token, user, boqs }
 //   GET  /api/partner/projects          Bearer <link_token>  → { projects: [...] }
 //   GET  /api/partner/projects/:id/boq  Bearer <link_token>  → the delivered BOQ file
+//   GET  /api/partner/contracts         Bearer <link_token>  → signed (and later cancelled) contracts
+//   GET  /api/partner/contracts/:id/pdf Bearer <link_token>  → the signed contract PDF
+//   POST /api/partner/contracts/:id/ack Bearer <link_token>  { job_id } → AI Trades Pilot made the job
 //
 // Trust: every call carries the shared peer key (x-brain-key: SUPER_BRAIN_KEY,
 // the same key the Super Brain exchange already uses), so nobody but the
@@ -61,6 +64,9 @@ function createPartnerRouter({ db, outputsDir, logActivity = () => {}, getKey = 
       if (!user) return res.status(401).json({ error: 'That AI QS account no longer exists.', code: 'LINK_INVALID' });
       if (user.suspended) return res.status(403).json({ error: 'That AI QS account is suspended.', code: 'SUSPENDED' });
       req.linkedUser = user;
+      // Remember the account is linked, so the contract screen can say a
+      // signed contract will go across to AI Trades Pilot.
+      try { db.prepare('UPDATE users SET partner_seen_at = CURRENT_TIMESTAMP WHERE id = ?').run(user.id); } catch (e) { /* older database */ }
       next();
     } catch (e) {
       return res.status(401).json({ error: 'The link to this AI QS account has expired — connect it again.', code: 'LINK_INVALID' });
@@ -149,6 +155,7 @@ function createPartnerRouter({ db, outputsDir, logActivity = () => {}, getKey = 
       if (!ok) return res.status(401).json({ error: 'That password is not right for the AI QS account.', code: 'WRONG_PASSWORD' });
       if (user.suspended) return res.status(403).json({ error: 'That AI QS account is suspended.', code: 'SUSPENDED' });
 
+      try { db.prepare('UPDATE users SET partner_seen_at = CURRENT_TIMESTAMP WHERE id = ?').run(user.id); } catch (e) { /* older database */ }
       const link_token = jwt.sign({ sub: user.id, scope: LINK_SCOPE, iss: appId, peer: req.peerApp }, getKey(), { expiresIn: LINK_TTL });
       const boqs = pricedProjects(user.id).length;
       try {
@@ -172,6 +179,86 @@ function createPartnerRouter({ db, outputsDir, logActivity = () => {}, getKey = 
     const filePath = path.join(outputsDir, safeName);
     if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'BOQ file not found on the server.' });
     res.download(filePath, p.boq_original_name || safeName);
+  });
+
+  // ── Signed contracts (contractRoutes.js) ──────────────────────────────────
+  // Everything AI Trades Pilot needs to set the job up: the client, the site,
+  // the price and stage payments, the priced lines, and the status — a
+  // contract that is later cancelled comes back with status 'cancelled'.
+  const parse = (v, fb) => { try { return v ? JSON.parse(v) : fb; } catch (e) { return fb; } };
+  function contractShape(c) {
+    const d = parse(c.document, {}) || {};
+    const client = parse(c.client, {}) || {};
+    const terms = parse(c.terms, {}) || {};
+    const lines = [];
+    for (const s of (d.schedule && d.schedule.sections) || []) {
+      for (const it of s.items || []) lines.push({ section: s.name, item: it.item, description: it.description || null, qty: it.qty, unit: it.unit || null, rate: it.rate, line_total: it.total });
+    }
+    return {
+      id: c.id,
+      number: c.number,
+      status: c.status,
+      quote_id: c.quote_id,
+      quote_number: d.quote_number || null,
+      project_name: d.project_name || null,
+      site: d.site || null,
+      client_type: c.client_type,
+      jurisdiction: c.jurisdiction,
+      client: { name: client.name || null, company: client.company || null, email: client.email || null, phone: client.phone || null, address: client.address || null },
+      price: d.price || null,
+      payments: (d.payments || []).map((p) => ({ label: p.label, amount: p.amount, due: p.due, due_text: p.due_text, pct: p.pct == null ? null : p.pct })),
+      start_text: terms.start_text || null,
+      duration_text: terms.duration_text || null,
+      guarantee_months: terms.guarantee_months == null ? null : terms.guarantee_months,
+      retention_pct: terms.retention_pct || 0,
+      early_start: !!c.early_start,
+      signed_at: c.client_signed_at,
+      signed_by: c.client_sign_name,
+      cancelled_at: c.cancelled_at || null,
+      doc_hash: c.doc_hash,
+      lines,
+      aitp_job_id: c.aitp_job_id || null,
+    };
+  }
+  function linkedContract(req) {
+    return db.prepare("SELECT * FROM contracts WHERE id = ? AND user_id = ? AND client_signed_at IS NOT NULL AND status IN ('signed','cancelled')").get(req.params.id, req.linkedUser.id);
+  }
+
+  router.get('/partner/contracts', requirePeer, requireLink, (req, res) => {
+    try {
+      const rows = db.prepare("SELECT * FROM contracts WHERE user_id = ? AND client_signed_at IS NOT NULL AND status IN ('signed','cancelled') ORDER BY client_signed_at DESC LIMIT 200").all(req.linkedUser.id);
+      res.json({ contracts: rows.map(contractShape) });
+    } catch (e) {
+      res.json({ contracts: [] }); // no contracts table on this database yet
+    }
+  });
+
+  router.get('/partner/contracts/:id/pdf', requirePeer, requireLink, async (req, res) => {
+    try {
+      const c = linkedContract(req);
+      if (!c) return res.status(404).json({ error: 'No signed contract with that id.' });
+      const { renderContractPdf } = require('./contractPdf');
+      const branding = db.prepare('SELECT * FROM user_branding WHERE user_id = ?').get(c.user_id) || {};
+      const events = db.prepare('SELECT event, actor, detail, ip, created_at FROM contract_events WHERE contract_id = ? ORDER BY id ASC').all(c.id);
+      const buf = await renderContractPdf({ doc: parse(c.document, {}), contract: c, branding, events });
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', 'attachment; filename="Contract ' + (c.number || '') + ' (signed).pdf"');
+      res.end(buf);
+    } catch (err) {
+      console.error('[partner] contract pdf:', err);
+      if (!res.headersSent) res.status(500).json({ error: 'Could not make the PDF.' });
+    }
+  });
+
+  router.post('/partner/contracts/:id/ack', requirePeer, requireLink, (req, res) => {
+    const c = linkedContract(req);
+    if (!c) return res.status(404).json({ error: 'No signed contract with that id.' });
+    const jobId = String((req.body && req.body.job_id) || '').slice(0, 80) || null;
+    db.prepare('UPDATE contracts SET aitp_job_id = COALESCE(?, aitp_job_id), aitp_synced_at = CURRENT_TIMESTAMP WHERE id = ?').run(jobId, c.id);
+    if (!c.aitp_synced_at) {
+      db.prepare('INSERT INTO contract_events (contract_id, event, actor, detail) VALUES (?, ?, ?, ?)').run(c.id, 'aitp', 'aitp', 'The job was set up in AI Trades Pilot');
+    }
+    res.json({ ok: true });
   });
 
   return router;

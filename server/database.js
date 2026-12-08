@@ -1375,4 +1375,71 @@ try {
   console.log('Site-address title backfill:', err.message);
 }
 
+// Contracts: the building contract a builder sends from an estimate for the
+// client to sign online (contractTerms.js builds the wording, contractRoutes.js
+// sends and signs it). contract_profiles holds the builder's business details
+// the contract needs; contract_events is the audit trail (created, sent,
+// viewed, signed, cancelled…) that goes on the signed PDF.
+try {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS contract_profiles (
+      user_id TEXT PRIMARY KEY,
+      data TEXT NOT NULL,                         -- JSON, see contractTerms.normaliseProfile
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS contracts (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      quote_id TEXT NOT NULL,
+      number TEXT,
+      status TEXT NOT NULL DEFAULT 'draft',       -- draft | sent | signed | cancelled | void
+      client_type TEXT,
+      jurisdiction TEXT,
+      terms TEXT,                                 -- JSON, contractTerms.normaliseTerms
+      client TEXT,                                -- JSON {name, company, email, phone, address}
+      document TEXT,                              -- JSON, frozen when sent
+      doc_hash TEXT,                              -- SHA-256 of document
+      public_token TEXT UNIQUE,
+      sent_at DATETIME,
+      viewed_at DATETIME,
+      builder_sign_name TEXT,
+      builder_signed_at DATETIME,
+      client_sign_name TEXT,
+      client_signature TEXT,
+      client_sign_email TEXT,
+      client_signed_at DATETIME,
+      client_ip TEXT,
+      client_user_agent TEXT,
+      early_start INTEGER DEFAULT 0,             -- client asked to start inside the 14 days
+      cancelled_at DATETIME,
+      cancelled_by TEXT,                          -- client | builder
+      cancel_note TEXT,
+      job_id TEXT,
+      aitp_job_id TEXT,                           -- set when AI Trades Pilot has imported it
+      aitp_synced_at DATETIME,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_contracts_user ON contracts(user_id, status);
+    CREATE INDEX IF NOT EXISTS idx_contracts_quote ON contracts(quote_id);
+    CREATE TABLE IF NOT EXISTS contract_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      contract_id TEXT NOT NULL,
+      event TEXT NOT NULL,
+      actor TEXT,                                 -- builder | client | system | aitp
+      detail TEXT,
+      ip TEXT,
+      user_agent TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_contract_events ON contract_events(contract_id, id);
+  `);
+  const userCols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+  // When this account last connected or synced with AI Trades Pilot, so the
+  // contract screen can say whether a signed contract will go across.
+  if (!userCols.includes('partner_seen_at')) db.exec('ALTER TABLE users ADD COLUMN partner_seen_at DATETIME');
+} catch (err) {
+  console.log('contract tables:', err.message);
+}
+
 module.exports = db;

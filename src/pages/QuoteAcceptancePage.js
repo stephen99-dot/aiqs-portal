@@ -293,8 +293,22 @@ export default function QuoteAcceptancePage() {
         </div>
       </div>
 
+      {/* With a contract out, saying yes means signing the contract. */}
+      {!accepted && data.contract && data.contract.path && (
+        <div style={{
+          position: 'fixed', left: 0, right: 0, bottom: 0, padding: '12px 16px calc(12px + env(safe-area-inset-bottom))',
+          background: c.card, borderTop: '1px solid ' + c.border, boxShadow: '0 -4px 16px rgba(15,23,42,0.08)',
+        }}>
+          <a href={data.contract.path} style={{
+            display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', maxWidth: 560, margin: '0 auto', minHeight: 52, boxSizing: 'border-box',
+            borderRadius: 12, background: c.primary, color: '#fff', textDecoration: 'none',
+            fontSize: 17, fontWeight: 700,
+          }}>{data.contract.status === 'signed' ? 'View your signed contract' : 'Read and sign the contract'}</a>
+        </div>
+      )}
+
       {/* Sticky accept bar */}
-      {!accepted && (
+      {!accepted && !(data.contract && data.contract.path) && (
         <div style={{
           position: 'fixed', left: 0, right: 0, bottom: 0, padding: '12px 16px calc(12px + env(safe-area-inset-bottom))',
           background: c.card, borderTop: '1px solid ' + c.border, boxShadow: '0 -4px 16px rgba(15,23,42,0.08)',

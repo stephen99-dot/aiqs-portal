@@ -122,6 +122,14 @@ app.use('/api/public/variations', estimatorVariationRoutes.publicRouter);
 // A1: public quote acceptance — unauthenticated by design (tokened /q/<token>
 // links), rate-limited inside the router.
 app.use('/api/public/quotes', quotePublicRoutes);
+// Contracts: the building contract sent from an estimate for the client to
+// sign online (contractRoutes.js). Builder side behind the estimator gate;
+// the client's /c/<token> side is tokened and rate-limited.
+{
+  const contracts = require('./contractRoutes');
+  app.use('/api/contracts', contracts.router);
+  app.use('/api/public/contracts', contracts.publicRouter);
+}
 // The website's MAX buttons and the page after checkout (billingRoutes.js).
 // Mounted before the site chat, whose rate limit covers all of /api/public.
 app.use('/api/public/max', require('./billingRoutes').publicRouter);
