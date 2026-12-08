@@ -523,7 +523,7 @@ function build({ profile, terms, client, quote, lines, number, issuedAt }) {
     project_name: clean(quote.project_name, 200) || null,
     quote_number: quote.quote_number || null,
     price: { net, vat_pct: num(quote.vat_pct), vat: round2(quote.vat_amount), total, currency },
-    payments: sched.rows.map((r) => ({ label: r.label, amount: r.amount_inc_vat, due: r.due, due_text: dueText(r), pct: r.pct })),
+    payments: sched.rows.map((r) => ({ label: r.label, amount: r.amount_inc_vat, due: r.due, due_text: dueText(r), pct: r.pct, date: r.due === 'date' ? r.date || null : null })),
     early_start_offered: type.consumer && T.early_start,
     key_facts: keyFacts,
     sections: S,

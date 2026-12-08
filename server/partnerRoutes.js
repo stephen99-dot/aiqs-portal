@@ -206,12 +206,16 @@ function createPartnerRouter({ db, outputsDir, logActivity = () => {}, getKey = 
       jurisdiction: c.jurisdiction,
       client: { name: client.name || null, company: client.company || null, email: client.email || null, phone: client.phone || null, address: client.address || null },
       price: d.price || null,
-      payments: (d.payments || []).map((p) => ({ label: p.label, amount: p.amount, due: p.due, due_text: p.due_text, pct: p.pct == null ? null : p.pct })),
+      payments: (d.payments || []).map((p) => ({ label: p.label, amount: p.amount, due: p.due, due_text: p.due_text, pct: p.pct == null ? null : p.pct, date: p.date || null })),
       start_text: terms.start_text || null,
       duration_text: terms.duration_text || null,
       guarantee_months: terms.guarantee_months == null ? null : terms.guarantee_months,
       retention_pct: terms.retention_pct || 0,
       early_start: !!c.early_start,
+      consumer: !!(d.applies && d.applies.consumer),
+      // Last day the client can cancel (consumer contracts): work should not
+      // start before it unless they asked to start early.
+      cancel_until: (() => { try { return require('./contractRoutes').cancelWindow(c).last_day || null; } catch (e) { return null; } })(),
       signed_at: c.client_signed_at,
       signed_by: c.client_sign_name,
       cancelled_at: c.cancelled_at || null,

@@ -266,6 +266,8 @@ test('start, fill in, send, sign, collect, cancel', async () => {
   assert.strictEqual(pc.lines[0].item, 'Excavate foundations');
   assert.strictEqual(pc.price.total, 12000);
   assert.strictEqual(pc.payments.reduce((a, p) => a + p.amount, 0), 12000);
+  assert.strictEqual(pc.consumer, true);
+  assert.match(String(pc.cancel_until), /^\d{4}-\d{2}-\d{2}$/);
   assert.ok(db.prepare("SELECT partner_seen_at FROM users WHERE id = 'a'").get().partner_seen_at);
   r = await call('GET', '/api/partner/contracts/' + id + '/pdf', { headers: peer });
   assert.strictEqual(r.buf.slice(0, 4).toString(), '%PDF');
