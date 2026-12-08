@@ -48,6 +48,25 @@ const SCRAPER_API_BASE = process.env.SCRAPER_API_BASE || 'http://api.scraperapi.
 const SCRAPER_RENDER = String(process.env.SCRAPER_RENDER || '') === 'true';
 const USING_SCRAPER_API = !!SCRAPER_API_KEY;
 
+// A dead key (cancelled, out of credits, mistyped) makes the scraping API
+// refuse every request — that is how a whole run once came back 565 × HTTP 403.
+// So a refused request is retried direct (robots.txt and the polite per-host
+// gap apply), and after REFUSALS_TO_GIVE_UP refusals in a row the API is left
+// alone for the rest of the run. Direct still reaches some merchants (Wickes
+// especially), which beats nothing.
+const REFUSALS_TO_GIVE_UP = 3;
+const API_REFUSAL_STATUSES = new Set([401, 403, 429]);
+const apiState = { on: USING_SCRAPER_API, ok: 0, refused: 0, refusedInARow: 0, gaveUp: false, lastStatus: null };
+function scraperApiState() { return { ...apiState, configured: USING_SCRAPER_API }; }
+function noteApiRefusal(status) {
+  apiState.refused++; apiState.refusedInARow++; apiState.lastStatus = status;
+  if (apiState.on && apiState.refusedInARow >= REFUSALS_TO_GIVE_UP) {
+    apiState.on = false; apiState.gaveUp = true;
+    console.warn('[scraper] The scraping API refused the key ' + apiState.refusedInARow + ' times in a row (HTTP ' + status + ') — '
+      + 'it is out of credits, cancelled or the key is wrong. Carrying on direct for the rest of this run.');
+  }
+}
+
 function proxied(url) {
   if (!SCRAPER_API_KEY) return url;
   const params = new URLSearchParams({ api_key: SCRAPER_API_KEY, url, country_code: 'uk' });
@@ -60,11 +79,12 @@ async function fetchText(url, { timeout = FETCH_TIMEOUT_MS, raw = false } = {}) 
     throw new Error('Global fetch unavailable — Node 18+ required for scraping.');
   }
   // The scraping API can be slow (it renders/retries) — give it more headroom.
-  const effTimeout = (!raw && USING_SCRAPER_API) ? Math.max(timeout, 70000) : timeout;
+  const viaApi = !raw && apiState.on;
+  const effTimeout = viaApi ? Math.max(timeout, 70000) : timeout;
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), effTimeout);
   try {
-    const res = await fetch(raw ? url : proxied(url), {
+    const res = await fetch(viaApi ? proxied(url) : url, {
       signal: ctrl.signal,
       redirect: 'follow',
       headers: {
@@ -74,14 +94,35 @@ async function fetchText(url, { timeout = FETCH_TIMEOUT_MS, raw = false } = {}) 
       },
     });
     if (!res.ok) {
-      const err = new Error('HTTP ' + res.status + ' from ' + url);
+      const err = new Error('HTTP ' + res.status + ' from ' + (viaApi ? 'the scraping API for ' : '') + url);
       err.status = res.status;
+      err.viaApi = viaApi;
       throw err;
     }
-    return await res.text();
+    const text = await res.text();
+    if (viaApi) { apiState.ok++; apiState.refusedInARow = 0; }
+    return text;
   } finally {
     clearTimeout(timer);
   }
+}
+
+// One merchant page: through the scraping API while it works, direct (with
+// robots.txt and the per-host gap) when there is no key or the API refuses it.
+async function fetchPage(url) {
+  if (apiState.on) {
+    try { return await fetchText(url); } catch (e) {
+      if (!(e.viaApi && API_REFUSAL_STATUSES.has(e.status))) throw e;
+      noteApiRefusal(e.status);
+    }
+  }
+  if (!(await isAllowedByRobots(url))) {
+    const err = new Error('Blocked by robots.txt — not scraping.');
+    err.code = 'ROBOTS_DISALLOWED';
+    throw err;
+  }
+  await throttle(hostOf(url));
+  return fetchText(url, { raw: true });
 }
 
 // Minimal robots.txt check: respects the wildcard (User-agent: *) Disallow rules.
@@ -212,16 +253,13 @@ async function scrapeUrl(url) {
     err.code = 'UNSUPPORTED_SUPPLIER';
     throw err;
   }
-  // When routing through the scraping API, the API is our access mechanism;
-  // a direct robots.txt fetch would hit the same bot wall, so skip it.
-  const allowed = USING_SCRAPER_API ? true : await isAllowedByRobots(url);
-  if (!allowed) {
-    const err = new Error('Blocked by ' + adapter.name + " robots.txt — not scraping.");
-    err.code = 'ROBOTS_DISALLOWED';
-    throw err;
+  // Through the scraping API while it works (it is the access mechanism, so
+  // no direct robots.txt fetch); direct, honouring robots.txt, otherwise.
+  let html;
+  try { html = await fetchPage(url); } catch (e) {
+    if (e.code === 'ROBOTS_DISALLOWED') e.message = 'Blocked by ' + adapter.name + ' robots.txt — not scraping.';
+    throw e;
   }
-  if (!USING_SCRAPER_API) await throttle(hostOf(url));
-  const html = await fetchText(url);
   const parsed = adapter.parse(html, url);
   if (!parsed || parsed.price == null) {
     const err = new Error('Could not extract a price from the page (markup may have changed).');
@@ -339,14 +377,11 @@ async function discoverProduct(adapterId, query) {
   const sa = SEARCH_ADAPTERS[adapterId];
   if (!sa) return null;
   const searchUrl = sa.search(query);
-  const allowed = USING_SCRAPER_API ? true : await isAllowedByRobots(searchUrl);
-  if (!allowed) {
-    const err = new Error('Search page disallowed by robots.txt');
-    err.code = 'ROBOTS_DISALLOWED';
-    throw err;
+  let html;
+  try { html = await fetchPage(searchUrl); } catch (e) {
+    if (e.code === 'ROBOTS_DISALLOWED') e.message = 'Search page disallowed by robots.txt';
+    throw e;
   }
-  if (!USING_SCRAPER_API) await throttle(hostOf(searchUrl));
-  const html = await fetchText(searchUrl);
   const links = parseSearchLinks(html, sa);
   if (links.length === 0) return null;
   const tokens = queryTokens(query);
@@ -363,4 +398,4 @@ async function discoverProduct(adapterId, query) {
   return best;
 }
 
-module.exports = { scrapeUrl, adapterFor, SUPPORTED_SUPPLIERS, ADAPTERS, USING_SCRAPER_API, discoverProduct, SEARCH_ADAPTERS, parseSearchLinks, scoreCandidate, queryTokens };
+module.exports = { scrapeUrl, adapterFor, SUPPORTED_SUPPLIERS, ADAPTERS, USING_SCRAPER_API, scraperApiState, discoverProduct, SEARCH_ADAPTERS, parseSearchLinks, scoreCandidate, queryTokens };
