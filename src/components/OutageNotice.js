@@ -221,7 +221,7 @@ export function OutageBanner({ user, page }) {
       : <>Scheduled maintenance: we expect to be back up and running on Tuesday 8 or Wednesday 9 December. <strong>Until then, please email your drawings to {SUBMISSIONS_EMAIL}</strong>, including any jobs sent since Friday 4 December.</>;
   return (
     <div className="outage-banner" role="status">
-      <span className="outage-banner__icon"><AlertTriangleIcon size={18} color="currentColor" /></span>
+      <span className="outage-banner__icon"><WrenchIcon size={18} color="currentColor" /></span>
       <div className="outage-banner__text">{text}</div>
       <div className="outage-banner__actions">
         <a className="outage-banner__btn" href={newJobEmail(user)}><MailIcon size={14} color="currentColor" /> Email your drawings</a>

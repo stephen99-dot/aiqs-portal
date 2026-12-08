@@ -17,6 +17,7 @@ import { openMax } from '../utils/max';
 import TrustpilotPopup from './TrustpilotPopup';
 import BlackFridayPopup from './BlackFriday';
 import OutageNotice, { outageNoticeDue, OUTAGE_OPEN_EVENT } from './OutageNotice';
+import WhatsNew, { WHATS_NEW_OPEN_EVENT, openWhatsNew } from './WhatsNew';
 import { CountryPromptModal, CountrySettingsModal, useCountries } from './CountryPicker';
 import DeleteAccountModal from './DeleteAccountModal';
 import { selectionChanged } from '../native/haptics';
@@ -96,6 +97,25 @@ export default function Layout() {
     window.addEventListener(OUTAGE_OPEN_EVENT, open);
     return () => window.removeEventListener(OUTAGE_OPEN_EVENT, open);
   }, []);
+
+  // "What's new in MAX": due once per account per release (server says so on
+  // /auth/me). It waits while the outage notice has the floor, and while it
+  // is due or open the other popups stay away for the rest of the visit.
+  // The menu's "What's new" opens it again whenever.
+  const [whatsNewOpen, setWhatsNewOpen] = useState(false);
+  const [whatsNewAuto, setWhatsNewAuto] = useState(false);
+  const [whatsNewShown, setWhatsNewShown] = useState(false);
+  const whatsNewQuiet = ['/onboarding', '/payment-success', '/upgrade'].some((p) => location.pathname.startsWith(p));
+  const whatsNewDue = !!(user && user.whatsNew) && !outageShown && !whatsNewQuiet;
+  useEffect(() => {
+    if (whatsNewDue && !whatsNewShown) { setWhatsNewAuto(true); setWhatsNewOpen(true); setWhatsNewShown(true); }
+  }, [whatsNewDue, whatsNewShown]);
+  useEffect(() => {
+    const open = () => { setWhatsNewAuto(false); setWhatsNewOpen(true); setWhatsNewShown(true); };
+    window.addEventListener(WHATS_NEW_OPEN_EVENT, open);
+    return () => window.removeEventListener(WHATS_NEW_OPEN_EVENT, open);
+  }, []);
+  const popupsHeld = outageShown || whatsNewDue || whatsNewShown;
 
   useEffect(() => { setMobileOpen(false); }, [location.pathname]);
   useEffect(() => {
@@ -379,6 +399,13 @@ export default function Layout() {
             </button>
           )}
 
+          {/* What's new in MAX — the release card, again. The dot until it has been seen. */}
+          <button onClick={() => { setMobileOpen(false); openWhatsNew(); }} className="ui-nav-item" style={{ marginBottom: 2 }}>
+            <SparklesIcon size={15} color="currentColor" />
+            What's new
+            {user && user.whatsNew && !whatsNewShown && <span className="wn-dot" aria-label="new" />}
+          </button>
+
           {/* Light/dark toggle */}
           <button onClick={toggle} className="ui-nav-item" style={{ marginBottom: 2 }}>
             {mode === 'dark'
@@ -458,22 +485,25 @@ export default function Layout() {
       {/* December 2026 system outage: email jobs sent since 4 Dec to submissions@. */}
       {outageOpen && <OutageNotice user={user} onClose={() => setOutageOpen(false)} />}
 
+      {/* What's new in MAX — once per account per release, and from the menu. */}
+      <WhatsNew open={whatsNewOpen && !outageOpen} auto={whatsNewAuto} onClose={() => setWhatsNewOpen(false)} />
+
       {/* Trustpilot review ask — every non-admin user, once. */}
-      {!isAdmin && !outageShown && <TrustpilotPopup />}
+      {!isAdmin && !popupsHeld && <TrustpilotPopup />}
 
       {/* Black Friday 2026 scratch card — by itself once a day on the
           dashboard while the sale runs; ?deals=1 opens it anywhere (admins
           too, to see it). Nothing outside the sale or inside the iOS app. */}
-      {!outageShown && <BlackFridayPopup />}
+      {!popupsHeld && <BlackFridayPopup />}
 
       {/* MAX has arrived — what it does and the plans, once per account
           (admins see it with ?launch=1 on any page). */}
       {/* Once per account: the how-to videos exist. In place of the old tour and MAX showcase. */}
-      {!outageShown && <LearnWelcome />}
+      {!popupsHeld && <LearnWelcome />}
 
       {/* Country: asked once of anyone who hasn't set it (onboarding sets it
           itself, so it isn't asked twice there). */}
-      {!isAdmin && !outageShown && user && !user.country && location.pathname !== '/onboarding' && <CountryPromptModal />}
+      {!isAdmin && !popupsHeld && user && !user.country && location.pathname !== '/onboarding' && <CountryPromptModal />}
       {countryOpen && <CountrySettingsModal onClose={() => setCountryOpen(false)} />}
       {deleteOpen && <DeleteAccountModal onClose={() => setDeleteOpen(false)} />}
 

@@ -98,6 +98,8 @@ app.use('/api', surveyRoutes);
 // How-to videos: the catalogue and what each account has watched. The files
 // are served from videos/ at the repo root (see learn.js), not from the build.
 app.use('/api/learn', require('./learnRoutes'));
+// "What's new in MAX": the card shown once per account per release.
+app.use('/api/whats-new', require('./whatsNew').router);
 app.use('/videos', express.static(path.join(__dirname, '..', 'videos'), { maxAge: '1d' }));
 // Trustpilot reviews for the sign-in page: /api/public/trustpilot (read) and
 // the admin sync / listing under /api/admin/trustpilot.

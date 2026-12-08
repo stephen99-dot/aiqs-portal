@@ -181,6 +181,27 @@ reads it and signs online; the signed job goes into AI Trades Pilot when the bui
 Routes: `server/contractRoutes.js` (`/api/contracts`, `/api/public/contracts`). Tests:
 `server/contracts.test.js`.
 
+## What's new popup
+
+A card that tells people what was added to MAX (`src/components/WhatsNew.js`).
+
+- It opens by itself once for each account made before the release date. Accounts made on or
+  after that date don't see it. `/auth/me` returns `whatsNew` (the release id, or `null`), and
+  closing the card posts `/api/whats-new/:release/seen`, so it is per account, not per browser.
+- It waits for the maintenance notice, and stays away from onboarding, payment and upgrade
+  pages. While it is due or open, the Trustpilot, offer, welcome and country popups wait.
+- Anyone can open it again from **What's new** in the sidebar menu.
+- Accounts with MAX get links to try each thing. Accounts without MAX get a note, and a "See
+  MAX" button only where buying is allowed (never in the iOS app).
+
+**For the next release:**
+
+1. Add a new entry to the top of `RELEASES` in `server/whatsNew.js`, with a new id and the
+   release date.
+2. Change `RELEASE`, the kicker, the title and `ITEMS` in `src/components/WhatsNew.js`.
+
+Everyone made before the new date then sees the new card once.
+
 ## How-to videos
 
 Written instructions are gone from the portal; in their place, short screen recordings of the
