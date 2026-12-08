@@ -1,0 +1,194 @@
+/* Contracts: the estimate card (ecc), the builder's editor (ced), the contract
+   as paper (cdoc — always light, whatever the theme) and the client's signing
+   page (csign — public, light, the builder's colours). */
+
+/* ── Estimate card ─────────────────────────────────────────────────────────── */
+.ecc { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.ecc__icon { flex: none; width: 42px; height: 42px; border-radius: 12px; display: flex; align-items: center; justify-content: center; background: var(--accent-glow); color: var(--accent); }
+.ecc__text { flex: 1 1 280px; min-width: 0; }
+.ecc__title { font-weight: 800; font-size: 0.98rem; color: var(--text-primary); }
+.ecc__sub { margin-top: 3px; font-size: 0.86rem; line-height: 1.5; color: var(--text-secondary); }
+.ecc__chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.ecc__chips span { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 0.74rem; font-weight: 700; color: var(--text-secondary); background: var(--surface-hover, rgba(127,127,127,0.08)); border: 1px solid var(--border); }
+
+/* ── Builder's editor ──────────────────────────────────────────────────────── */
+.ced__state { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; padding: 14px 16px; border-radius: 12px; margin-bottom: 16px; border: 1px solid var(--border); background: var(--bg-card); font-size: 0.9rem; line-height: 1.5; color: var(--text-primary); }
+.ced__state--sent { border-color: var(--info); background: var(--info-bg); }
+.ced__state--signed { border-color: var(--success); background: var(--success-bg); }
+.ced__state--off { border-color: var(--danger); background: var(--danger-bg); }
+.ced__state-text { flex: 1 1 300px; min-width: 0; }
+.ced__state-text strong { display: block; margin-bottom: 2px; }
+.ced__state-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.ced__link { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 0.8rem; color: var(--text-muted); overflow-wrap: anywhere; }
+.ced__link span { min-width: 0; }
+.ced__aitp { display: flex; align-items: flex-start; gap: 6px; margin-top: 8px; font-size: 0.84rem; color: var(--text-secondary); }
+.ced__aitp svg { flex: none; margin-top: 3px; }
+
+.ced__tabs { display: flex; gap: 4px; padding: 4px; margin-bottom: 14px; border-radius: 12px; background: var(--surface-hover, rgba(127,127,127,0.08)); border: 1px solid var(--border); }
+.ced__tabs button { flex: 1; min-height: 40px; border: 0; border-radius: 9px; background: transparent; color: var(--text-secondary); font: inherit; font-weight: 700; cursor: pointer; }
+.ced__tabs button.on { background: var(--bg-card); color: var(--text-primary); box-shadow: 0 1px 3px rgba(0,0,0,0.12); }
+
+.ced__grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-items: start; }
+@media (min-width: 1100px) {
+  .ced__grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .ced__preview { position: sticky; top: 76px; max-height: calc(100vh - 170px); overflow-y: auto; border-radius: 14px; }
+}
+.ced__form { min-width: 0; container-type: inline-size; container-name: cedform; }
+.ced__card { margin-bottom: 16px; }
+.ced__fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.ced__fieldset:disabled { opacity: 0.78; }
+.ced__fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.ced__fields--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ced__full { grid-column: 1 / -1; }
+@media (max-width: 640px) { .ced__fields, .ced__fields--3 { grid-template-columns: minmax(0, 1fr); } }
+.ced__help { margin: 0 0 12px; font-size: 0.88rem; line-height: 1.5; color: var(--text-secondary); }
+.ced__subhead { margin: 20px 0 10px; font-size: 0.76rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); }
+.ced__row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ced__fields + .ced__row { margin-top: 16px; }
+.ced__muted { font-size: 0.84rem; color: var(--text-muted); line-height: 1.5; }
+.ced__need { font-size: 0.82rem; font-weight: 700; color: var(--warning); }
+.ced__ok { display: inline-flex; align-items: center; gap: 5px; font-size: 0.82rem; font-weight: 700; color: var(--success); }
+.ced__profsum { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; font-size: 0.9rem; color: var(--text-primary); }
+.ced__profsum button { margin-top: 8px; }
+.ced__checkline { display: flex; align-items: flex-start; gap: 8px; margin: 2px 0; font-size: 0.88rem; line-height: 1.45; color: var(--text-primary); cursor: pointer; }
+.ced__checkline input { margin-top: 3px; width: 16px; height: 16px; flex: none; accent-color: var(--accent); }
+.ced__lockednote { display: flex; align-items: center; gap: 8px; margin: -4px 0 14px; padding: 10px 12px; border-radius: 10px; font-size: 0.86rem; color: var(--text-secondary); background: var(--info-bg); border: 1px solid var(--info); }
+
+.ced__types { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
+@media (max-width: 900px) { .ced__types { grid-template-columns: minmax(0, 1fr); } }
+.ced__type { display: flex; gap: 10px; align-items: flex-start; text-align: left; padding: 12px; border-radius: 12px; border: 1.5px solid var(--border); background: var(--bg-card); color: var(--text-secondary); font: inherit; cursor: pointer; transition: border-color .15s, background .15s; }
+.ced__type svg { flex: none; margin-top: 2px; }
+.ced__type strong { display: block; font-size: 0.88rem; color: var(--text-primary); margin-bottom: 3px; }
+.ced__type small { display: block; font-size: 0.78rem; line-height: 1.4; }
+.ced__type:hover { border-color: var(--border-accent); }
+.ced__type.on { border-color: var(--accent); background: var(--accent-glow); color: var(--accent); }
+.ced__type:disabled { cursor: default; }
+
+.ced__pays { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
+.ced__pay { display: grid; grid-template-columns: minmax(0, 1.4fr) 130px minmax(0, 1fr) auto 34px; grid-template-areas: "label amt due val del" "when when when . ."; gap: 8px; align-items: center; }
+.ced__pay-label { grid-area: label; }
+.ced__pay-amt { grid-area: amt; display: grid; grid-template-columns: minmax(0, 1fr) 60px; gap: 4px; }
+.ced__pay-due { grid-area: due; }
+.ced__pay-when { grid-area: when; }
+.ced__pay-val { grid-area: val; font-family: var(--font-mono); font-size: 0.86rem; font-weight: 600; color: var(--text-primary); text-align: right; white-space: nowrap; }
+.ced__pay-del { grid-area: del; }
+/* The form column is narrow beside the preview (and on phones): each stage
+   becomes a small box — name and amount on top, how much and when below. */
+@container cedform (max-width: 620px) {
+  .ced__types { grid-template-columns: minmax(0, 1fr); }
+  .ced__pay { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto 34px; grid-template-areas: "label label val del" "amt due due due" "when when when when"; padding: 10px; border: 1px solid var(--border); border-radius: 10px; }
+}
+@container cedform (max-width: 420px) {
+  .ced__fields, .ced__fields--3 { grid-template-columns: minmax(0, 1fr); }
+  .ced__pay { grid-template-areas: "label label val del" "amt amt amt amt" "due due due due" "when when when when"; }
+}
+
+.ced__check { display: flex; gap: 8px; align-items: flex-start; padding: 7px 0; font-size: 0.87rem; line-height: 1.5; color: var(--text-secondary); border-bottom: 1px solid var(--border); }
+.ced__check:last-child { border-bottom: 0; }
+.ced__check svg { flex: none; margin-top: 3px; }
+.ced__check--err { color: var(--danger); }
+.ced__check--ok { color: var(--success); font-weight: 600; }
+.ced__trail { list-style: none; margin: 0; padding: 0; font-size: 0.84rem; color: var(--text-secondary); }
+.ced__trail li { padding: 6px 0; border-bottom: 1px solid var(--border); line-height: 1.45; }
+.ced__trail li:last-child { border-bottom: 0; }
+.ced__trail span { display: inline-block; min-width: 150px; margin-right: 8px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.ced__sigin { font-family: 'DM Serif Display', Georgia, serif !important; font-style: italic; font-size: 1.3rem !important; }
+.ced__fine { margin: 14px 0 0; font-size: 0.78rem; line-height: 1.5; color: var(--text-muted); }
+.ced__paper { border-radius: 14px; overflow: hidden; border: 1px solid var(--border); box-shadow: 0 8px 30px rgba(0,0,0,0.12); }
+.ced__nodoc { padding: 30px; background: #fff; color: #475569; }
+
+/* ── The contract as paper ─────────────────────────────────────────────────── */
+.cdoc { --cdoc-primary: #1B2A4A; background: #fff; color: #1F2937; font-family: var(--font-body, 'Instrument Sans', -apple-system, sans-serif); font-size: 15px; line-height: 1.6; padding: 32px 36px 36px; text-align: left; }
+.cdoc--compact { font-size: 13.5px; padding: 24px 24px 28px; }
+.cdoc h1, .cdoc h2 { color: var(--cdoc-primary); font-family: inherit; }
+.cdoc__head { padding-bottom: 14px; border-bottom: 3px solid var(--cdoc-primary); margin-bottom: 18px; }
+.cdoc__kicker { font-size: 0.76em; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #6B7280; }
+.cdoc__title { margin: 4px 0 4px; font-size: 1.6em; line-height: 1.2; font-weight: 800; }
+.cdoc__sub { font-size: 0.88em; color: #6B7280; overflow-wrap: anywhere; }
+.cdoc__facts { border: 1px solid #E5E7EB; border-radius: 12px; padding: 14px 16px 6px; margin-bottom: 22px; background: #F9FAFB; }
+.cdoc__facts h2 { margin: 0 0 8px; font-size: 1em; font-weight: 800; }
+.cdoc__facts dl { margin: 0; }
+.cdoc__fact { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px; padding: 6px 0; border-top: 1px solid #EEF0F3; font-size: 0.92em; }
+.cdoc__fact dt { font-weight: 700; color: #111827; }
+.cdoc__fact dd { margin: 0; color: #374151; overflow-wrap: anywhere; }
+.cdoc__section { margin-top: 20px; }
+.cdoc__section h2 { margin: 0 0 8px; font-size: 1.08em; font-weight: 800; }
+.cdoc__clauses { list-style: none; margin: 0; padding: 0; }
+.cdoc__clauses li { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 4px; margin-bottom: 8px; }
+.cdoc__clauses p { margin: 0; overflow-wrap: anywhere; }
+.cdoc__ref { font-size: 0.82em; font-weight: 700; color: #9CA3AF; padding-top: 0.15em; font-variant-numeric: tabular-nums; }
+.cdoc__note { margin: 0 0 8px; font-size: 0.85em; color: #6B7280; }
+.cdoc__tablewrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.cdoc__table { width: 100%; border-collapse: collapse; font-size: 0.86em; min-width: 460px; }
+.cdoc__table th { text-align: left; font-size: 0.82em; text-transform: uppercase; letter-spacing: 0.05em; color: #6B7280; padding: 6px; border-bottom: 2px solid #E5E7EB; }
+.cdoc__table td { padding: 6px; border-bottom: 1px solid #F0F1F3; vertical-align: top; }
+.cdoc__table .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cdoc__secrow td { background: #F3F4F6; font-weight: 800; color: #111827; }
+.cdoc__desc { display: block; color: #6B7280; font-size: 0.92em; }
+.cdoc__totals { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 18px; margin: 12px 0 0 auto; max-width: 420px; font-size: 0.92em; }
+.cdoc__totals dt { text-align: right; color: #4B5563; }
+.cdoc__totals dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.cdoc__grand { font-weight: 800; color: #111827 !important; font-size: 1.1em; padding-top: 4px; border-top: 1px solid #E5E7EB; }
+.cdoc__payments { list-style: none; margin: 0; padding: 0; }
+.cdoc__payments li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid #F0F1F3; font-size: 0.94em; }
+.cdoc__payments strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cdoc__form { margin-top: 26px; padding: 16px; border: 1px dashed #CBD5E1; border-radius: 12px; }
+.cdoc__form p { margin: 0 0 8px; overflow-wrap: anywhere; }
+.cdoc__sigs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.cdoc__sig-who { font-size: 0.76em; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: #6B7280; }
+.cdoc__sig-mark { min-height: 1.6em; margin: 6px 0 4px; padding-bottom: 4px; border-bottom: 1px solid #9CA3AF; font-family: 'DM Serif Display', Georgia, serif; font-style: italic; font-size: 1.6em; color: #111827; overflow-wrap: anywhere; }
+.cdoc__sig-meta { font-size: 0.84em; color: #6B7280; }
+@media (max-width: 600px) {
+  .cdoc { padding: 22px 16px 26px; font-size: 14.5px; }
+  .cdoc__fact { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .cdoc__clauses li { grid-template-columns: 34px minmax(0, 1fr); }
+  .cdoc__sigs { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ── Client's signing page ─────────────────────────────────────────────────── */
+.csign { --cs-primary: #1B2A4A; --cs-accent: #F59E0B; min-height: 100vh; background: #F1F5F9; color: #111827; font-family: var(--font-body, 'Instrument Sans', -apple-system, sans-serif); padding-bottom: 96px; color-scheme: light; }
+.csign__band { background: var(--cs-primary); color: #fff; }
+.csign__band-in { max-width: 860px; margin: 0 auto; padding: 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.csign__logo { max-height: 46px; max-width: 200px; object-fit: contain; background: rgba(255,255,255,0.95); border-radius: 8px; padding: 4px 8px; }
+.csign__company { font-size: 1.2rem; font-weight: 800; }
+.csign__band-meta { font-size: 0.9rem; font-weight: 700; opacity: 0.92; }
+.csign__band-meta span { opacity: 0.85; font-weight: 600; }
+.csign__wrap { max-width: 860px; margin: 0 auto; padding: 18px 16px 0; }
+.csign__loading, .csign__message { margin: 60px auto; max-width: 480px; text-align: center; color: #475569; }
+.csign__message h1 { margin: 12px 0 6px; font-size: 1.3rem; color: #111827; }
+.csign__message p { margin: 0; line-height: 1.55; }
+.csign__intro, .csign__status { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; margin-bottom: 14px; border-radius: 14px; background: #fff; border: 1px solid #E2E8F0; font-size: 0.95rem; line-height: 1.55; }
+.csign__intro svg, .csign__status svg { flex: none; margin-top: 2px; }
+.csign__status--ok { background: #ECFDF5; border-color: #A7F3D0; }
+.csign__status--off { background: #FEF2F2; border-color: #FECACA; }
+.csign__actions { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.csign__btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 10px 18px; border-radius: 12px; border: 0; background: var(--cs-primary); color: #fff; font: inherit; font-weight: 800; font-size: 0.95rem; text-decoration: none; cursor: pointer; }
+.csign__btn:disabled { opacity: 0.6; cursor: default; }
+.csign__btn--ghost { background: #fff; color: #111827; border: 1px solid #CBD5E1; }
+.csign__btn--danger { background: #DC2626; }
+.csign__btn--big { width: 100%; min-height: 54px; font-size: 1.05rem; background: #059669; }
+.csign .cdoc { border-radius: 16px; border: 1px solid #E2E8F0; box-shadow: 0 6px 24px rgba(15,23,42,0.06); }
+.csign__card { margin-top: 18px; padding: 20px; border-radius: 16px; background: #fff; border: 1px solid #E2E8F0; box-shadow: 0 6px 24px rgba(15,23,42,0.06); scroll-margin-top: 16px; }
+.csign__card h2 { margin: 0 0 6px; font-size: 1.25rem; color: #111827; }
+.csign__lead { margin: 0 0 14px; color: #475569; line-height: 1.55; }
+.csign__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; }
+@media (max-width: 600px) { .csign__grid { grid-template-columns: minmax(0, 1fr); } }
+.csign__field { display: block; margin-bottom: 12px; }
+.csign__field span { display: block; margin-bottom: 5px; font-size: 0.86rem; font-weight: 700; color: #334155; }
+.csign__field input, .csign__field textarea { width: 100%; box-sizing: border-box; min-height: 46px; padding: 10px 12px; border-radius: 10px; border: 1px solid #CBD5E1; background: #fff; color: #111827; font: inherit; font-size: 16px; }
+.csign__field input:focus, .csign__field textarea:focus { outline: 2px solid var(--cs-primary); outline-offset: 1px; border-color: transparent; }
+.csign__signature { font-family: 'DM Serif Display', Georgia, serif !important; font-style: italic; font-size: 1.6rem !important; min-height: 60px !important; }
+.csign__hint { margin: -6px 0 12px; font-size: 0.8rem; color: #64748B; }
+.csign__check { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 12px; font-size: 0.93rem; line-height: 1.5; color: #1F2937; cursor: pointer; }
+.csign__check input { flex: none; width: 20px; height: 20px; margin-top: 2px; accent-color: #059669; }
+.csign__early { margin: 4px 0 14px; padding: 12px 14px 2px; border-radius: 12px; background: #F8FAFC; border: 1px solid #E2E8F0; }
+.csign__early p { margin: -4px 0 10px 30px; font-size: 0.84rem; line-height: 1.5; color: #475569; }
+.csign__error { margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: #FEF2F2; border: 1px solid #FECACA; color: #B91C1C; font-size: 0.9rem; }
+.csign__fine { display: flex; gap: 6px; align-items: flex-start; margin-top: 12px; font-size: 0.8rem; line-height: 1.5; color: #64748B; }
+.csign__fine svg { flex: none; margin-top: 3px; }
+.csign__row { display: flex; gap: 10px; flex-wrap: wrap; }
+.csign__foot { margin: 26px 0 10px; text-align: center; font-size: 0.8rem; color: #64748B; line-height: 1.6; overflow-wrap: anywhere; }
+.csign__hash { font-family: var(--font-mono, monospace); font-size: 0.74rem; color: #94A3B8; }
+.csign__sticky { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: rgba(255,255,255,0.96); border-top: 1px solid #E2E8F0; box-shadow: 0 -4px 16px rgba(15,23,42,0.08); }
+.csign__sticky .csign__btn { max-width: 560px; margin: 0 auto; display: flex; }
+.csign__sticky--hidden { display: none; }

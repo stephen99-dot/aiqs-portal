@@ -98,6 +98,8 @@ app.use('/api', surveyRoutes);
 // How-to videos: the catalogue and what each account has watched. The files
 // are served from videos/ at the repo root (see learn.js), not from the build.
 app.use('/api/learn', require('./learnRoutes'));
+// "What's new in MAX": the card shown once per account per release.
+app.use('/api/whats-new', require('./whatsNew').router);
 app.use('/videos', express.static(path.join(__dirname, '..', 'videos'), { maxAge: '1d' }));
 // Trustpilot reviews for the sign-in page: /api/public/trustpilot (read) and
 // the admin sync / listing under /api/admin/trustpilot.
@@ -122,6 +124,14 @@ app.use('/api/public/variations', estimatorVariationRoutes.publicRouter);
 // A1: public quote acceptance — unauthenticated by design (tokened /q/<token>
 // links), rate-limited inside the router.
 app.use('/api/public/quotes', quotePublicRoutes);
+// Contracts: the building contract sent from an estimate for the client to
+// sign online (contractRoutes.js). Builder side behind the estimator gate;
+// the client's /c/<token> side is tokened and rate-limited.
+{
+  const contracts = require('./contractRoutes');
+  app.use('/api/contracts', contracts.router);
+  app.use('/api/public/contracts', contracts.publicRouter);
+}
 // The website's MAX buttons and the page after checkout (billingRoutes.js).
 // Mounted before the site chat, whose rate limit covers all of /api/public.
 app.use('/api/public/max', require('./billingRoutes').publicRouter);

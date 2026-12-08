@@ -136,6 +136,72 @@ needed); on the web a desktop browser's own recogniser is used, or the server's 
 when `OPENAI_API_KEY` or `DEEPGRAM_API_KEY` is set. MAX replies in writing only. Tests:
 `server/max.test.js`.
 
+## Contracts and e-signing
+
+From an estimate the builder makes a building contract, signs it and sends it; the client
+reads it and signs online; the signed job goes into AI Trades Pilot when the builder uses it.
+
+- **Where:** the Contract card on an estimate → `/estimates/:id/contract` (editor, live
+  preview, checks). The client's link is `/c/:token` (public, no account, the builder's colours).
+- **The terms (`server/contractTerms.js`)** are a pure engine, template `2026-12`. The wording
+  follows the client type and the law that applies (England and Wales, Scotland, Northern
+  Ireland, set from the site postcode):
+  - *Homeowner* (a consumer at their home): Consumer Contracts Regulations 2013 pre-contract
+    information, the 14-day right to cancel with the model cancellation form, and the
+    "start within 14 days" request the client ticks when signing; Consumer Rights Act 2015
+    (reasonable care and skill, price, time; no unfair terms); ADR information.
+  - *Private individual, not their home*: consumer rights plus the Construction Act payment
+    rules (HGCRA 1996 as amended / the NI Order).
+  - *Business*: Construction Act payment notices, pay less notices, suspension and
+    adjudication under the Scheme; Late Payment of Commercial Debts (Interest) Act; optional
+    retention; no 14-day cancellation.
+  - Every contract covers price and payments (stages by % or £, the last stage takes the
+    pennies), timing, variations, both sides' obligations, CDM 2015, Building Regulations
+    (or a Scottish building warrant), Party Wall Act notices (England and Wales), insurance,
+    guarantee, liability, ending the contract, complaints, data protection and signatures.
+  - `validate()` lists what is missing before it can be sent (errors) and what is unwise
+    (warnings: no insurer, deposit over 25% on a consumer contract, no start date…).
+- **Business details** are saved once per account (`contract_profiles`), prefilled from the
+  account, branding and Office in a Box settings.
+- **Signing:** sending freezes the document and stores its SHA-256 (`doc_hash`). The client
+  must sign the exact version they were shown; editing a sent contract returns it to draft
+  and the link says it is being updated until it is sent again. On signing, the estimate is
+  accepted and locked, the job is made, a PDF (`server/contractPdf.js`, with a signing
+  certificate and the audit trail from `contract_events`) is emailed to both sides, and the
+  client can cancel from the same link until the end of the 14th day.
+- **AI Trades Pilot:** `GET /api/partner/contracts` lists signed and cancelled contracts with
+  their lines and payments, `GET /api/partner/contracts/:id/pdf` gives the signed PDF and
+  `POST /api/partner/contracts/:id/ack` records the job it became. After a signature or a
+  cancellation the portal nudges Trades Pilot (`AITP_URL`, default
+  `https://app.aitradespilot.com`, `/api/aiqs/peer/contracts-changed`, with `SUPER_BRAIN_KEY`)
+  for accounts that have linked; Trades Pilot also checks on its own.
+- **Not legal advice:** the template is written to UK law as at December 2026; the editor
+  says so and suggests a solicitor for unusual or large jobs.
+
+Routes: `server/contractRoutes.js` (`/api/contracts`, `/api/public/contracts`). Tests:
+`server/contracts.test.js`.
+
+## What's new popup
+
+A card that tells people what was added to MAX (`src/components/WhatsNew.js`).
+
+- It opens by itself once for each account made before the release date. Accounts made on or
+  after that date don't see it. `/auth/me` returns `whatsNew` (the release id, or `null`), and
+  closing the card posts `/api/whats-new/:release/seen`, so it is per account, not per browser.
+- It waits for the maintenance notice, and stays away from onboarding, payment and upgrade
+  pages. While it is due or open, the Trustpilot, offer, welcome and country popups wait.
+- Anyone can open it again from **What's new** in the sidebar menu.
+- Accounts with MAX get links to try each thing. Accounts without MAX get a note, and a "See
+  MAX" button only where buying is allowed (never in the iOS app).
+
+**For the next release:**
+
+1. Add a new entry to the top of `RELEASES` in `server/whatsNew.js`, with a new id and the
+   release date.
+2. Change `RELEASE`, the kicker, the title and `ITEMS` in `src/components/WhatsNew.js`.
+
+Everyone made before the new date then sees the new card once.
+
 ## How-to videos
 
 Written instructions are gone from the portal; in their place, short screen recordings of the

@@ -8,6 +8,7 @@ import useIsMobile from '../utils/useIsMobile';
 import useDataChanged from '../hooks/useDataChanged';
 import { openMax, fmtMoney2, fmtMoney0 } from '../utils/max';
 import EstimateMaterials from '../components/max/EstimateMaterials';
+import EstimateContractCard from '../components/contracts/EstimateContractCard';
 import { Button, Card, Badge, PageHeader, Field, Input, Textarea, Modal, SkeletonRows, useToast } from '../ui';
 import { AlertTriangleIcon, UploadIcon, DownloadIcon, FileSpreadsheetIcon, SendIcon, SparklesIcon, CopyIcon, TrashIcon, PlusIcon, LockIcon, CheckCircleIcon, LinkIcon } from '../components/Icons';
 
@@ -60,6 +61,7 @@ export default function EstimatePage() {
   const [sendEmail, setSendEmail] = useState('');
   const [sending, setSending] = useState(false);
   const [shareUrl, setShareUrl] = useState('');
+  const [contract, setContract] = useState(null);
 
   const load = useCallback(() => {
     return apiFetch('/estimator/quotes/' + id)
@@ -78,12 +80,28 @@ export default function EstimatePage() {
       .catch((e) => setError(e.message || 'Could not load the estimate.'))
       .finally(() => setLoading(false));
   }, [id]);
+  // Its contract, if it has one: the open one (draft, out, signed), else the latest.
+  const quoteVersion = quote ? quote.updated_at : null;
+  useEffect(() => {
+    let gone = false;
+    apiFetch('/contracts?quote_id=' + encodeURIComponent(id))
+      .then((r) => {
+        if (gone) return;
+        const list = r.contracts || [];
+        setContract(list.find((c) => ['draft', 'sent', 'signed'].includes(c.status)) || list[0] || null);
+      })
+      .catch(() => { if (!gone) setContract(null); });
+    return () => { gone = true; };
+  }, [id, quoteVersion]);
   useEffect(() => { setLoading(true); load(); }, [load]);
   useDataChanged(() => { if (!dirty) load(); }, ['estimates']);
 
   const totals = useMemo(() => cascade(lines, header), [lines, header]);
   const verdict = verdictFor(totals.exVat, user && user.maxLimits);
-  const locked = !!(quote && quote.locked);
+  // A contract out for signature is a fixed copy of the estimate, so the
+  // estimate can't change under it (the server refuses too).
+  const contractOut = !!(contract && contract.status === 'sent');
+  const locked = !!(quote && quote.locked) || contractOut;
   const currency = quote && quote.currency;
 
   // Lines MAX raised to today's merchant prices (and nobody has changed since).
@@ -193,7 +211,14 @@ export default function EstimatePage() {
         )}
       />
 
-      {locked && (
+      {contractOut && !quote.locked && (
+        <div className="est-verdict" style={{ borderColor: 'var(--info)', background: 'var(--info-bg)' }}>
+          <LockIcon size={18} color="var(--info)" />
+          <div className="est-verdict__text"><strong>Contract {contract.number} is out for signature — the estimate is locked.</strong>To change the price or the work, open the contract and press "Make changes", or withdraw it.</div>
+          <Button variant="secondary" size="sm" onClick={() => navigate('/estimates/' + id + '/contract')}>Open the contract</Button>
+        </div>
+      )}
+      {quote.locked && (
         <div className="est-verdict est-verdict--locked">
           <LockIcon size={18} color="var(--success)" />
           <div className="est-verdict__text"><strong>Accepted by {quote.acceptance_name || 'the customer'}{quote.accepted_at ? ' on ' + new Date(quote.accepted_at).toLocaleDateString('en-GB') : ''} — locked.</strong>This is the version they agreed to. Duplicate it to make a revised estimate.</div>
@@ -314,6 +339,8 @@ export default function EstimatePage() {
           </div>
         </Card.Body>
       </Card>
+
+      <EstimateContractCard estimateId={id} contract={contract} dirty={dirty} onBlocked={() => toast.error('Save your changes first.')} />
 
       <EstimateMaterials estimateId={id} version={quote.updated_at} currency={currency} locked={locked} dirty={dirty} onChanged={load} isMobile={isMobile} />
 
