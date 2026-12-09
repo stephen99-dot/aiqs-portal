@@ -582,7 +582,7 @@ const TOOLS = [
   },
   {
     name: 'start_takeoff_request', label: 'Opening Submit drawings',
-    description: 'Hand a job to the AI QS team for a full drawing take-off and priced BOQ: opens the Submit drawings form with the brief, type of work and site filled in, ready for the builder to attach their drawings and send. Use it when a job is over the small-job limit, when there are drawings to price, or when the builder asks for the team. Nothing is sent until they press Submit.',
+    description: 'Hand a job to the AI QS team for a full drawing take-off and priced BOQ: opens the Submit drawings form with the brief, type of work and site filled in, ready for the builder to attach their drawings and send. Use it when a job is over the small-job limit, when there are drawings to price, or when the builder asks for the team. A BOQ or cost plan asked for from a description (no drawings) is priced with price_small_job first; offer this as well, not instead. Nothing is sent until they press Submit.',
     input_schema: { type: 'object', properties: {
       brief: { type: 'string', description: 'The job description to prefill' }, project_type: { type: 'string' }, site_address: { type: 'string' }, estimate: { type: 'string', description: 'Estimate id to reference, if there is one' },
     }, required: ['brief'] },
