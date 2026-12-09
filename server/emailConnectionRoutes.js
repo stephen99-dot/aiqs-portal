@@ -72,7 +72,18 @@ router.get('/callback/:provider', async (req, res) => {
   };
 
   try {
-    if (req.query.error) return backTo('denied');
+    if (req.query.error) {
+      // Microsoft and Google come back with ?error= when the builder said no,
+      // when their company needs an IT admin to approve the app first, or when
+      // something failed at their end. Only the first is "cancelled".
+      const err = String(req.query.error);
+      const desc = String(req.query.error_description || '');
+      console.warn('[EmailConnection] ' + provider + ' sign-in came back with ' + err + (desc ? ': ' + desc.slice(0, 200) : ''));
+      if (/AADSTS(90094|90095|90099|65001)\b|admin (approval|consent|permission)|requires? admin/i.test(desc)) return backTo('admin_approval');
+      if (emailConnection.isAppProblem(err, desc)) return backTo('unavailable');
+      if (err === 'access_denied' || err === 'consent_required' || err === 'interaction_required' || err === 'login_required') return backTo('denied');
+      return backTo('failed');
+    }
     if (!req.query.code || !payload) return backTo('badstate');
     if (payload.purpose !== 'email_connect' || !payload.uid || payload.provider !== provider) return backTo('badstate');
 
@@ -84,6 +95,7 @@ router.get('/callback/:provider', async (req, res) => {
   } catch (err) {
     console.error('[EmailConnection] callback error:', err.code || '', err.message);
     if (err.code === 'SCOPE_MISSING') return backTo('scope_missing');
+    if (err.code === 'APP_MISCONFIGURED') return backTo('unavailable');
     backTo('failed');
   }
 });

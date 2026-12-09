@@ -306,6 +306,64 @@ test('Outlook: connects via Graph, sends MIME to /me/sendMail, keeps rotated ref
   assert.strictEqual(conn._unseal(conn.getConnection(uid).refresh_token), 'M.R-TWO');
 });
 
+test("Outlook: an expired app secret is OUR problem — connections stay, the admin is told once", async () => {
+  reset();
+  conn._resetAppAlerts();
+  const a = makeBuilder({ email: 'a.owner@example.com' });
+  const b = makeBuilder({ email: 'b.owner@example.com' });
+  for (const uid of [a, b]) {
+    routes = [];
+    onFetch('https://login.microsoftonline.com/common/oauth2/v2.0/token', () => json(200, { access_token: 'EwB', refresh_token: 'M.R', expires_in: 3600, scope: 'Mail.Send User.Read' }));
+    onFetch('https://graph.microsoft.com/v1.0/me?', () => json(200, { mail: uid + '@outlook.com' }));
+    await conn.connect(uid, 'microsoft', 'code', conn.newVerifier());
+    db.prepare('UPDATE email_connections SET token_expiry = ? WHERE user_id = ?').run(Date.now() - 1000, uid);
+  }
+  routes = []; smtpSent.length = 0;
+  onFetch('https://login.microsoftonline.com/common/oauth2/v2.0/token', () => json(401, {
+    error: 'invalid_client',
+    error_description: "AADSTS7000222: The provided client secret keys for app 'ms-client' are expired.",
+  }));
+
+  const r = await quoteMail(a);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(r.reason, 'SEND_FAILED', 'not NOT_CONNECTED: the builder did nothing wrong');
+  assert.match(r.error, /on our side/);
+  assert.match(r.error, /copy the link/);
+  assert.doesNotMatch(r.error, /AADSTS|client secret/, 'no Microsoft jargon for the builder');
+  assert.strictEqual(conn.getConnection(a).status, 'active', 'connection kept');
+  assert.ok(!smtpSent.find((m) => /Reconnect/.test(m.subject || '')), 'builder is not told to reconnect');
+  assert.ok(!smtpSent.find((m) => m.to === 'customer@example.com'), 'never a platform copy to the client');
+  const alerts = smtpSent.filter((m) => /Outlook sending is down/.test(m.subject || ''));
+  assert.strictEqual(alerts.length, 1, 'admin alerted');
+  assert.match(alerts[0].text, /AADSTS7000222/);
+  assert.match(alerts[0].text, /Value \(not the Secret ID\)/);
+
+  // Another builder hits it minutes later: same outcome, no second alert.
+  smtpSent.length = 0;
+  const r2 = await quoteMail(b);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.strictEqual(r2.reason, 'SEND_FAILED');
+  assert.strictEqual(conn.getConnection(b).status, 'active');
+  assert.strictEqual(smtpSent.filter((m) => /sending is down/.test(m.subject || '')).length, 0);
+
+  // Once the secret is fixed, the same connections just work.
+  routes = [];
+  onFetch('https://login.microsoftonline.com/common/oauth2/v2.0/token', () => json(200, { access_token: 'EwB-NEW', expires_in: 3600, scope: 'Mail.Send User.Read' }));
+  onFetch('https://graph.microsoft.com/v1.0/me/sendMail', () => new Response(null, { status: 202 }));
+  const r3 = await quoteMail(a);
+  assert.strictEqual(r3.ok, true);
+  assert.strictEqual(r3.via, 'microsoft');
+});
+
+test('app problems are told apart from a revoked grant', () => {
+  assert.strictEqual(conn.isAppProblem('invalid_client', ''), true);
+  assert.strictEqual(conn.isAppProblem('unauthorized_client', ''), true);
+  assert.strictEqual(conn.isAppProblem('invalid_request', 'AADSTS700016: Application with identifier was not found'), true);
+  assert.strictEqual(conn.isAppProblem('invalid_grant', 'AADSTS70008: The refresh token has expired due to inactivity.'), false);
+  assert.strictEqual(conn.isAppProblem('invalid_grant', 'Token has been expired or revoked.'), false);
+});
+
 // ── The routes ───────────────────────────────────────────────────────────────
 
 async function withServer(fn) {
@@ -379,6 +437,53 @@ test('routes: denied consent and junk state come back as a clear result', async 
     assert.strictEqual(denied.headers.get('location'), '/branding?email=denied&provider=google');
     const junk = await realFetch(base + '/callback/google?code=c&state=forged', { redirect: 'manual' });
     assert.strictEqual(junk.headers.get('location'), '/branding?email=badstate&provider=google');
+  });
+});
+
+test('routes: Outlook sign-in problems each come back with their own result', async () => {
+  const back = (base, qs) => realFetch(base + '/callback/microsoft?' + new URLSearchParams(qs), { redirect: 'manual' })
+    .then((r) => r.headers.get('location'));
+  await withServer(async (base) => {
+    // Work accounts whose company only lets IT approve new apps.
+    assert.strictEqual(await back(base, { error: 'access_denied', error_description: 'AADSTS90094: Admin consent is required for the permissions requested by this application.' }),
+      '/branding?email=admin_approval&provider=microsoft');
+    assert.strictEqual(await back(base, { error: 'consent_required', error_description: 'AADSTS65001: The user or administrator has not consented to use the application.' }),
+      '/branding?email=admin_approval&provider=microsoft');
+    // Our app registration is wrong (bad client id, disabled app).
+    assert.strictEqual(await back(base, { error: 'unauthorized_client', error_description: 'AADSTS700016: Application not found in the directory.' }),
+      '/branding?email=unavailable&provider=microsoft');
+    // The builder pressed Cancel.
+    assert.strictEqual(await back(base, { error: 'access_denied', error_description: 'AADSTS65004: User declined to consent to access the app.' }),
+      '/branding?email=denied&provider=microsoft');
+    // Anything else at Microsoft's end.
+    assert.strictEqual(await back(base, { error: 'server_error', error_description: 'AADSTS50000: There was an error issuing a token.' }),
+      '/branding?email=failed&provider=microsoft');
+  });
+});
+
+test('routes: a refused app secret at connect time says "on our side", not "try again"', async () => {
+  reset();
+  conn._resetAppAlerts();
+  const uid = makeBuilder();
+  await withServer(async (base) => {
+    const start = await realFetch(base + '/connect', {
+      method: 'POST',
+      headers: { Authorization: bearer(uid), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'microsoft', return_to: '/branding' }),
+    });
+    const { url } = await start.json();
+    const state = new URL(url).searchParams.get('state');
+    const verifier = decodeURIComponent(start.headers.get('set-cookie').match(/aiqs_email_pkce=([^;]+)/)[1]);
+    onFetch('https://login.microsoftonline.com/common/oauth2/v2.0/token', () => json(401, {
+      error: 'invalid_client', error_description: 'AADSTS7000215: Invalid client secret provided.',
+    }));
+    const done = await realFetch(base + '/callback/microsoft?code=c&state=' + encodeURIComponent(state), {
+      redirect: 'manual', headers: { Cookie: 'aiqs_email_pkce=' + verifier },
+    });
+    assert.strictEqual(done.headers.get('location'), '/branding?email=unavailable&provider=microsoft');
+    assert.strictEqual(conn.getConnection(uid), null);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.strictEqual(smtpSent.filter((m) => /Outlook sending is down/.test(m.subject || '')).length, 1);
   });
 });
 

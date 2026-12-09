@@ -175,6 +175,16 @@ function authorizeUrl(provider, { state, verifier }) {
 
 // ─── Token exchange / refresh ─────────────────────────────────────────────────
 
+// Refusals about OUR app, not the builder's grant: a wrong or expired client
+// secret, an app that was deleted or disabled. Every builder's connection is
+// still good — only the platform's credentials need fixing — so these never
+// ask the builder to reconnect; the admin is told instead.
+const APP_ERRORS = new Set(['invalid_client', 'unauthorized_client']);
+const APP_AADSTS = /AADSTS(7000215|7000222|700016|7000218|700027|50012)\b/;
+function isAppProblem(code, description) {
+  return APP_ERRORS.has(code) || APP_AADSTS.test(String(description || ''));
+}
+
 async function tokenRequest(provider, body) {
   const p = PROVIDERS[provider];
   const res = await fetch(p.tokenUrl, {
@@ -185,16 +195,61 @@ async function tokenRequest(provider, body) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.access_token) {
     const code = data.error || ('http_' + res.status);
+    const detail = String(data.error_description || code);
+    if (isAppProblem(code, detail)) {
+      alertAppProblem(provider, detail);
+      const err = new EmailConnectionError(
+        p.label + ' sending isn\'t working on our side just now — we\'ve been told and are fixing it. This email was not sent: copy the link and send it yourself for now.',
+        'APP_MISCONFIGURED'
+      );
+      err.detail = detail.slice(0, 300);
+      throw err;
+    }
     // invalid_grant = the refresh token was revoked, expired, or the password
     // changed. Nothing to retry — the builder has to connect again.
-    const reconnect = code === 'invalid_grant' || code === 'unauthorized_client' || code === 'invalid_client';
+    const reconnect = code === 'invalid_grant';
     throw new EmailConnectionError(
-      (p.label + ' sign-in failed: ' + (data.error_description || code)).slice(0, 300),
+      (p.label + ' sign-in failed: ' + detail).slice(0, 300),
       reconnect ? 'NEEDS_RECONNECT' : 'TOKEN_FAILED',
       { reconnect }
     );
   }
   return data;
+}
+
+// Tell the admin that a provider's app credentials were refused — at most
+// once every six hours per provider, never per send.
+const APP_ALERT_EVERY_MS = 6 * 60 * 60 * 1000;
+const lastAppAlert = new Map();
+// The same admin address every other platform alert goes to.
+function adminAddress() {
+  return require('./creditNotifications').ADMIN_EMAIL;
+}
+function alertAppProblem(provider, detail) {
+  const now = Date.now();
+  if (now - (lastAppAlert.get(provider) || 0) < APP_ALERT_EVERY_MS) return;
+  lastAppAlert.set(provider, now);
+  const p = PROVIDERS[provider] || {};
+  const fix = provider === 'microsoft'
+    ? 'In entra.microsoft.com → App registrations → the AI QS app → Certificates & secrets, make a new client secret and put its Value (not the Secret ID) into MICROSOFT_CLIENT_SECRET on Render. Check MICROSOFT_CLIENT_ID matches the app\'s Application (client) ID.'
+    : 'In Google Cloud → APIs & Services → Credentials, check the OAuth client still exists and its secret matches ' + (process.env.GMAIL_CLIENT_ID ? 'GMAIL_CLIENT_SECRET' : 'GOOGLE_CLIENT_SECRET') + ' on Render.';
+  console.error('[EmailConnection] ' + provider + ' app credentials refused: ' + detail);
+  try {
+    const mailer = require('./mailer');
+    mailer.sendMail({
+      platform: true,
+      type: 'email_app_problem',
+      to: adminAddress(),
+      subject: (p.label || provider) + ' sending is down: the app\'s credentials were refused',
+      heading: (p.label || provider) + ' refused the portal\'s app credentials',
+      paragraphs: [
+        'Builders who connected ' + (p.label || provider) + ' cannot send to their clients until this is fixed. Their connections are fine — nobody needs to reconnect once the app is put right.',
+        'What ' + (p.label || provider) + ' said: ' + String(detail).slice(0, 400),
+        fix,
+        'After changing it on Render, redeploy, then send yourself a test email from Branding → Sending email.',
+      ],
+    }).catch(() => {});
+  } catch (e) { /* the log line above stands */ }
 }
 
 function decodeJwtPayload(token) {
@@ -648,7 +703,9 @@ module.exports = {
   buildMime,
   status,
   disconnect,
+  isAppProblem,
   // exposed for tests
+  _resetAppAlerts: () => lastAppAlert.clear(),
   _seal: seal,
   _unseal: unseal,
   _hooks: hooks,
