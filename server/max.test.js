@@ -202,6 +202,95 @@ test('at or above the limit MAX makes no estimate and hands the job to the AI QS
   assert.ok(auditRows('max_over_limit').some((r) => r.user_id === 'a'));
 });
 
+// ── Long specs (a builder pasted a whole new-build brief) ────────────────────
+
+const LONG_SPEC = 'New build detached house in Cambuslang, 110 m2 over two storeys. Strip foundations, block and brick cavity walls, '
+  + 'timber trussed roof with concrete tiles, air source heat pump, MVHR, sprinkler system, 4 kW solar PV, full kitchen and two bathrooms, '
+  + 'utility connections. '.repeat(3);
+
+test('a tool call cut off part-way is never run on an empty input; MAX is told to call again with the builder\'s own words', async () => {
+  const before = db.prepare("SELECT COUNT(*) AS n FROM quotes WHERE user_id = 'a'").get().n;
+  const cutCall = { ...use('price_small_job', {}), truncated: true, partialJson: '{"description": "New build detached house in Camb' };
+  let pricedDescription = null;
+  script = [
+    reply([say('Pricing that now.'), cutCall]),
+    reply([use('price_small_job', { from_message: true, description: 'New build house, 110 m2', project_type: 'New build' })]),
+    async (opts) => { pricedDescription = opts.messages[0].content; return takeoff({ ...patioTakeoff(20), project_name: 'Long spec house' })(opts); },
+    reply([say('Done.')]),
+  ];
+  const c = collect();
+  const out = await engine.runTurn({ user: userA(), text: LONG_SPEC, messages: [], context: {}, api: apiA, emit: c.emit });
+  // The cut call ran nothing and showed no failure card.
+  assert.equal(c.of('tool_start').length, 1, 'only the second, complete call ran');
+  const cutResult = JSON.parse(out.messages.find((m) => m.role === 'user' && Array.isArray(m.content) && m.content.some((b) => b.tool_use_id === cutCall.id)).content.find((b) => b.tool_use_id === cutCall.id).content);
+  assert.equal(cutResult.cut_off, true);
+  assert.ok(/from_message: true/.test(cutResult.error), cutResult.error);
+  // from_message priced the builder's message as written, with MAX's note.
+  assert.ok(pricedDescription.includes(LONG_SPEC.trim().slice(0, 200)), 'the builder\'s words reached the take-off');
+  assert.ok(/MAX notes: New build house, 110 m2/.test(pricedDescription));
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM quotes WHERE user_id = 'a'").get().n, before + 1, 'the estimate was drafted');
+});
+
+test('an empty description falls back to the builder\'s own message rather than asking them again', async () => {
+  let pricedDescription = null;
+  script = [
+    reply([use('price_small_job', { location: 'Glasgow' })]),
+    async (opts) => { pricedDescription = opts.messages[0].content; return takeoff({ ...patioTakeoff(20), project_name: 'Sandstone patio' })(opts); },
+    reply([say('Done.')]),
+  ];
+  const c = collect();
+  const out = await engine.runTurn({ user: userA(), text: 'Price a 20 m2 patio in Indian sandstone, taking up the old concrete slabs first', messages: [], context: {}, api: apiA, emit: c.emit });
+  assert.ok(/Indian sandstone/.test(pricedDescription), pricedDescription);
+  assert.equal(lastToolResult(out.messages).estimate_created, true);
+});
+
+test('a take-off cut off by its length keeps every finished line and says the rest may be missing', async () => {
+  const full = JSON.stringify({ ...patioTakeoff(20), project_name: 'Cut-off patio' });
+  const partial = full.slice(0, full.indexOf('"Lay slabs"') + 30);   // part-way through the 4th line
+  script = [
+    reply([use('price_small_job', { description: 'Price a 20 square metre patio, taking up the old slabs' })]),
+    async (opts) => { modelCalls.push(opts); return { ok: true, json: {}, text: '', blocks: [], toolUse: [{ name: 'submit_takeoff', input: {}, truncated: true, partialJson: partial }], usage: { tokensIn: 10, tokensOut: 16000 }, stopReason: 'max_tokens' }; },
+    reply([say('Done.')]),
+  ];
+  const c = collect();
+  const out = await engine.runTurn({ user: userA(), text: 'price the patio', messages: [], context: {}, api: apiA, emit: c.emit });
+  const takeoffCall = modelCalls.filter((m) => m.action === 'max_takeoff').pop();
+  assert.equal(takeoffCall.stream, true, 'the take-off streams');
+  assert.ok(takeoffCall.maxTokens >= 16000, 'with room for a whole house');
+  const result = lastToolResult(out.messages);
+  assert.equal(result.estimate_created, true);
+  assert.equal(result.lines, 3, 'the three finished lines were kept, the half-written one dropped');
+  assert.ok(result.cut_short && /stopped early/.test(result.cut_short));
+  assert.ok(/stopped early, after "Sub-base"/.test(result.assumptions[0]), result.assumptions[0]);
+});
+
+test('a take-off cut off before any line finished says the job was too long, not that it is too big', async () => {
+  script = [
+    reply([use('price_small_job', { description: 'Price a whole new build house, 110 m2' })]),
+    async (opts) => ({ ok: true, json: {}, text: '', blocks: [], toolUse: [{ name: 'submit_takeoff', input: {}, truncated: true, partialJson: '{"project_name": "House", "items": [{"section": "Subst' }], usage: { tokensIn: 10, tokensOut: 16000 }, stopReason: 'max_tokens' }),
+    reply([say('That did not work.')]),
+  ];
+  const c = collect();
+  const out = await engine.runTurn({ user: userA(), text: 'price it', messages: [], context: {}, api: apiA, emit: c.emit });
+  const result = lastToolResult(out.messages);
+  assert.ok(/too long to measure in one go/.test(result.error), result.error);
+  assert.equal(c.of('cards').length, 0, 'no over-limit card on a failure');
+});
+
+test('MAX is told only the pricing tool decides a job\'s size, and to pass a long spec by reference', () => {
+  const sys = engine._internals.systemPrompt(userA(), {});
+  assert.ok(/ONLY price_small_job decides/.test(sys));
+  assert.ok(/never say it is over the limit unless price_small_job returned over_limit/.test(sys));
+  assert.ok(/from_message: true/.test(sys));
+  const spec = engine.TOOL_SPECS ? (Array.isArray(engine.TOOL_SPECS) ? engine.TOOL_SPECS : []).find((t) => t.name === 'price_small_job') : null;
+  if (spec) assert.ok(spec.input_schema.properties.from_message);
+  const { builderWords } = require('./maxTools')._internals;
+  const msgs = [{ role: 'user', content: LONG_SPEC }, { role: 'assistant', content: [{ type: 'text', text: 'ok' }] }, { role: 'user', content: 'price it' }];
+  assert.equal(builderWords(msgs, { lookBack: 3 }), LONG_SPEC.trim(), 'the spec two messages back, not "price it"');
+  assert.equal(builderWords(msgs), 'price it');
+  assert.equal(builderWords([{ role: 'user', content: [{ type: 'tool_result', tool_use_id: 'x', content: '{}' }] }]), null);
+});
+
 test('between the notice level and the limit the estimate is drafted with a notice', async () => {
   settings.update({ notice_gbp: 4000, limit_gbp: 100000 }, 'adm');
   script = [reply([use('price_small_job', { description: 'Price a 20 m² patio, remove old slabs' })]), takeoff(patioTakeoff(20)), reply([say('Drafted — worth a full take-off.')])];

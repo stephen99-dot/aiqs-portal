@@ -124,6 +124,7 @@ function systemPrompt(user, context) {
     'HOW YOU WORK',
     '1. Price with what you are given. The work and a size is enough — call price_small_job and state the assumptions afterwards. Ask ONE short question first only when the size or the main scope is genuinely missing ("price a patio" → how big, and what is there now?). Put the site address or postcode in when the builder gives one: it sets the regional rates.',
     '2. Never invent prices, quantities, customers, dates or files. Every figure comes from a tool result. If a rate was estimated or is missing, say which lines and offer save_rate when they tell you their price.',
+    '2a. ONLY price_small_job decides what a job comes to and whether it is over the ' + L.limit + ' limit. Never judge a job\'s size or total yourself, and never say it is over the limit unless price_small_job returned over_limit — a whole house or a new build is still priced by the tool first. When the builder has given a long spec, call price_small_job with from_message: true and a short description; never copy the spec into description. If pricing fails, say in one line that it did not work and why, and try once more; if it fails again, say pricing failed (not that the job is too big) and offer to try again or send it to the AI QS team.',
     '3. Say ex VAT or inc VAT every time you give a figure. The headline for the builder is the price ex VAT; the customer\'s total is inc VAT.',
     '4. APPROVAL. Sending an estimate to a customer and deleting wait for the builder\'s TAP on the approval card. Call the tool as normal — the app shows the card and the tool only runs when they tap Approve. A typed or spoken "yes" is NOT approval: if they say yes, tell them to tap Approve. Never say something was sent or deleted unless the tool result says it happened.',
     '5. Drafting is free. Price, revise, save rates and open Submit drawings without asking.',
@@ -298,12 +299,24 @@ async function executeTool(tool, input, api, ctx, emit) {
 // Works through the tool_use blocks of one assistant message from index
 // `start`, carrying `results` so far. Stops (returns { paused }) when an
 // approval-gated tool is reached.
+// A tool call the model ran out of room to finish: never run it on a
+// half-written input. MAX is told why, and how to call it again.
+function cutOffResult(name) {
+  return {
+    error: 'That ' + name + ' call was cut off before it finished (it was too long), so nothing ran. Call it again with a much shorter input.'
+      + (name === 'price_small_job' ? ' Set from_message: true and give a description of a few lines (the work and the sizes): the app adds the builder\'s own message as written, so never copy a long spec into description.' : ''),
+    cut_off: true,
+  };
+}
+
 async function runToolBlocks(state, emit) {
   const { toolUses, api, ctx } = state;
+  ctx.messages = state.messages;
   for (let i = state.index; i < toolUses.length; i++) {
     const tu = toolUses[i];
     const tool = TOOL_INDEX[tu.name];
     if (!tool) { state.results.push(toolResultBlock(tu.id, { error: 'Unknown tool ' + tu.name })); continue; }
+    if (state.cut && state.cut.has(tu.id)) { state.results.push(toolResultBlock(tu.id, cutOffResult(tu.name))); continue; }
     const input = (tu.input && typeof tu.input === 'object') ? tu.input : {};
     if (tool.confirm) {
       let ask;
@@ -337,7 +350,9 @@ async function modelRounds({ messages, ctx, api, emit, startRound = 0 }) {
       system, cacheSystem: true,
       messages: trimTranscript(messages),
       tools: toolSpecs(),
-      maxTokens: 1600,
+      // Room for a reply and a full tool call: a long spec copied into a
+      // tool input used to be cut off here and reach the tool empty.
+      maxTokens: 4000,
       stream: true,
       onEvent: (evt) => {
         if (evt.type === 'text_delta' && evt.delta) emit({ type: 'text', delta: evt.delta });
@@ -349,7 +364,10 @@ async function modelRounds({ messages, ctx, api, emit, startRound = 0 }) {
       return { messages, awaiting: false, failed: true };
     }
     if (Array.isArray(result.sources) && result.sources.length) sources = sources.concat(result.sources);
-    const blocks = (result.blocks || []).filter((b) => b.type === 'text' || b.type === 'tool_use').map((b) => b.type === 'text' ? { type: 'text', text: b.text } : { type: 'tool_use', id: b.id, name: b.name, input: b.input || {} });
+    const kept = (result.blocks || []).filter((b) => b.type === 'text' || b.type === 'tool_use');
+    const cut = new Set(kept.filter((b) => b.type === 'tool_use' && b.truncated).map((b) => b.id));
+    if (cut.size) console.warn('[max] tool call cut off (stop: ' + (result.stopReason || '?') + ') — not run:', kept.filter((b) => cut.has(b.id)).map((b) => b.name).join(', '));
+    const blocks = kept.map((b) => b.type === 'text' ? { type: 'text', text: b.text } : { type: 'tool_use', id: b.id, name: b.name, input: b.input || {} });
     if (!blocks.length) blocks.push({ type: 'text', text: result.text || '' });
     messages.push({ role: 'assistant', content: blocks });
     const toolUses = blocks.filter((b) => b.type === 'tool_use');
@@ -358,7 +376,7 @@ async function modelRounds({ messages, ctx, api, emit, startRound = 0 }) {
       return { messages, awaiting: false };
     }
 
-    const state = { toolUses, index: 0, results: [], messages, api, ctx };
+    const state = { toolUses, index: 0, results: [], messages, api, ctx, cut };
     const { paused } = await runToolBlocks(state, emit);
     if (paused) return { messages, awaiting: true };
     messages.push({ role: 'user', content: state.results });
