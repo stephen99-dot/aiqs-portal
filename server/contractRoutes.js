@@ -195,6 +195,15 @@ function partnerState(userId, c) {
   return { linked: !!u.partner_seen_at, last_seen: u.partner_seen_at || null, synced_at: c ? c.aitp_synced_at || null : null };
 }
 
+// Did the client's signed copy go by email (from the builder's own mailbox)?
+// null while the emails are still going out.
+function clientCopyEmailed(id) {
+  try {
+    const e = db.prepare("SELECT detail FROM contract_events WHERE contract_id = ? AND event = 'emailed' AND detail LIKE 'Signed copy%' ORDER BY rowid DESC LIMIT 1").get(id);
+    return e ? /^Signed copy emailed/.test(e.detail) : null;
+  } catch (err) { return null; }
+}
+
 function ownerShape(c) {
   const terms = parse(c.terms, {});
   return {
@@ -206,7 +215,7 @@ function ownerShape(c) {
     builder_sign_name: c.builder_sign_name, builder_signed_at: c.builder_signed_at,
     client_sign_name: c.client_sign_name, client_signed_at: c.client_signed_at, client_sign_email: c.client_sign_email,
     client_signature: c.client_signed_at ? { method: drawingOf(c) ? 'drawn' : 'typed', text: c.client_signature, drawing: drawingOf(c) } : null,
-    signed_copy: c.signed_pdf_hash ? { sha256: c.signed_pdf_hash, kept_at: c.signed_pdf_stored_at } : null,
+    signed_copy: c.signed_pdf_hash ? { sha256: c.signed_pdf_hash, kept_at: c.signed_pdf_stored_at, client_emailed: clientCopyEmailed(c.id) } : null,
     early_start: !!c.early_start,
     cancelled_at: c.cancelled_at, cancelled_by: c.cancelled_by, cancel_note: c.cancel_note,
     job_id: c.job_id, aitp_synced_at: c.aitp_synced_at,

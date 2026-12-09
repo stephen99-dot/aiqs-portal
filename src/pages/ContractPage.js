@@ -252,9 +252,9 @@ export default function ContractPage() {
               : 'The 14-day cancellation period has ended.') : 'Business contract — no cancellation period.'}
             <div className="ced__aitp">
               {c.signed_copy
-                ? <><ShieldCheckIcon size={13} color="var(--success)" /> The signed copy is kept here and was emailed to you both. Its fingerprint is {c.signed_copy.sha256.slice(0, 12)}…</>
+                ? <><ShieldCheckIcon size={13} color="var(--success)" /> The signed copy is kept here{c.signed_copy.client_emailed === false ? ' and sent to you to pass on — your client was not emailed (connect your email in Settings → Branding)' : c.signed_copy.client_emailed ? ' and was emailed to you both' : ''}. Its fingerprint is {c.signed_copy.sha256.slice(0, 12)}…</>
                 : recentlySigned
-                  ? <><ClockIcon size={13} color="currentColor" /> Keeping the signed copy and emailing it to you both…</>
+                  ? <><ClockIcon size={13} color="currentColor" /> Keeping the signed copy…</>
                   : <><InfoIcon size={13} color="currentColor" /> No stored copy for this one (signed before copies were kept) — the PDF is made from the signing record when you download it.</>}
             </div>
             <div className="ced__aitp">
