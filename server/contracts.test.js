@@ -371,6 +371,98 @@ test('the site is the client\'s address until another is typed; the law follows 
   assert.strictEqual(db.prepare('SELECT location FROM quotes WHERE id = ?').get('q5').location, '5 Oak Rd, Leeds LS6 2AB');
 });
 
+test('a drawn signature is checked, kept as strokes and named on the record', () => {
+  const zig = []; for (let x = 100; x <= 900; x += 20) zig.push(x, x % 40 ? 120 : 260);
+  assert.deepStrictEqual(contracts.readDrawing(null), { strokes: null });
+  assert.deepStrictEqual(contracts.readDrawing([zig]).strokes, [zig]);
+  assert.ok(contracts.readDrawing([[1, 2, 'x', 4]]).error, 'not numbers');
+  assert.ok(contracts.readDrawing([[0, 0, 2000, 10]]).error, 'outside the box');
+  assert.ok(contracts.readDrawing([[1, 2, 3]]).error, 'odd count');
+  assert.ok(contracts.readDrawing('M0 0 L10 10').error, 'not strokes');
+  assert.ok(contracts.readDrawing(Array.from({ length: 81 }, () => [10, 10])).error, 'too many strokes');
+  assert.ok(contracts.readDrawing([[10, 10, 14, 10]]).tooSmall, 'a dot is not a signature');
+  assert.deepStrictEqual(contracts.readDrawing([[10.04, 20.06, 300, 200]]).strokes, [[10, 20.1, 300, 200]], 'rounded to a tenth');
+});
+
+test('signing by drawing: the signed copy is made once, kept, emailed and served as those exact bytes', async () => {
+  makeQuote('qd');
+  const ip = { 'x-forwarded-for': '10.0.0.7' };
+  await call('PUT', '/api/contracts/profile', { token: tokA, body: { profile: { ...PROFILE, email: 'alice@t.t' } } });
+  let r = await call('POST', '/api/contracts', { token: tokA, body: { quote_id: 'qd' } });
+  const id = r.json.contract.id;
+  r = await call('POST', '/api/contracts/' + id + '/send', { token: tokA, body: { builder_sign_name: 'Joe Bloggs' } });
+  assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+  const token = r.json.path.slice(3);
+  const hash = (await call('GET', '/api/public/contracts/' + token, { headers: ip })).json.doc_hash;
+  const zig = []; for (let x = 100; x <= 900; x += 20) zig.push(x, x % 40 ? 120 : 260);
+  const drawing = [zig, [450, 300, 520, 310, 600, 305]];
+  const body = { name: 'Ann Smith', email: 'ann@client.test', agree: true, esign: true, doc_hash: hash };
+
+  // A scribble that isn't strokes, or a dot, is refused; nothing at all is too.
+  assert.strictEqual((await call('POST', '/api/public/contracts/' + token + '/sign', { headers: ip, body: { ...body, drawing: [[0, 0, 5000, 1]] } })).status, 400);
+  r = await call('POST', '/api/public/contracts/' + token + '/sign', { headers: ip, body: { ...body, drawing: [[10, 10, 12, 10]] } });
+  assert.strictEqual(r.status, 400);
+  assert.match(r.json.error, /draw your full signature/);
+  r = await call('POST', '/api/public/contracts/' + token + '/sign', { headers: ip, body });
+  assert.strictEqual(r.status, 400);
+  assert.match(r.json.error, /sign in the box, or type your name/);
+
+  sent.length = 0;
+  r = await call('POST', '/api/public/contracts/' + token + '/sign', { headers: ip, body: { ...body, drawing } });
+  assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+  let row = db.prepare('SELECT * FROM contracts WHERE id = ?').get(id);
+  assert.deepStrictEqual(JSON.parse(row.client_signature_drawing), drawing);
+  assert.strictEqual(row.client_signature, 'Ann Smith', 'the name stands in as the signature text');
+  assert.ok(db.prepare("SELECT 1 FROM contract_events WHERE contract_id = ? AND event = 'signed' AND detail LIKE 'Ann Smith drew their signature%'").get(id));
+
+  // The copy is kept on the data disk with its fingerprint…
+  for (let i = 0; i < 60 && !(row.signed_pdf_hash && sent.length >= 2); i++) { await new Promise((res) => setTimeout(res, 50)); row = db.prepare('SELECT * FROM contracts WHERE id = ?').get(id); }
+  assert.ok(row.signed_pdf_hash && row.signed_pdf_file && row.signed_pdf_stored_at);
+  const file = path.join(contracts.SIGNED_DIR, row.signed_pdf_file);
+  assert.ok(file.startsWith(path.join(process.env.AIQS_DATA_DIR, 'contracts')), 'kept next to the database');
+  const kept = fs.readFileSync(file);
+  assert.strictEqual(kept.slice(0, 4).toString(), '%PDF');
+  assert.strictEqual(require('crypto').createHash('sha256').update(kept).digest('hex'), row.signed_pdf_hash);
+  assert.ok(db.prepare("SELECT 1 FROM contract_events WHERE contract_id = ? AND event = 'stored'").get(id));
+
+  // …and it is the very file both were emailed and every download returns.
+  const toClient = sent.find((m) => m.type === 'contract_signed_client');
+  const toBuilder = sent.find((m) => m.type === 'contract_signed');
+  assert.ok(toClient && toBuilder);
+  assert.ok(toClient.attachments[0].content.equals(kept));
+  assert.ok(toBuilder.attachments[0].content.equals(kept));
+  assert.ok((await call('GET', '/api/contracts/' + id + '/pdf', { token: tokA })).buf.equals(kept));
+  assert.ok((await call('GET', '/api/public/contracts/' + token + '/pdf', { headers: ip })).buf.equals(kept));
+  const link = jwt.sign({ sub: 'a', scope: 'partner-link' }, 'peer-key');
+  assert.ok((await call('GET', '/api/partner/contracts/' + id + '/pdf', { headers: { 'x-brain-key': 'peer-key', Authorization: 'Bearer ' + link } })).buf.equals(kept));
+  assert.strictEqual((await call('GET', '/api/contracts/' + id + '/pdf', { token: tokB })).status, 404);
+
+  // The builder and the client both see the drawn signature.
+  r = await call('GET', '/api/contracts/' + id, { token: tokA });
+  assert.strictEqual(r.json.contract.client_signature.method, 'drawn');
+  assert.deepStrictEqual(r.json.contract.client_signature.drawing, drawing);
+  assert.strictEqual(r.json.contract.signed_copy.sha256, row.signed_pdf_hash);
+  r = await call('GET', '/api/public/contracts/' + token, { headers: ip });
+  assert.deepStrictEqual(r.json.signed.drawing, drawing);
+
+  // The list has the job, client, price and signature for the Contracts page.
+  r = await call('GET', '/api/contracts', { token: tokA });
+  const listed = r.json.contracts.find((c) => c.id === id);
+  assert.strictEqual(listed.project_name, 'Kitchen extension');
+  assert.strictEqual(listed.total, 12000);
+  assert.strictEqual(listed.currency, 'GBP');
+  assert.strictEqual(listed.client_display, 'Ann Smith');
+  assert.strictEqual(listed.quote_number, 'Q-qd');
+  assert.ok(listed.signed_copy);
+  assert.ok(!(await call('GET', '/api/contracts', { token: tokB })).json.contracts.some((c) => c.id === id), 'never another account\'s');
+
+  // A kept copy that has been altered is not served; the PDF is made afresh.
+  fs.writeFileSync(file, Buffer.concat([kept, Buffer.from('tampered')]));
+  const fresh = (await call('GET', '/api/contracts/' + id + '/pdf', { token: tokA })).buf;
+  assert.strictEqual(fresh.slice(0, 4).toString(), '%PDF');
+  assert.ok(!fresh.equals(fs.readFileSync(file)));
+});
+
 test('the 14 days run to the end of the 14th day after signing, UK time', () => {
   const c = { status: 'signed', terms: JSON.stringify({ client_type: 'homeowner' }), client_signed_at: '2027-03-01 23:30:00' }; // still 1 March in London (GMT)
   const w = contracts.cancelWindow(c, new Date('2027-03-15T23:00:00Z'));

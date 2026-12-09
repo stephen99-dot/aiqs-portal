@@ -6,6 +6,7 @@ import useIsMobile from '../utils/useIsMobile';
 import { Button, Card, Badge, PageHeader, Field, Input, Select, Textarea, Modal, SkeletonRows, useToast } from '../ui';
 import { SendIcon, DownloadIcon, CopyIcon, CheckCircleIcon, AlertTriangleIcon, InfoIcon, PlusIcon, TrashIcon, EditIcon, XCircleIcon, ClockIcon, BuildingIcon, HomeIcon, UserIcon, LinkIcon, ShieldCheckIcon } from '../components/Icons';
 import ContractDocument, { contractMoney } from '../components/contracts/ContractDocument';
+import { SignatureMark } from '../components/contracts/Signature';
 import { SendingFromNote } from '../components/EmailSenderCard';
 import AddressFinder from '../components/AddressFinder';
 import '../styles/contracts.css';
@@ -33,7 +34,7 @@ const BUSINESS_TYPES = { sole_trader: 'Sole trader', partnership: 'Partnership',
 const num = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : 0; };
 const when = (s) => (s ? new Date(/Z$|T/.test(s) ? s : String(s).replace(' ', 'T') + 'Z').toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
 const dayText = (ymd) => (ymd ? new Date(ymd + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }) : '');
-const EVENT_TEXT = { created: 'Drafted', sent: 'Signed by you and sent', resent: 'Sent again', edited: 'Changed after sending', viewed: 'Opened by the client', signed: 'Signed by the client', early_start: 'Client asked to start within the 14 days', no_early_start: 'Client chose to start after the 14 days', emailed: 'Signed copy emailed', cancelled: 'Cancelled', void: 'Withdrawn', aitp: 'Set up as a job in AI Trades Pilot' };
+const EVENT_TEXT = { created: 'Drafted', sent: 'Signed by you and sent', resent: 'Sent again', edited: 'Changed after sending', viewed: 'Opened by the client', signed: 'Signed by the client', early_start: 'Client asked to start within the 14 days', no_early_start: 'Client chose to start after the 14 days', emailed: 'Signed copy emailed', stored: 'Signed copy kept', store_failed: 'Signed copy not kept', cancelled: 'Cancelled', void: 'Withdrawn', aitp: 'Set up as a job in AI Trades Pilot' };
 
 const toRows = (payments) => (payments || []).map((p) => ({ label: p.label || '', mode: p.amount != null && p.pct == null ? 'amount' : 'pct', value: p.amount != null && p.pct == null ? p.amount : p.pct, due: p.due || 'milestone', milestone: p.milestone || '', date: p.date || '' }));
 const fromRows = (rows) => rows.map((r) => ({ label: r.label, due: r.due, milestone: r.milestone, date: r.date || null, ...(r.mode === 'amount' ? { amount: num(r.value) } : { pct: num(r.value) }) }));
@@ -197,6 +198,8 @@ export default function ContractPage() {
   const errors = check.errors || [];
   const [statusText, statusTone] = STATUS[status] || [status, 'neutral'];
   const win = c.cancellation || {};
+  const signedAt = c.client_signed_at ? Date.parse(/Z$|T/.test(c.client_signed_at) ? c.client_signed_at : String(c.client_signed_at).replace(' ', 'T') + 'Z') : 0;
+  const recentlySigned = signedAt > 0 && Date.now() - signedAt < 10 * 60 * 1000;
 
   const preview = (
     <div className="ced__paper">
@@ -236,9 +239,24 @@ export default function ContractPage() {
           <CheckCircleIcon size={18} color="var(--success)" />
           <div className="ced__state-text">
             <strong>Signed by {c.client_sign_name} on {when(c.client_signed_at)}.</strong>
+            {c.client_signature && (
+              <div className="ced__sigline">
+                {c.client_signature.drawing
+                  ? <SignatureMark strokes={c.client_signature.drawing} height={44} title={'Signature of ' + c.client_sign_name} />
+                  : <span className="ced__sigtyped">{c.client_signature.text}</span>}
+                <span className="ced__sigmeta">{c.client_signature.method === 'drawn' ? 'Drawn on screen' : 'Typed'}{c.client_sign_email ? ' · ' + c.client_sign_email : ''}</span>
+              </div>
+            )}
             {win.applies ? (win.open
               ? (c.early_start ? 'They asked you to start within the 14-day cancellation period. They can still cancel until the end of ' + dayText(win.last_day) + ', paying for work done up to then.' : 'Don\'t start work before ' + dayText(win.last_day) + ' — until then they can cancel and owe nothing.')
               : 'The 14-day cancellation period has ended.') : 'Business contract — no cancellation period.'}
+            <div className="ced__aitp">
+              {c.signed_copy
+                ? <><ShieldCheckIcon size={13} color="var(--success)" /> The signed copy is kept here and was emailed to you both. Its fingerprint is {c.signed_copy.sha256.slice(0, 12)}…</>
+                : recentlySigned
+                  ? <><ClockIcon size={13} color="currentColor" /> Keeping the signed copy and emailing it to you both…</>
+                  : <><InfoIcon size={13} color="currentColor" /> No stored copy for this one (signed before copies were kept) — the PDF is made from the signing record when you download it.</>}
+            </div>
             <div className="ced__aitp">
               {data.partner && data.partner.synced_at
                 ? <><CheckCircleIcon size={13} color="var(--success)" /> Set up as a job in AI Trades Pilot on {when(data.partner.synced_at)}.</>

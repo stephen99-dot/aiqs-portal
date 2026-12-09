@@ -179,6 +179,28 @@
 .csign__field input:focus, .csign__field textarea:focus { outline: 2px solid var(--cs-primary); outline-offset: 1px; border-color: transparent; }
 .csign__signature { font-family: 'DM Serif Display', Georgia, serif !important; font-style: italic; font-size: 1.6rem !important; min-height: 60px !important; }
 .csign__hint { margin: -6px 0 12px; font-size: 0.8rem; color: #64748B; }
+.csign__sr { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Draw it / Type it */
+.csign__sighead { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 4px 0 8px; }
+.csign__sighead > span { font-size: 0.86rem; font-weight: 700; color: #334155; }
+.csign__modes { display: inline-flex; padding: 3px; border-radius: 999px; background: #F1F5F9; border: 1px solid #E2E8F0; }
+.csign__modes button { border: 0; background: transparent; padding: 7px 14px; border-radius: 999px; font: inherit; font-size: 0.84rem; font-weight: 700; color: #475569; cursor: pointer; min-height: 34px; }
+.csign__modes button.is-on { background: #fff; color: #0F172A; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.14); }
+.csign__modes button:focus-visible { outline: 2px solid var(--cs-primary); outline-offset: 1px; }
+
+/* The signature pad: paper-white in any theme, a signing line, and Clear. */
+.sigpad { position: relative; margin-bottom: 12px; }
+.sigpad__box { position: relative; border: 1.5px dashed #94A3B8; border-radius: 12px; background: #fff; overflow: hidden; }
+.sigpad__box--off { opacity: 0.6; }
+.sigpad__canvas { display: block; width: 100%; height: 160px; touch-action: none; cursor: crosshair; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.sigpad__line { position: absolute; left: 16px; right: 16px; bottom: 24%; border-bottom: 1.5px solid #CBD5E1; pointer-events: none; }
+.sigpad__line span { position: absolute; left: 0; bottom: 4px; font-size: 14px; color: #94A3B8; }
+.sigpad__clear { position: absolute; top: 8px; right: 8px; border: 1px solid #E2E8F0; background: rgba(255, 255, 255, 0.92); color: #334155; border-radius: 999px; padding: 5px 12px; font: inherit; font-size: 0.8rem; font-weight: 700; cursor: pointer; min-height: 32px; }
+.sigpad__clear:disabled { opacity: 0.5; cursor: default; }
+
+/* A drawn signature in the contract's signature block. */
+.cdoc__sig-mark .sigmark { display: block; color: #0F172A; }
 .csign__check { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 12px; font-size: 0.93rem; line-height: 1.5; color: #1F2937; cursor: pointer; }
 .csign__check input { flex: none; width: 20px; height: 20px; margin-top: 2px; accent-color: #059669; }
 .csign__early { margin: 4px 0 14px; padding: 12px 14px 2px; border-radius: 12px; background: #F8FAFC; border: 1px solid #E2E8F0; }
@@ -196,3 +218,13 @@
 /* Client's address and where the work is: the text box, then the postcode finder. */
 .ced__addr { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .ced__addr .ui-textarea { width: 100%; }
+
+/* The client's signature on the builder's signed banner. */
+.ced__sigline { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin: 8px 0 4px; padding: 6px 12px; border-radius: 10px; background: #fff; border: 1px solid var(--border); width: fit-content; max-width: 100%; color: #0F172A; }
+.ced__sigtyped { font-family: 'DM Serif Display', Georgia, serif; font-style: italic; font-size: 1.4rem; line-height: 1.2; }
+.ced__sigmeta { font-size: 0.76rem; color: #64748B; padding-bottom: 4px; }
+
+/* Contracts list: the client's signature beside a signed one. */
+.ctr-row__sig { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 8px; background: #fff; border: 1px solid var(--border); color: #0F172A; max-width: 120px; }
+.ctr-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (max-width: 640px) { .ctr-row__sig { display: none; } }

@@ -33,6 +33,7 @@ import VariationApprovalPage from './pages/VariationApprovalPage';
 import QuoteAcceptancePage from './pages/QuoteAcceptancePage';
 import ContractSignPage from './pages/ContractSignPage';
 import ContractPage from './pages/ContractPage';
+import ContractsPage from './pages/ContractsPage';
 import InvoicePublicPage from './pages/InvoicePublicPage';
 import BrandingPage from './pages/BrandingPage';
 import OAuthSuccessPage from './pages/OAuthSuccessPage';
@@ -130,6 +131,8 @@ function AppInner() {
           <Route path="/estimates" element={<EstimatesPage />} />
           <Route path="/estimates/:id" element={<EstimatePage />} />
           <Route path="/estimates/:id/contract" element={<ContractPage />} />
+          {/* Every contract: who has signed, the signed copies. */}
+          <Route path="/contracts" element={<ContractsPage />} />
           <Route path="/materials" element={<MaterialsPage />} />
           <Route path="/surveys" element={<SurveysPage />} />
           <Route path="/jobs/new" element={<NewJobPage />} />
