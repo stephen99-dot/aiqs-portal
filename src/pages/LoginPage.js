@@ -2,15 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { rememberNext, takeNext } from '../utils/next';
 import { useAuth } from '../context/AuthContext';
-import TrustpilotReviewCarousel from '../components/TrustpilotReviewCarousel';
+import AuthMaxPanel from '../components/AuthMaxPanel';
 import { isNative } from '../native/platform';
 import { resolveUrl } from '../utils/api';
-
-const stats = [
-  { value: "£2.5M+", label: "Largest single BOQ" },
-  { value: "500+", label: "Rate library items" },
-  { value: "70+", label: "UK location factors" },
-];
 
 const GoogleIcon = () => (
   <svg width="18" height="18" viewBox="0 0 48 48">
@@ -71,29 +65,8 @@ export default function LoginPage() {
 
       <div className="auth-shell">
 
-        {/* LEFT PANEL */}
-        <div className="auth-left-panel">
-          <div style={styles.circle1} />
-          <div style={styles.circle2} />
-          <div style={styles.gridLines} />
-          <div style={styles.brand}>
-            <div>
-              <div style={styles.brandWordmark}>AI <span style={{ color: '#F59E0B' }}>QS</span></div>
-              <div style={styles.brandTagline}>Quantity Surveying</div>
-            </div>
-          </div>
-          <div style={styles.statsRow}>
-            {stats.map(s => (
-              <div key={s.label} style={styles.stat}>
-                <span style={styles.statVal}>{s.value}</span>
-                <span style={styles.statLabel}>{s.label}</span>
-              </div>
-            ))}
-          </div>
-          {/* Real reviews from the Trustpilot profile — see server/trustpilotReviews.js */}
-          <TrustpilotReviewCarousel />
-          <p style={styles.tagline}>Precision estimating, powered by AI.</p>
-        </div>
+        {/* LEFT PANEL: MAX */}
+        <AuthMaxPanel />
 
         {/* RIGHT PANEL */}
         <div className="auth-right-panel">
@@ -143,17 +116,6 @@ export default function LoginPage() {
 }
 
 const styles = {
-  circle1: { position: 'absolute', top: -120, right: -120, width: 400, height: 400, borderRadius: '50%', background: 'radial-gradient(circle, rgba(245,166,35,0.18) 0%, transparent 70%)', pointerEvents: 'none' },
-  circle2: { position: 'absolute', bottom: -80, left: -80, width: 300, height: 300, borderRadius: '50%', border: '1px solid rgba(245,166,35,0.12)', pointerEvents: 'none' },
-  gridLines: { position: 'absolute', inset: 0, backgroundImage: `linear-gradient(rgba(255,255,255,0.03) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.03) 1px, transparent 1px)`, backgroundSize: '48px 48px', pointerEvents: 'none' },
-  brand: { display: 'flex', alignItems: 'center', gap: 12, marginBottom: 40 },
-  brandWordmark: { fontSize: 28, fontWeight: 800, color: '#fff', letterSpacing: '-0.01em', lineHeight: 1 },
-  brandTagline: { fontSize: 9, letterSpacing: 3, color: 'rgba(255,255,255,0.55)', textTransform: 'uppercase', marginTop: 4 },
-  statsRow: { display: 'flex', gap: 32, marginBottom: 36 },
-  stat: { display: 'flex', flexDirection: 'column', gap: 2 },
-  statVal: { color: '#F5A623', fontSize: 22, fontWeight: 'bold' },
-  statLabel: { color: 'rgba(255,255,255,0.45)', fontSize: 11, letterSpacing: '0.06em', textTransform: 'uppercase' },
-  tagline: { color: 'rgba(255,255,255,0.25)', fontSize: 12, letterSpacing: '0.1em', textTransform: 'uppercase', margin: 0 },
   formWrap: { width: '100%', maxWidth: 380 },
   labelRow: { display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 },
   forgotLink: { fontSize: 12, fontWeight: 600, color: 'var(--accent)', textDecoration: 'none' },
