@@ -214,7 +214,7 @@ router.post('/:token/accept', postLimit, (req, res) => {
     const ua = (req.headers['user-agent'] || '').toString().slice(0, 500) || null;
 
     const L = docLabel(getBranding(q.user_id));
-    const jobId = require('./quoteAcceptance').acceptQuote(q, {
+    require('./quoteAcceptance').acceptQuote(q, {
       name, email, signature, ip, ua,
       jobFields: { name: q.project_name || ('Job from ' + L.noun) },
       jobNote: 'Created automatically when ' + L.noun + ' ' + (q.quote_number || '') + ' was accepted.',
@@ -235,10 +235,11 @@ router.post('/:token/accept', postLimit, (req, res) => {
       paragraphs: [
         name + ' accepted ' + L.noun + ' ' + (q.quote_number || '') + (q.project_name ? ' for "' + q.project_name + '"' : '') + '.',
         'Total: ' + fmtMoney(q.grand_total, q.currency) + '. Signed: ' + signature + '.',
+        'Next step: send them the contract to sign. It is made from this ' + L.noun + ' in a couple of minutes — payment stages, their cancellation rights and your guarantee — and they sign it online.',
         'The job has been created in Finance with the budget filled in from the ' + L.noun + '.',
       ],
-      ctaText: 'Open the job',
-      ctaUrl: mailer.BASE_URL + '/finance/jobs/' + jobId,
+      ctaText: 'Create the contract',
+      ctaUrl: mailer.BASE_URL + '/estimates/' + q.id + '/contract',
     }).catch(() => {});
 
     res.json({ ok: true, accepted_at: new Date().toISOString() });

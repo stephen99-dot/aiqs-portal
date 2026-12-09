@@ -121,8 +121,12 @@ No shared secret or API key is needed.
 Apple rejects subscription apps without both:
 
 * **Privacy Policy URL** (App Privacy page): `https://theaiqs.co.uk/privacy.html`
-* **Terms of Use:** add this line to the end of the App Store description:
-  `Terms of Use: https://theaiqs.co.uk/terms.html`
+* **Terms of Use (EULA):** add these lines to the end of the App Store
+  description, in **every localization** (1.2.0 was rejected under 3.1.2
+  without them):
+  `Terms of Use (EULA): https://www.apple.com/legal/internet-services/itunes/dev/stdeula/`
+  `Terms & Conditions: https://theaiqs.co.uk/terms.html`
+  `Privacy Policy: https://theaiqs.co.uk/privacy.html`
 
 The app already links to both under every buy button.
 

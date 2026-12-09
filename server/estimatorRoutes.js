@@ -80,13 +80,20 @@ function rejectIfQuoteLocked(q, res) {
     });
     return true;
   }
-  // A contract out for signature is a fixed copy of this estimate: changing
-  // the estimate underneath it would make the two disagree.
-  let sent = null;
-  try { sent = db.prepare("SELECT number FROM contracts WHERE quote_id = ? AND status = 'sent' LIMIT 1").get(q.id); } catch (e) { sent = null; }
-  if (sent) {
+  // A contract out for signature, or signed, is a fixed copy of this
+  // estimate: changing the estimate underneath it would make the two disagree.
+  let held = null;
+  try { held = db.prepare("SELECT number, status FROM contracts WHERE quote_id = ? AND status IN ('sent', 'signed') ORDER BY CASE status WHEN 'signed' THEN 0 ELSE 1 END LIMIT 1").get(q.id); } catch (e) { held = null; }
+  if (held && held.status === 'signed') {
     res.status(423).json({
-      error: 'Contract ' + (sent.number || '') + ' for this estimate is out for signature. Withdraw it (or edit the contract) before changing the estimate.',
+      error: 'Contract ' + (held.number || '') + ' for this estimate has been signed, so the estimate is the signed record. Duplicate it to price a change.',
+      code: 'CONTRACT_SIGNED',
+    });
+    return true;
+  }
+  if (held) {
+    res.status(423).json({
+      error: 'Contract ' + (held.number || '') + ' for this estimate is out for signature. Withdraw it (or edit the contract) before changing the estimate.',
       code: 'CONTRACT_SENT',
     });
     return true;

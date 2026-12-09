@@ -3,11 +3,47 @@
    page (csign — public, light, the builder's colours). */
 
 /* ── Estimate card ─────────────────────────────────────────────────────────── */
-.ecc { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-.ecc__icon { flex: none; width: 42px; height: 42px; border-radius: 12px; display: flex; align-items: center; justify-content: center; background: var(--accent-glow); color: var(--accent); }
-.ecc__text { flex: 1 1 280px; min-width: 0; }
-.ecc__title { font-weight: 800; font-size: 0.98rem; color: var(--text-primary); }
-.ecc__sub { margin-top: 3px; font-size: 0.86rem; line-height: 1.5; color: var(--text-secondary); }
+/* Before the client says yes: a card under the totals that stands out. */
+.ui-card.ecc-card { border: 1.5px solid var(--border-accent); background: linear-gradient(120deg, var(--accent-glow), transparent 55%), var(--bg-card); }
+.ecc { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.ecc__icon { flex: none; width: 52px; height: 52px; border-radius: 14px; display: flex; align-items: center; justify-content: center; background: var(--accent); color: var(--accent-text, #fff); box-shadow: 0 6px 18px var(--accent-glow); }
+.ecc__text { flex: 1 1 300px; min-width: 0; }
+.ecc__kicker { font-size: 0.7rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); margin-bottom: 2px; }
+.ecc__title { font-weight: 800; font-size: 1.12rem; letter-spacing: -0.01em; color: var(--text-primary); }
+.ecc__sub { margin-top: 4px; font-size: 0.88rem; line-height: 1.55; color: var(--text-secondary); max-width: 70ch; }
+
+/* After they say yes (or a contract is on the go): the hero at the top of
+   the estimate. next = accepted / draft (accent), sent (info), signed (success). */
+.ecc-hero { --ecc-c: var(--accent); --ecc-bg: var(--accent-glow); --ecc-on: var(--accent-text, #fff);
+  position: relative; overflow: hidden; display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
+  margin-bottom: 18px; padding: 20px 22px; border-radius: 16px;
+  border: 1.5px solid var(--ecc-c); background: linear-gradient(115deg, var(--ecc-bg) 0%, var(--ecc-bg) 40%, transparent 100%), var(--bg-card);
+  box-shadow: 0 10px 30px -18px var(--ecc-c); }
+.ecc-hero::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--ecc-c); }
+.ecc-hero--sent { --ecc-c: var(--info); --ecc-bg: var(--info-bg); --ecc-on: #fff; }
+.ecc-hero--signed { --ecc-c: var(--success); --ecc-bg: var(--success-bg); --ecc-on: #fff; }
+.ecc-hero__icon { flex: none; width: 58px; height: 58px; border-radius: 16px; display: flex; align-items: center; justify-content: center; background: var(--ecc-c); color: var(--ecc-on); box-shadow: 0 8px 22px -6px var(--ecc-c); }
+.ecc-hero--next .ecc-hero__icon { animation: ecc-pulse 2.6s ease-in-out infinite; }
+@keyframes ecc-pulse { 0%, 100% { box-shadow: 0 8px 22px -6px var(--ecc-c), 0 0 0 0 var(--ecc-bg); } 50% { box-shadow: 0 8px 22px -6px var(--ecc-c), 0 0 0 10px var(--ecc-bg); } }
+@media (prefers-reduced-motion: reduce) { .ecc-hero--next .ecc-hero__icon { animation: none; } }
+.ecc-hero__text { flex: 1 1 320px; min-width: 0; }
+.ecc-hero__kicker { font-size: 0.72rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ecc-c); }
+.ecc-hero__title { margin-top: 3px; font-size: 1.32rem; font-weight: 800; line-height: 1.25; letter-spacing: -0.015em; color: var(--text-primary); }
+.ecc-hero__body { margin-top: 6px; font-size: 0.92rem; line-height: 1.55; color: var(--text-secondary); max-width: 72ch; }
+.ecc-hero__note { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin-top: 10px; font-size: 0.8rem; color: var(--text-muted); }
+.ecc-hero__note svg { vertical-align: -2px; }
+.ecc-hero__note .ui-linkbtn { display: inline-flex; align-items: center; gap: 4px; font-size: 0.8rem; }
+.ecc-hero__actions { display: flex; gap: 10px; flex-wrap: wrap; }
+@media (max-width: 640px) {
+  .ecc-hero { padding: 18px 16px 18px 20px; gap: 12px 14px; align-items: flex-start; }
+  .ecc-hero__icon { width: 42px; height: 42px; border-radius: 12px; }
+  .ecc-hero__icon svg { width: 20px; height: 20px; }
+  .ecc-hero__text { flex: 1 1 0; }
+  .ecc-hero__note { display: none; }
+  .ecc-hero__title { font-size: 1.12rem; }
+  .ecc-hero__actions { width: 100%; }
+  .ecc-hero__actions .ui-btn { flex: 1 1 auto; }
+}
 .ecc__chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .ecc__chips span { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 0.74rem; font-weight: 700; color: var(--text-secondary); background: var(--surface-hover, rgba(127,127,127,0.08)); border: 1px solid var(--border); }
 

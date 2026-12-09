@@ -6,3 +6,4 @@
 .af__msg { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; font-size: 0.84rem; line-height: 1.45; color: var(--text-secondary); }
 .af__msg svg { flex: none; }
 .af__msg--err { color: var(--danger); }
+.af__msg--ok { color: var(--success); font-weight: 600; }
