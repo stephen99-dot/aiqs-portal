@@ -8,10 +8,10 @@ import useIsMobile from '../utils/useIsMobile';
 import useDataChanged from '../hooks/useDataChanged';
 import { openMax, fmtMoney2, fmtMoney0 } from '../utils/max';
 import EstimateMaterials from '../components/max/EstimateMaterials';
-import EstimateContractCard from '../components/contracts/EstimateContractCard';
+import EstimateContractCard, { ContractNextStep, contractStage } from '../components/contracts/EstimateContractCard';
 import AddressFinder from '../components/AddressFinder';
 import { Button, Card, Badge, PageHeader, Field, Input, Textarea, Modal, SkeletonRows, useToast } from '../ui';
-import { AlertTriangleIcon, UploadIcon, DownloadIcon, FileSpreadsheetIcon, SendIcon, SparklesIcon, CopyIcon, TrashIcon, PlusIcon, LockIcon, CheckCircleIcon, LinkIcon } from '../components/Icons';
+import { AlertTriangleIcon, UploadIcon, DownloadIcon, FileSpreadsheetIcon, SendIcon, SparklesIcon, CopyIcon, TrashIcon, PlusIcon, CheckCircleIcon, LinkIcon } from '../components/Icons';
 
 // ═══ One estimate — MAX's draft, editable line by line ══════════════════════
 // Every quantity, rate and assumption MAX used is on this page. The builder
@@ -103,6 +103,8 @@ export default function EstimatePage() {
   // estimate can't change under it (the server refuses too).
   const contractOut = !!(contract && contract.status === 'sent');
   const locked = !!(quote && quote.locked) || contractOut;
+  // Accepted, or a contract on the go: the contract step leads the page.
+  const stage = contractStage(quote, contract);
   const currency = quote && quote.currency;
 
   // Lines MAX raised to today's merchant prices (and nobody has changed since).
@@ -201,7 +203,7 @@ export default function EstimatePage() {
         back={{ to: '/estimates', label: 'Estimates' }}
         kicker={quote.quote_number + (quote.source === 'max' ? ' · Priced by MAX' : '')}
         title={header.project_name || 'Estimate'}
-        titleExtra={<Badge tone={STATUS_TONE[quote.status] || 'neutral'} style={{ marginLeft: 10, verticalAlign: 'middle' }}>{quote.status === 'won' ? 'accepted' : quote.status}</Badge>}
+        titleExtra={<Badge tone={stage === 'signed' ? 'success' : STATUS_TONE[quote.status] || 'neutral'} style={{ marginLeft: 10, verticalAlign: 'middle' }}>{stage === 'signed' ? 'contract signed' : quote.status === 'won' ? 'accepted' : quote.status}</Badge>}
         subtitle={[header.client_name, header.location].filter(Boolean).join(' · ') || undefined}
         actions={(
           <>
@@ -212,20 +214,7 @@ export default function EstimatePage() {
         )}
       />
 
-      {contractOut && !quote.locked && (
-        <div className="est-verdict" style={{ borderColor: 'var(--info)', background: 'var(--info-bg)' }}>
-          <LockIcon size={18} color="var(--info)" />
-          <div className="est-verdict__text"><strong>Contract {contract.number} is out for signature — the estimate is locked.</strong>To change the price or the work, open the contract and press "Make changes", or withdraw it.</div>
-          <Button variant="secondary" size="sm" onClick={() => navigate('/estimates/' + id + '/contract')}>Open the contract</Button>
-        </div>
-      )}
-      {!!quote.locked && (
-        <div className="est-verdict est-verdict--locked">
-          <LockIcon size={18} color="var(--success)" />
-          <div className="est-verdict__text"><strong>Accepted by {quote.acceptance_name || 'the customer'}{quote.accepted_at ? ' on ' + new Date(quote.accepted_at).toLocaleDateString('en-GB') : ''} — locked.</strong>This is the version they agreed to. Duplicate it to make a revised estimate.</div>
-          <Button variant="secondary" size="sm" onClick={duplicate}><CopyIcon size={13} color="currentColor" /> Duplicate</Button>
-        </div>
-      )}
+      <ContractNextStep estimateId={id} quote={quote} contract={contract} dirty={dirty} onBlocked={() => toast.error('Save your changes first.')} onDuplicate={duplicate} />
       {!locked && verdict === 'over_limit' && (
         <div className="est-verdict est-verdict--over">
           <AlertTriangleIcon size={18} color="var(--danger)" />
@@ -344,7 +333,7 @@ export default function EstimatePage() {
         </Card.Body>
       </Card>
 
-      <EstimateContractCard estimateId={id} contract={contract} dirty={dirty} onBlocked={() => toast.error('Save your changes first.')} />
+      {!stage && <EstimateContractCard estimateId={id} contract={contract} dirty={dirty} onBlocked={() => toast.error('Save your changes first.')} />}
 
       <EstimateMaterials estimateId={id} version={quote.updated_at} currency={currency} locked={locked} dirty={dirty} onChanged={load} isMobile={isMobile} />
 

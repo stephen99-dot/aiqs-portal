@@ -20,6 +20,25 @@ import '../styles/contracts.css';
 // signing record, the cancellation window, the PDF and AI Trades Pilot.
 
 const STATUS = { draft: ['Draft', 'neutral'], sent: ['Out for signature', 'info'], signed: ['Signed', 'success'], cancelled: ['Cancelled', 'danger'], void: ['Withdrawn', 'neutral'] };
+
+// What's still missing from the business details, worked out from what is
+// typed now — the same rules as validate() in server/contractTerms.js. (The
+// server's list only refreshes on save, so a field filled in a moment ago
+// would otherwise still say "Required".)
+const has = (v) => !!String(v == null ? '' : v).trim();
+function profileMissing(p) {
+  const P = p || {};
+  const ltd = P.business_type === 'limited' || P.business_type === 'llp';
+  const out = [];
+  if (!has(P.legal_name)) out.push({ field: 'profile.legal_name' });
+  if (!has(P.address)) out.push({ field: 'profile.address' });
+  if (!has(P.phone)) out.push({ field: 'profile.phone' });
+  if (!has(P.email)) out.push({ field: 'profile.email' });
+  if (ltd && !has(P.company_number)) out.push({ field: 'profile.company_number' });
+  if (ltd && !has(P.registered_address) && !has(P.address)) out.push({ field: 'profile.registered_address' });
+  if (!has(P.signatory_name)) out.push({ field: 'profile.signatory_name' });
+  return out;
+}
 const CLIENT_TYPES = [
   { key: 'homeowner', icon: HomeIcon, title: 'Homeowner', text: 'Work on the home they live in (or are moving into). Consumer rights, 14 days to cancel.' },
   { key: 'individual', icon: UserIcon, title: 'Private individual — not their home', text: 'A rental they own personally, a relative\'s house. Consumer rights plus the Construction Act payment rules.' },
@@ -62,6 +81,7 @@ export default function ContractPage() {
   const [prof, setProf] = useState(null);
   const [profOpen, setProfOpen] = useState(false);
   const [profSaving, setProfSaving] = useState(false);
+  const [profDirty, setProfDirty] = useState(false);
   const [sendOpen, setSendOpen] = useState(false);
   const [signName, setSignName] = useState('');
   const [checked, setChecked] = useState(false);
@@ -141,14 +161,15 @@ export default function ContractPage() {
     try {
       const p = await apiFetch('/contracts/profile', { method: 'PUT', body: JSON.stringify({ profile: prof.profile, defaults: prof.defaults }) });
       setProf(p);
+      setProfDirty(false);
       if (!p.problems.length) setProfOpen(false);
       toast.success(p.problems.length ? 'Saved — a few details still to fill in' : 'Business details saved');
       if (contractId) await refresh(contractId);
     } catch (e) { toast.error(e.message || 'Could not save.'); }
     finally { setProfSaving(false); }
   };
-  const setP = (patch) => setProf((p) => ({ ...p, profile: { ...p.profile, ...patch } }));
-  const setD = (patch) => setProf((p) => ({ ...p, defaults: { ...p.defaults, ...patch } }));
+  const setP = (patch) => { setProfDirty(true); setProf((p) => ({ ...p, profile: { ...p.profile, ...patch } })); };
+  const setD = (patch) => { setProfDirty(true); setProf((p) => ({ ...p, defaults: { ...p.defaults, ...patch } })); };
 
   const send = async () => {
     setSending(true);
@@ -194,7 +215,8 @@ export default function ContractPage() {
   const doc = data.document;
   const consumer = terms.client_type !== 'business';
   const check = data.check || { errors: [], warnings: [] };
-  const profProblems = prof.problems || [];
+  const profProblems = profileMissing(prof.profile);
+  const missing = (field) => (profProblems.some((x) => x.field === 'profile.' + field) ? 'Required' : undefined);
   const errors = check.errors || [];
   const [statusText, statusTone] = STATUS[status] || [status, 'neutral'];
   const win = c.cancellation || {};
@@ -291,7 +313,7 @@ export default function ContractPage() {
           <div className="ced__form">
             {/* Business details */}
             <Card className="ced__card">
-              <Card.Header title="Your business details" extra={profProblems.length ? <span className="ced__need">{profProblems.length} to fill in</span> : <span className="ced__ok"><CheckCircleIcon size={13} color="var(--success)" /> Complete</span>} />
+              <Card.Header title="Your business details" extra={profProblems.length ? <span className="ced__need">{profProblems.length} to fill in</span> : profDirty ? <span className="ced__need">Not saved yet</span> : <span className="ced__ok"><CheckCircleIcon size={13} color="var(--success)" /> Complete</span>} />
               <Card.Body>
                 {!profOpen ? (
                   <div className="ced__profsum">
@@ -304,16 +326,24 @@ export default function ContractPage() {
                   <>
                     <p className="ced__help">Saved once, used on every contract. The law requires your name, a geographic address and contact details on a consumer contract.</p>
                     <div className="ced__fields">
-                      <Field label="Legal name" hint="Your own name if you're a sole trader" error={profProblems.find((x) => x.field === 'profile.legal_name') && 'Required'}><Input value={prof.profile.legal_name} onChange={(e) => setP({ legal_name: e.target.value })} /></Field>
+                      <Field label="Legal name" hint="Your own name if you're a sole trader" error={missing('legal_name')}><Input value={prof.profile.legal_name} onChange={(e) => setP({ legal_name: e.target.value })} /></Field>
                       <Field label="Trading name"><Input value={prof.profile.trading_name} onChange={(e) => setP({ trading_name: e.target.value })} /></Field>
                       <Field label="Business type"><Select value={prof.profile.business_type} onChange={(e) => setP({ business_type: e.target.value })}>{Object.entries(BUSINESS_TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
-                      {(prof.profile.business_type === 'limited' || prof.profile.business_type === 'llp') && <Field label="Company number" error={profProblems.find((x) => x.field === 'profile.company_number') && 'Required'}><Input value={prof.profile.company_number} onChange={(e) => setP({ company_number: e.target.value })} /></Field>}
-                      <Field label="Business address" className="ced__full" error={profProblems.find((x) => x.field === 'profile.address') && 'Required'}><Textarea rows={2} value={prof.profile.address} onChange={(e) => setP({ address: e.target.value })} /></Field>
-                      {(prof.profile.business_type === 'limited' || prof.profile.business_type === 'llp') && <Field label="Registered office (if different)" className="ced__full"><Textarea rows={2} value={prof.profile.registered_address} onChange={(e) => setP({ registered_address: e.target.value })} /></Field>}
-                      <Field label="Phone" error={profProblems.find((x) => x.field === 'profile.phone') && 'Required'}><Input value={prof.profile.phone} onChange={(e) => setP({ phone: e.target.value })} /></Field>
-                      <Field label="Email for contracts and cancellations" error={profProblems.find((x) => x.field === 'profile.email') && 'Required'}><Input type="email" value={prof.profile.email} onChange={(e) => setP({ email: e.target.value })} /></Field>
+                      {(prof.profile.business_type === 'limited' || prof.profile.business_type === 'llp') && <Field label="Company number" error={missing('company_number')}><Input value={prof.profile.company_number} onChange={(e) => setP({ company_number: e.target.value })} /></Field>}
+                      <div className="ced__full ced__addr">
+                        <Field label="Business address" hint="Type the postcode and we'll find the address" error={missing('address')}><Textarea rows={2} value={prof.profile.address} onChange={(e) => setP({ address: e.target.value })} autoComplete="street-address" /></Field>
+                        <AddressFinder value={prof.profile.address || ''} onPick={(a) => setP({ address: a })} />
+                      </div>
+                      {(prof.profile.business_type === 'limited' || prof.profile.business_type === 'llp') && (
+                        <div className="ced__full ced__addr">
+                          <Field label="Registered office (if different)" error={missing('registered_address')}><Textarea rows={2} value={prof.profile.registered_address} onChange={(e) => setP({ registered_address: e.target.value })} /></Field>
+                          <AddressFinder value={prof.profile.registered_address || ''} onPick={(a) => setP({ registered_address: a })} label="Find the office" />
+                        </div>
+                      )}
+                      <Field label="Phone" error={missing('phone')}><Input value={prof.profile.phone} onChange={(e) => setP({ phone: e.target.value })} /></Field>
+                      <Field label="Email for contracts and cancellations" error={missing('email')}><Input type="email" value={prof.profile.email} onChange={(e) => setP({ email: e.target.value })} /></Field>
                       <Field label="VAT number"><Input value={prof.profile.vat_number} onChange={(e) => setP({ vat_number: e.target.value })} /></Field>
-                      <Field label="Who signs for the business" error={profProblems.find((x) => x.field === 'profile.signatory_name') && 'Required'}><Input value={prof.profile.signatory_name} onChange={(e) => setP({ signatory_name: e.target.value })} /></Field>
+                      <Field label="Who signs for the business" error={missing('signatory_name')}><Input value={prof.profile.signatory_name} onChange={(e) => setP({ signatory_name: e.target.value })} /></Field>
                       <Field label="Their role"><Input value={prof.profile.signatory_role} onChange={(e) => setP({ signatory_role: e.target.value })} placeholder="Owner, Director…" /></Field>
                       <Field label="Public liability insurer"><Input value={prof.profile.insurer} onChange={(e) => setP({ insurer: e.target.value })} /></Field>
                       <Field label="Cover (£ per claim)"><Input inputMode="numeric" value={prof.profile.public_liability || ''} onChange={(e) => setP({ public_liability: e.target.value.replace(/[^\d]/g, '') })} placeholder="2000000" /></Field>
@@ -331,7 +361,7 @@ export default function ContractPage() {
                     </div>
                     <div className="ced__row">
                       <Button onClick={saveProfile} disabled={profSaving} busyLabel="Saving…">{profSaving ? 'Saving…' : 'Save business details'}</Button>
-                      {!profProblems.length && <Button variant="ghost" onClick={() => setProfOpen(false)}>Close</Button>}
+                      {!profProblems.length && !profDirty && <Button variant="ghost" onClick={() => setProfOpen(false)}>Close</Button>}
                     </div>
                   </>
                 )}
@@ -479,7 +509,7 @@ export default function ContractPage() {
           {doc && <> · <strong>{contractMoney(doc.price.total, currency)}</strong></>}
         </div>
         <div className="est-sticky__actions">
-          {status === 'draft' && <Button onClick={() => { setSendErrors([]); setSendOpen(true); }} disabled={saveState === 'saving' || errors.length > 0 || profProblems.length > 0} title={errors.length ? 'Fill in what is missing first' : undefined}><SendIcon size={14} color="currentColor" /> Sign and send</Button>}
+          {status === 'draft' && <Button onClick={() => { setSendErrors([]); setSendOpen(true); }} disabled={saveState === 'saving' || errors.length > 0 || profProblems.length > 0 || profDirty} title={profDirty && !profProblems.length ? 'Save your business details first' : errors.length || profProblems.length ? 'Fill in what is missing first' : undefined}><SendIcon size={14} color="currentColor" /> Sign and send</Button>}
           {status === 'sent' && unlocked && <Button onClick={() => { setSendErrors([]); setSendOpen(true); }} disabled={saveState === 'saving'}><SendIcon size={14} color="currentColor" /> Send the new version</Button>}
           {status === 'draft' && <Button variant="ghost" size="sm" onClick={() => navigate('/estimates/' + id)}>Back to the estimate</Button>}
         </div>
