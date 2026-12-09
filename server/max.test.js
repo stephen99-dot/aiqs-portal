@@ -282,6 +282,12 @@ test('MAX is told only the pricing tool decides a job\'s size, and to pass a lon
   assert.ok(/ONLY price_small_job decides/.test(sys));
   assert.ok(/never say it is over the limit unless price_small_job returned over_limit/.test(sys));
   assert.ok(/from_message: true/.test(sys));
+  // A "full BOQ" from a description is priced, not handed off (the team is
+  // for drawings, over-limit jobs, or when asked).
+  assert.ok(/NOT a reason to hand the job to the AI QS team/.test(sys));
+  assert.ok(/as well, never instead/.test(sys));
+  assert.ok(!/BOQs are done by the AI QS team/.test(sys), 'the old blanket rule is gone');
+  assert.ok(/Say each thing once/.test(sys));
   const spec = engine.TOOL_SPECS ? (Array.isArray(engine.TOOL_SPECS) ? engine.TOOL_SPECS : []).find((t) => t.name === 'price_small_job') : null;
   if (spec) assert.ok(spec.input_schema.properties.from_message);
   const { builderWords } = require('./maxTools')._internals;

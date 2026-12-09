@@ -78,6 +78,29 @@ function clamp(body) {
   return { text: (stop > BODY_LIMIT * 0.6 ? head.slice(0, stop) : head).replace(/[,;:.\s]+$/, '') + '…', cut: true };
 }
 
+// One line: the wordmark, the stars and the TrustScore as Trustpilot states
+// it, linking to the profile. Before the first sync, just the invitation.
+export function TrustpilotStrip({ style }) {
+  const data = useTrustpilotReviews();
+  const business = (data && data.business) || null;
+  const url = (business && business.url) || PROFILE_URL;
+  const score = business && business.trust_score != null ? Number(business.trust_score) : null;
+  const label = trustScoreLabel(score);
+  return (
+    <a href={url} target="_blank" rel="noopener noreferrer"
+      style={{ display: 'inline-flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', textDecoration: 'none', visibility: data ? 'visible' : 'hidden', ...style }}>
+      <Wordmark size={13} />
+      {score != null && <Stars rating={score} size={15} />}
+      <span style={{ color: 'rgba(255,255,255,0.62)', fontSize: 12.5 }}>
+        {score != null
+          ? (label ? label + ' · ' : '') + score.toFixed(1) + ' out of 5' + (business.number_of_reviews != null ? ' · ' + business.number_of_reviews + ' review' + (business.number_of_reviews === 1 ? '' : 's') : '')
+          : 'See what builders say about AI QS'}
+        <span style={{ color: '#F5A623', fontWeight: 600 }}> →</span>
+      </span>
+    </a>
+  );
+}
+
 export default function TrustpilotReviewCarousel() {
   const data = useTrustpilotReviews();
   const reviews = (data && data.reviews) || [];

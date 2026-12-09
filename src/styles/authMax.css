@@ -1,0 +1,171 @@
+/* ═══ Sign-in / register: the MAX panel (components/AuthMaxPanel.js) ═════════
+   Always dark brand navy, whatever the theme, so colours are fixed here rather
+   than theme tokens. Tall screens get everything; shorter ones drop the
+   features, then the lede, so the panel never overflows. */
+
+.auth-left-panel.amx {
+  --amx-amber: #F5A623;
+  --amx-amber-deep: #E8890C;
+  --amx-ink: #0d1b2e;
+  background:
+    radial-gradient(120% 80% at 100% 0%, rgba(245, 166, 35, 0.16) 0%, transparent 55%),
+    radial-gradient(90% 70% at 0% 100%, rgba(56, 120, 220, 0.16) 0%, transparent 60%),
+    linear-gradient(150deg, #0b1729 0%, #14243f 50%, #0e2140 100%);
+  padding: 44px clamp(28px, 4.5vw, 64px);
+  color: #fff;
+}
+
+.amx__deco { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.amx__glow {
+  position: absolute; top: -140px; right: -140px; width: 460px; height: 460px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(245, 166, 35, 0.22) 0%, transparent 68%);
+}
+.amx__ring {
+  position: absolute; bottom: -110px; left: -110px; width: 340px; height: 340px; border-radius: 50%;
+  border: 1px solid rgba(245, 166, 35, 0.14);
+}
+.amx__grid {
+  position: absolute; inset: 0;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.028) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.028) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse at 60% 40%, #000 30%, transparent 85%);
+  -webkit-mask-image: radial-gradient(ellipse at 60% 40%, #000 30%, transparent 85%);
+}
+
+.amx__inner { position: relative; width: 100%; max-width: 560px; margin: 0 auto; }
+
+/* ── Brand row ─────────────────────────────────────────────────────────── */
+.amx__top { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 30px; }
+.amx__wordmark { font-size: 26px; font-weight: 800; letter-spacing: -0.01em; line-height: 1; }
+.amx__wordmark span { color: #F59E0B; }
+.amx__tagline { font-size: 9px; letter-spacing: 3px; color: rgba(255, 255, 255, 0.5); text-transform: uppercase; margin-top: 5px; }
+.amx__pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 12px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--amx-amber);
+  background: rgba(245, 166, 35, 0.1);
+  border: 1px solid rgba(245, 166, 35, 0.35);
+  white-space: nowrap;
+}
+
+/* ── Headline ──────────────────────────────────────────────────────────── */
+.amx__title {
+  font-size: clamp(32px, 3.4vw, 46px); font-weight: 800; line-height: 1.06; letter-spacing: -0.025em;
+  margin: 0 0 14px; color: #fff;
+}
+.amx__title span {
+  background: linear-gradient(90deg, #FFC15A 0%, var(--amx-amber) 45%, var(--amx-amber-deep) 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.amx__lede { font-size: 15px; line-height: 1.6; color: rgba(255, 255, 255, 0.72); margin: 0 0 24px; max-width: 50ch; }
+
+/* ── The example ───────────────────────────────────────────────────────── */
+.amx__demo { display: flex; flex-direction: column; gap: 10px; margin-bottom: 24px; }
+
+.amx__you {
+  align-self: flex-end; max-width: 88%;
+  display: flex; gap: 10px; align-items: flex-start;
+  padding: 11px 14px; border-radius: 16px 16px 4px 16px;
+  background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 13.5px; line-height: 1.5; color: rgba(255, 255, 255, 0.9);
+  animation: amx-in 0.5s 0.15s ease-out both;
+}
+.amx__you-mic {
+  flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--amx-amber); color: var(--amx-ink);
+}
+
+.amx__card {
+  max-width: 92%;
+  background: linear-gradient(180deg, #ffffff 0%, #f7f8fb 100%);
+  color: #14243f;
+  border-radius: 4px 18px 18px 18px;
+  padding: 14px 16px 12px;
+  box-shadow: 0 24px 60px -18px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  animation: amx-in 0.55s 0.7s ease-out both;
+}
+.amx__card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.amx__card-head svg {
+  /* MAX's placeholder art draws from theme tokens: pin them for a white card */
+  --accent: #F5A623; --accent-text: #1B2A4A; --bg-card: #ffffff; --text-primary: #1B2A4A;
+  background: #FFF1DA; border-radius: 50%;
+}
+.amx__card-name { font-weight: 800; font-size: 13px; letter-spacing: 0.04em; }
+.amx__card-tag {
+  margin-left: auto; font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+  color: #8a6a2f; background: #FFF4E0; border-radius: 999px; padding: 3px 8px;
+}
+.amx__card-title { font-size: 14.5px; font-weight: 750; margin-bottom: 6px; }
+
+.amx__lines { list-style: none; margin: 0; padding: 0; }
+.amx__lines li {
+  display: flex; justify-content: space-between; gap: 12px;
+  padding: 6px 0; border-bottom: 1px dashed #e3e7ef;
+  font-size: 13px; color: #44516b;
+  animation: amx-in 0.4s calc(1.1s + var(--i, 0) * 0.14s) ease-out both;
+}
+.amx__lines li b { color: #14243f; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.amx__mats {
+  display: flex; align-items: center; gap: 6px;
+  margin-top: 8px; font-size: 11.5px; color: #1f7a52; font-weight: 600;
+  animation: amx-in 0.4s 1.7s ease-out both;
+}
+.amx__total {
+  display: flex; justify-content: space-between; align-items: baseline;
+  margin-top: 8px; padding-top: 8px; border-top: 2px solid #14243f;
+  animation: amx-in 0.45s 1.9s ease-out both;
+}
+.amx__total span { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #44516b; }
+.amx__total b { font-size: 22px; font-weight: 800; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.amx__total small { font-size: 12px; font-weight: 600; color: #6b7690; }
+
+.amx__next { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; animation: amx-in 0.4s 2.15s ease-out both; }
+.amx__next span {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 11.5px; font-weight: 700; border-radius: 8px; padding: 6px 10px;
+}
+.amx__next span:first-child { background: #E8F6EF; color: #1f7a52; }
+.amx__next span:last-child { background: #14243f; color: #fff; }
+
+/* ── Features ──────────────────────────────────────────────────────────── */
+.amx__features {
+  list-style: none; margin: 0 0 24px; padding: 0;
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px 18px;
+}
+.amx__features li { display: flex; gap: 11px; align-items: flex-start; }
+.amx__feat-icon {
+  flex-shrink: 0; width: 32px; height: 32px; border-radius: 10px;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--amx-amber); background: rgba(245, 166, 35, 0.1); border: 1px solid rgba(245, 166, 35, 0.22);
+}
+.amx__features b { display: block; font-size: 13.5px; color: #fff; margin-bottom: 2px; }
+.amx__features li > span:last-child > span { display: block; font-size: 12.5px; line-height: 1.45; color: rgba(255, 255, 255, 0.58); }
+
+@keyframes amx-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .amx__you, .amx__card, .amx__lines li, .amx__mats, .amx__total, .amx__next { animation: none; }
+}
+
+/* ── Shorter screens: keep it all on one screen ───────────────────────── */
+@media (max-height: 900px) {
+  .auth-left-panel.amx { padding-top: 32px; padding-bottom: 32px; }
+  .amx__top { margin-bottom: 22px; }
+  .amx__features { display: none; }
+  .amx__demo { margin-bottom: 20px; }
+}
+@media (max-height: 720px) {
+  .amx__lede { display: none; }
+  .amx__title { margin-bottom: 18px; }
+  .amx__next { display: none; }
+}
+@media (max-height: 600px) {
+  .amx__lines li:nth-child(n+3) { display: none; }
+}
