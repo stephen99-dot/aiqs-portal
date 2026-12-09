@@ -195,8 +195,11 @@ reads it and signs online; the signed job goes into AI Trades Pilot when the bui
   `IDEAL_POSTCODES_API_KEY` (ideal-postcodes.co.uk, paid per lookup; results are cached for
   a day). Without a key, or when its credit runs out, postcodes.io (free) still checks the
   postcode and gives the town, country and law, and the builder types the street.
-- **Sending from the builder's own email:** the editor shows "From … · Change" before sending;
-  any mailbox can be connected there (see `docs/EMAIL_CONNECTION.md`).
+- **Sending from the builder's own email — only:** client email never goes out from the AI QS
+  address. Connected: it comes from the builder's mailbox. Not connected: nothing is emailed,
+  the builder shares the link, and the signed copy comes to them to pass on (the signing page
+  tells the client to download it). The editor shows "From … · Change" or "Not emailed —
+  connect your email" before sending (see `docs/EMAIL_CONNECTION.md`).
 
 Routes: `server/contractRoutes.js` (`/api/contracts`, `/api/public/contracts`). Tests:
 `server/contracts.test.js`, `server/addressLookup.test.js`.

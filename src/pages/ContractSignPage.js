@@ -5,6 +5,7 @@ import { CheckCircleIcon, DownloadIcon, FilePenIcon, AlertTriangleIcon, ShieldCh
 import ContractDocument, { contractMoney } from '../components/contracts/ContractDocument';
 import { SignaturePad, SignatureMark, inkLength, MIN_INK } from '../components/contracts/Signature';
 import '../styles/contracts.css';
+import { publicPalette, luminance, shade } from '../utils/brandColours';
 
 // ═══ The client's contract page — /c/<token> ═════════════════════════════════
 // What the builder's client opens from the email: the builder's branding, the
@@ -66,8 +67,11 @@ export default function ContractSignPage() {
   }, [status]);
 
   const doc = data && data.document;
-  const primary = (data && data.branding && data.branding.primary_colour) || '#1B2A4A';
-  const accent = (data && data.branding && data.branding.accent_colour) || '#F59E0B';
+  // The builder's colours, made safe to read: a white or pale brand colour
+  // never becomes a white button on a white page.
+  const pal = publicPalette(data && data.branding);
+  // Headings in the contract: the button colour, darkened only if very pale.
+  const primary = luminance(pal.button) > 190 ? shade(pal.button, 0.4) : pal.button;
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
 
   const sign = async (e) => {
@@ -136,7 +140,7 @@ export default function ContractSignPage() {
   const total = contractMoney(doc.price.total, doc.price.currency);
 
   return (
-    <div className="csign" style={{ '--cs-primary': primary, '--cs-accent': accent }}>
+    <div className="csign" style={{ '--cs-primary': pal.primary, '--cs-on-primary': pal.onPrimary, '--cs-btn': pal.button, '--cs-on-btn': pal.onButton, '--cs-accent': pal.accent }}>
       <header className="csign__band">
         <div className="csign__band-in">
           {data.branding.has_logo
@@ -152,7 +156,8 @@ export default function ContractSignPage() {
             <CheckCircleIcon size={22} color="#059669" />
             <div>
               <strong>Signed by {data.signed.name} on {when(data.signed.at)}.</strong>
-              {win.applies && win.open ? <> You can cancel without giving a reason until the end of <strong>{dayText(win.last_day)}</strong>.{data.signed.early_start ? ' You asked for work to start within that time — if you cancel, you pay for work done up to then.' : ' Work won\'t start until then.'}</> : ' A copy has been emailed to you.'}
+              {win.applies && win.open ? <> You can cancel without giving a reason until the end of <strong>{dayText(win.last_day)}</strong>.{data.signed.early_start ? ' You asked for work to start within that time — if you cancel, you pay for work done up to then.' : ' Work won\'t start until then.'}</> : null}
+              {data.copy_by_email ? ' A signed copy has been emailed to you.' : ' Download your signed copy below and keep it.'}
             </div>
           </div>
         )}
@@ -207,7 +212,7 @@ export default function ContractSignPage() {
             <p className="csign__lead">You are agreeing to {doc.project_name ? '"' + doc.project_name + '"' : 'the work'} at {doc.site} for <strong>{total}</strong>, paid as set out above.</p>
             <div className="csign__grid">
               <label className="csign__field"><span>Your full name</span><input value={form.name} onChange={(e) => set({ name: e.target.value })} autoComplete="name" required /></label>
-              <label className="csign__field"><span>Your email (for your signed copy)</span><input type="email" value={form.email} onChange={(e) => set({ email: e.target.value })} autoComplete="email" /></label>
+              <label className="csign__field"><span>{data.copy_by_email ? 'Your email (for your signed copy)' : 'Your email'}</span><input type="email" value={form.email} onChange={(e) => set({ email: e.target.value })} autoComplete="email" /></label>
             </div>
             <div className="csign__sighead">
               <span>Your signature</span>

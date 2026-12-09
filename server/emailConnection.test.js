@@ -1,6 +1,7 @@
 // Connect your email: a builder's own Gmail / Outlook mailbox is used for the
-// mail they send to their clients; tokens are sealed at rest; a broken
-// connection falls back to the shared account and tells the builder once;
+// mail they send to their clients — and ONLY it: without a working connection
+// nothing goes to the client (never the AI QS address); tokens are sealed at
+// rest; a broken connection tells the builder once;
 // the connect callback only completes in the browser that started it.
 const test = require('node:test');
 const assert = require('node:assert');
@@ -181,20 +182,23 @@ test('platform mail (to the builder) never goes through their mailbox', async ()
   await connectGoogle(uid);
   calls.length = 0;
   const r = await mailer.sendMail({ userId: uid, platform: true, type: 'quote_accepted', to: 'builder@example.com', subject: 'Accepted', heading: 'h', paragraphs: [] });
-  assert.strictEqual(r.via, 'shared');
+  assert.strictEqual(r.via, 'platform');
   assert.strictEqual(calls.length, 0);
   assert.strictEqual(smtpSent.length, 1);
   assert.match(smtpSent[0].from, /^"AI QS" <hello@platform\.test>$/);
 });
 
-test('without a connection nothing changes: shared account, reply-to the builder', async () => {
+test('without a connection the client is NOT emailed — never from the AI QS address', async () => {
   reset();
   const uid = makeBuilder({ email: 'stephen@example.com' });
   const r = await quoteMail(uid);
-  assert.strictEqual(r.via, 'shared');
-  assert.strictEqual(smtpSent[0].from, '"Gormley Property Solutions" <hello@platform.test>');
-  assert.strictEqual(smtpSent[0].replyTo, 'stephen@example.com');
-  assert.strictEqual(lastLog(uid).sent_via, 'shared');
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(r.delivery, 'manual');
+  assert.strictEqual(r.reason, 'NOT_CONNECTED');
+  assert.strictEqual(smtpSent.length, 0, 'nothing went out from the platform account');
+  assert.strictEqual(calls.length, 0);
+  assert.strictEqual(lastLog(uid).status, 'manual');
+  assert.strictEqual(mailer.canSend(uid), false);
 });
 
 test('an expired access token is refreshed before sending', async () => {
@@ -215,7 +219,7 @@ test('an expired access token is refreshed before sending', async () => {
   assert.strictEqual(conn._unseal(conn.getConnection(uid).refresh_token), '1//REFRESH-ONE');
 });
 
-test('a revoked Gmail falls back to the shared account and tells the builder once', async () => {
+test('a revoked Gmail sends nothing to the client and tells the builder once', async () => {
   reset();
   const uid = makeBuilder({ email: 'owner@example.com' });
   await connectGoogle(uid);
@@ -224,48 +228,51 @@ test('a revoked Gmail falls back to the shared account and tells the builder onc
   onFetch('https://oauth2.googleapis.com/token', () => json(400, { error: 'invalid_grant', error_description: 'Token has been expired or revoked.' }));
 
   const r = await quoteMail(uid);
-  assert.strictEqual(r.ok, true, 'the client still gets the quote');
-  assert.strictEqual(r.via, 'shared');
+  assert.strictEqual(r.ok, false, 'the client is not emailed from anywhere else');
+  assert.strictEqual(r.reason, 'NOT_CONNECTED');
   const c = conn.getConnection(uid);
   assert.strictEqual(c.status, 'needs_reconnect');
   assert.match(c.last_error, /revoked/);
 
   await new Promise((resolve) => setImmediate(resolve));
-  const quote = smtpSent.find((m) => m.to === 'customer@example.com');
+  assert.ok(!smtpSent.find((m) => m.to === 'customer@example.com'), 'no platform copy to the client');
   const notice = smtpSent.find((m) => m.to === 'owner@example.com');
-  assert.ok(quote && quote.replyTo === 'owner@example.com');
   assert.ok(notice, 'builder told to reconnect');
   assert.match(notice.subject, /Reconnect your Gmail/);
-  assert.match(lastLogOfType(uid, 'quote_send').error, /shared account/);
+  assert.match(notice.text, /was not sent/);
+  assert.strictEqual(lastLogOfType(uid, 'quote_send').status, 'failed');
 
-  // Next send: straight to the shared account, no second notice.
+  // Next send: nothing at all — no mailbox, no platform copy, no second notice.
   smtpSent.length = 0; calls.length = 0;
-  await quoteMail(uid, 'second@example.com');
+  const r2 = await quoteMail(uid, 'second@example.com');
   await new Promise((resolve) => setImmediate(resolve));
+  assert.strictEqual(r2.reason, 'NOT_CONNECTED');
   assert.strictEqual(calls.length, 0);
-  assert.deepStrictEqual(smtpSent.map((m) => m.to), ['second@example.com']);
+  assert.deepStrictEqual(smtpSent, []);
 });
 
 function lastLogOfType(userId, type) {
   return db.prepare('SELECT * FROM mail_log WHERE user_id = ? AND type = ? ORDER BY rowid DESC LIMIT 1').get(userId, type);
 }
 
-test('a rate limit is a passing failure: fallback, but the connection stays', async () => {
+test('a rate limit is a passing failure: not sent, but the connection stays', async () => {
   reset();
   const uid = makeBuilder();
   await connectGoogle(uid);
   onFetch('https://gmail.googleapis.com/', () => json(403, { error: { code: 403, message: 'User-rate limit exceeded.' } }));
   const r = await quoteMail(uid);
-  assert.strictEqual(r.via, 'shared');
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(r.reason, 'SEND_FAILED');
+  assert.strictEqual(smtpSent.length, 0);
   assert.strictEqual(conn.getConnection(uid).status, 'active');
 });
 
-test('the test email never falls back to the shared account', async () => {
+test('the test email fails plainly when the mailbox does', async () => {
   reset();
   const uid = makeBuilder();
   await connectGoogle(uid);
   onFetch('https://gmail.googleapis.com/', () => json(500, { error: { message: 'Backend Error' } }));
-  const r = await mailer.sendMail({ userId: uid, type: 'email_connection_test', to: 'gormley.builds@gmail.com', connectedOnly: true, subject: 't', heading: 'h', paragraphs: [] });
+  const r = await mailer.sendMail({ userId: uid, type: 'email_connection_test', to: 'gormley.builds@gmail.com', subject: 't', heading: 'h', paragraphs: [] });
   assert.strictEqual(r.ok, false);
   assert.match(r.error, /Backend Error/);
   assert.strictEqual(smtpSent.length, 0);
@@ -361,7 +368,8 @@ test('routes: connect → callback in the same browser saves the mailbox', async
     const status = await (await realFetch(base + '/status', { headers: { Authorization: bearer(uid) } })).json();
     assert.strictEqual(status.connection.email, 'gormley.builds@gmail.com');
     assert.strictEqual(status.providers.google.configured, true);
-    assert.strictEqual(status.shared_sender, 'hello@platform.test');
+    assert.strictEqual(status.can_send, true);
+    assert.ok(!('shared_sender' in status), 'the platform address is never offered as a sender');
   });
 });
 

@@ -35,6 +35,37 @@ export function idealTextOn(hex) {
   return luminance(hex) > 150 ? '#14161A' : '#FFFFFF';
 }
 
+// Can you see it as a shape on a white page? (A builder can pick white or a
+// pale cream as a brand colour — a button in it would vanish.)
+export function visibleOnWhite(hex) {
+  return luminance(hex) <= 215;
+}
+
+// The first candidate you can see on white, else the AI QS navy. Same rule as
+// the email buttons (server/mailTemplate.js).
+export function buttonColour(...candidates) {
+  for (const c of candidates) {
+    const h = safeHex(c, null);
+    if (h && visibleOnWhite(h)) return h;
+  }
+  return '#1B2A4A';
+}
+
+// Everything a public page (quote, invoice, variation, contract) needs from
+// the builder's colours: their header band as they chose it, with text that
+// reads on it; buttons and rules in a colour you can see on white.
+export function publicPalette(brand) {
+  const primary = safeHex(brand && brand.primary_colour, '#1B2A4A');
+  const accent = safeHex(brand && brand.accent_colour, '#F59E0B');
+  const button = buttonColour(primary, accent);
+  return {
+    primary, accent,
+    onPrimary: idealTextOn(primary),
+    button, onButton: idealTextOn(button),
+    accentInk: accentText(accent),
+  };
+}
+
 // The accent as text on white paper: darkened when it is too pale to read.
 export function accentText(hex) {
   return luminance(hex) > 150 ? shade(hex, 0.45) : hex;

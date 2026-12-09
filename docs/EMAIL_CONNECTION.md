@@ -1,14 +1,17 @@
 # Connect your email
 
-Builders can send their quotes, invoices, variations and payment reminders from
-their **own** mailbox instead of the shared AI QS account.
+Builders send their quotes, contracts, invoices, variations and payment
+reminders from their **own** mailbox.
 
-| | Without a connection (default) | With a connection |
+**The rule: a builder's client email never goes out from the AI QS address.**
+It goes through the builder's connected mailbox, or it is not emailed at all.
+
+| | Not connected | Connected |
 |---|---|---|
-| From | `Gormley Property Solutions <hello@…shared…>` | `Gormley Property Solutions <stephen@gormley.co.uk>` |
-| Replies | Reply-To set to the builder's login email | Straight back to the connected mailbox |
-| Sent folder | The shared account's | The builder's own |
-| Daily sending limit | Shared by every builder | The builder's own Gmail / Outlook limit |
+| Client email | **Not sent.** The builder gets the link to share themselves (WhatsApp, text, their own email) | Sent from `Gormley Property Solutions <stephen@gormley.co.uk>` |
+| Replies | — | Straight back to the connected mailbox |
+| Sent folder | — | The builder's own |
+| Payment reminders and chasers | Not sent | Sent from the builder's mailbox |
 
 Three ways to connect:
 
@@ -35,20 +38,43 @@ Everything `mailer.sendMail()` sends **without** `platform: true`:
 quote and estimate sends (including MAX's), invoice sends, invoice chasers,
 automatic payment reminders, variation sends and the accountant export.
 
-Platform mail (`platform: true`), meaning acceptances, questions, credit
-alerts and admin notices, always uses the shared account.
+Platform mail (`platform: true`), meaning mail from AI QS **to the builder**
+or the admin (acceptances, questions, credit alerts, "your contract was
+signed", admin notices), uses the platform SMTP account. It is never addressed
+to a builder's client.
 
-## When the connected mailbox fails
+## When the builder isn't connected, or their mailbox fails
 
-The email is sent through the shared account instead, so the client still gets
-it. If the failure means the connection is dead (access revoked, password
-changed, permission removed), the connection is marked `needs_reconnect`, the
-builder gets **one** email asking them to reconnect, and the Branding page shows
-a Reconnect button. Rate limits and outages are treated as passing failures:
-that one email falls back and the connection stays on.
+Nothing is sent to the client. `sendMail()` returns
+`{ ok: false, delivery: 'manual', reason }` with `reason`:
 
-`mail_log.sent_via` records the route for every send: `google`, `microsoft`,
-`smtp` or `shared`. A fallback is logged with the reason in `mail_log.error`.
+* `NOT_CONNECTED`: no working mailbox (never connected, disconnected, or the
+  connection was just found dead).
+* `SEND_FAILED`: the mailbox refused this one email (rate limit, outage).
+* `NO_RECIPIENT`: no address to send to.
+
+Send routes return `emailed_to: null` and `email_problem: <reason>`. The
+estimate and contract pages say "Not emailed" and give the link to share.
+`mailer.canSend(userId)` is true only with an active connection; the invoice
+chaser and accountant export refuse with `EMAIL_NOT_CONNECTED` without one,
+and automatic payment reminders wait (the stage stays unsent until they
+connect).
+
+If the failure means the connection is dead (access revoked, password changed,
+permission removed), it is marked `needs_reconnect`, the builder gets **one**
+email (from AI QS, to them) saying the email was not sent and asking them to
+reconnect, and the Branding page shows a Reconnect button. Rate limits and
+outages are passing failures: that one email is not sent and the connection
+stays on.
+
+Contracts: when the client's signed copy (or cancellation confirmation) can't
+be emailed, the builder's own "contract signed" / "cancelled" email says so and
+carries the signed copy for them to pass on; the signing page tells the client
+to download their copy instead of promising an email.
+
+`mail_log` records every attempt: `sent_via` is `google`, `microsoft`, `smtp`
+or `platform`; `status` is `sent`, `failed` or `manual` (not sent), with the
+reason in `error`.
 
 ## Security
 
@@ -94,8 +120,8 @@ that one email falls back and the connection stays on.
   certificate against the name). Port 465 is TLS from the start; 587, 2525 and
   25 must upgrade with STARTTLS before the password is sent. Connect attempts
   are rate-limited (8 per 10 minutes).
-* **When the password changes**, the send falls back to the shared account and
-  the builder is asked once to reconnect, as for Gmail / Outlook.
+* **When the password changes**, the email is not sent and the builder is
+  asked once to reconnect, as for Gmail / Outlook.
 * **Sent folder:** Gmail files SMTP mail in Sent; most other providers don't,
   so the card only promises a Sent copy for Gmail.
 * It works inside the iOS / Android app too (no browser sign-in involved).

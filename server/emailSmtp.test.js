@@ -1,8 +1,9 @@
 // Send from any email account (SMTP): the server is found from the address,
 // Microsoft addresses are pointed at "Connect Outlook", the login is checked
 // before it is saved (sealed), only public servers are reached and always
-// over TLS, mail then goes out through it, and a refused password falls back
-// to the shared account and asks the builder to reconnect. No real network:
+// over TLS, mail then goes out through it, and a refused password sends
+// nothing to the client (never from the AI QS address) and asks the builder
+// to reconnect. No real network:
 // DNS and nodemailer are replaced.
 const test = require('node:test');
 const assert = require('node:assert');
@@ -131,7 +132,7 @@ test('a refused password, a Microsoft address and an internal server are turned 
   assert.strictEqual(conn.getConnection(id), null);
 });
 
-test('mail goes out through the builder\'s own server; a refused login falls back and asks to reconnect', async () => {
+test('mail goes out through the builder\'s own server; a refused login sends nothing and asks to reconnect', async () => {
   reset();
   const id = makeBuilder();
   await conn.connectSmtp(id, { email: 'office@smithjoinery.co.uk', password: 'pw' });
@@ -147,14 +148,18 @@ test('mail goes out through the builder\'s own server; a refused login falls bac
   assert.strictEqual(sharedSent.length, 0);
   assert.ok(conn.getConnection(id).last_sent_at);
 
-  // The password was changed: the client still gets it, the builder is told once.
+  // The password was changed: the client is NOT emailed from the AI QS
+  // address instead; the builder is told once.
   sendResult = authError();
   r = await mailer.sendMail({ userId: id, type: 'quote_send', to: 'client@home.test', subject: 'Your quote', heading: 'Your quote', paragraphs: ['Hello'] });
-  assert.strictEqual(r.via, 'shared');
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(r.delivery, 'manual');
+  assert.strictEqual(r.reason, 'NOT_CONNECTED');
   assert.strictEqual(conn.getConnection(id).status, 'needs_reconnect');
-  assert.ok(sharedSent.some((m) => m.to === 'client@home.test'));
+  assert.ok(!sharedSent.some((m) => m.to === 'client@home.test'), 'never sent from the platform address');
   assert.ok(sharedSent.some((m) => /Reconnect your email/.test(m.subject)), 'told to reconnect');
   assert.strictEqual(conn.getActive(id), null);
+  assert.strictEqual(mailer.canSend(id), false);
 });
 
 test('the routes: detect, connect, and the plain-words errors', async () => {

@@ -1,10 +1,11 @@
 // ═══════════════════════════════════════════════════════════════════════════════
 // CONNECT YOUR EMAIL — server/emailConnection.js
 //
-// Lets a builder send their quotes, invoices, variations and reminders from
-// their OWN mailbox (Gmail / Google Workspace, or Outlook / Microsoft 365)
-// instead of the shared AI QS SMTP account. The client sees the builder's real
-// address in "From", and the email lands in the builder's own Sent folder.
+// How a builder emails their clients — quotes, contracts, invoices, variations
+// and reminders — from their OWN mailbox (Gmail / Google Workspace, Outlook /
+// Microsoft 365, or any mailbox by SMTP). It is the only way: client email
+// never goes out from the platform's address. The client sees the builder's
+// real address in "From", and the email lands in the builder's Sent folder.
 //
 // Flow (same shape as the Xero connection in xeroClient.js):
 //   1. POST /api/email-connection/connect      → { url } to send the builder to
@@ -20,9 +21,9 @@
 // derived from JWT_SECRET). If the key changes, the stored tokens can no longer
 // be opened and the connection simply asks to be reconnected.
 //
-// If a send through the connected mailbox fails, mailer.js falls back to the
-// shared SMTP account so the client still gets their quote, and the builder is
-// told to reconnect (see markNeedsReconnect).
+// If a send through the connected mailbox fails, that email is not sent
+// (mailer.js never uses the platform's address for client email) and the
+// builder is told once to reconnect (see markNeedsReconnect).
 //
 // Any other mailbox (iCloud, Yahoo, BT, Virgin Media, their own domain at
 // IONOS / GoDaddy / Hostinger / Zoho / Fastmail / cPanel hosting, or Gmail
@@ -269,7 +270,8 @@ function getConnection(userId) {
   return db.prepare('SELECT * FROM email_connections WHERE user_id = ?').get(userId) || null;
 }
 
-// The connection mailer.js should send through, or null for the shared SMTP.
+// The connection mailer.js sends a builder's client email through, or null —
+// in which case that email is not sent (never from the platform's address).
 function getActive(userId) {
   const row = getConnection(userId);
   return row && row.status === 'active' && isSender(row.provider) ? row : null;

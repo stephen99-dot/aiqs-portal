@@ -130,6 +130,7 @@ summary:focus-visible {
 .ui-banner--info    { border-left-color: var(--info); }
 .ui-banner--success { border-left-color: var(--success); }
 .ui-banner--danger  { border-left-color: var(--danger); }
+.ui-banner--warning { border-left-color: var(--warning); }
 
 /* A button that reads as a link, inside a sentence ("Change", "add Glasgow, G31 2UL"). */
 .ui-linkbtn { padding: 0; border: 0; background: none; font: inherit; font-weight: 700; color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }

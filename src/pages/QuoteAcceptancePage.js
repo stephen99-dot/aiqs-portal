@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import { LinkIcon, CheckCircleIcon } from '../components/Icons';
 import { currencySymbol } from '../utils/money';
 import { resolveUrl } from '../utils/api';
+import { publicPalette } from '../utils/brandColours';
 
 // Public quote acceptance page — /q/<token>. No auth, no estimator gate.
 // This is what the BUILDER'S CLIENT sees on their phone, so it renders the
@@ -26,8 +27,7 @@ function colours(brand) {
     textSecondary: '#475569',
     textMuted: '#94A3B8',
     border: '#E2E8F0',
-    primary: brand?.primary_colour || '#1B2A4A',
-    accent: brand?.accent_colour || '#F59E0B',
+    ...publicPalette(brand),
     success: '#10B981',
     successBg: '#ECFDF5',
     danger: '#EF4444',
@@ -164,7 +164,7 @@ export default function QuoteAcceptancePage() {
         {company.has_logo && (
           <img src={base + '/logo'} alt="" style={{ height: 40, maxWidth: 120, objectFit: 'contain', background: '#fff', borderRadius: 6, padding: 2 }} />
         )}
-        <div style={{ color: '#fff', fontWeight: 700, fontSize: 17, minWidth: 0, overflowWrap: 'anywhere' }}>{company.name || doc.Formal}</div>
+        <div style={{ color: c.onPrimary, fontWeight: 700, fontSize: 17, minWidth: 0, overflowWrap: 'anywhere' }}>{company.name || doc.Formal}</div>
       </div>
 
       <div style={{ maxWidth: 560, margin: '0 auto', padding: '16px 16px 0' }}>
@@ -217,7 +217,7 @@ export default function QuoteAcceptancePage() {
                   }}
                 >
                   <span style={{ fontWeight: 600 }}>
-                    <span style={{ color: c.accent, marginRight: 8 }}>{open ? '▾' : '▸'}</span>{sec.name}
+                    <span style={{ color: c.accentInk, marginRight: 8 }}>{open ? '▾' : '▸'}</span>{sec.name}
                   </span>
                   <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>{fmt(sec.total, cc)}</span>
                 </button>
@@ -247,7 +247,7 @@ export default function QuoteAcceptancePage() {
             {num(data.vat_amount) > 0 && (
               <TotalRow label={'VAT (' + num(data.vat_pct).toFixed(0) + '%)'} value={fmt(data.vat_amount, cc)} c={c} />
             )}
-            <div style={{ borderTop: '2px solid ' + c.primary, marginTop: 10, paddingTop: 10, display: 'flex', justifyContent: 'space-between', fontSize: 18, fontWeight: 700 }}>
+            <div style={{ borderTop: '2px solid ' + c.button, marginTop: 10, paddingTop: 10, display: 'flex', justifyContent: 'space-between', fontSize: 18, fontWeight: 700 }}>
               <span>Total</span>
               <span style={{ fontVariantNumeric: 'tabular-nums' }}>{fmt(data.grand_total, cc)}</span>
             </div>
@@ -280,7 +280,7 @@ export default function QuoteAcceptancePage() {
             {error && <div style={{ background: c.dangerBg, color: c.danger, padding: 10, borderRadius: 8, marginTop: 12, fontSize: 14 }}>{error}</div>}
             <button type="submit" disabled={submitting} style={{
               width: '100%', minHeight: 48, marginTop: 14, borderRadius: 10, border: 'none',
-              background: c.primary, color: '#fff', fontSize: 15, fontWeight: 600, cursor: 'pointer',
+              background: c.button, color: c.onButton, fontSize: 15, fontWeight: 600, cursor: 'pointer',
               opacity: submitting ? 0.6 : 1,
             }}>{submitting ? 'Sending…' : 'Send the question'}</button>
           </form>
@@ -301,7 +301,7 @@ export default function QuoteAcceptancePage() {
         }}>
           <a href={data.contract.path} style={{
             display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', maxWidth: 560, margin: '0 auto', minHeight: 52, boxSizing: 'border-box',
-            borderRadius: 12, background: c.primary, color: '#fff', textDecoration: 'none',
+            borderRadius: 12, background: c.button, color: c.onButton, textDecoration: 'none',
             fontSize: 17, fontWeight: 700,
           }}>{data.contract.status === 'signed' ? 'View your signed contract' : 'Read and sign the contract'}</a>
         </div>

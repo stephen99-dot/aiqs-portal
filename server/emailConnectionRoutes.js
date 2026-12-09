@@ -5,7 +5,7 @@
 //   GET  /callback/:provider  ← Google / Microsoft redirect here (public:
 //                                identified by the signed `state` plus the
 //                                PKCE cookie, not a Bearer token)
-//   GET  /status              → { providers, connection, shared_sender, ... }
+//   GET  /status              → { providers, connection, can_send, account_email }
 //   POST /connect             → { url } to send the builder to the provider
 //   GET  /smtp/detect?email=  → the server settings for that address (or "use Outlook")
 //   POST /smtp                → connect any other mailbox with its address + (app) password
@@ -95,7 +95,8 @@ router.get('/status', (req, res) => {
   try {
     res.json({
       ...emailConnection.status(req.user.id),
-      shared_sender: mailer.sharedSender(),
+      // Client email only ever goes through the builder's own mailbox.
+      can_send: mailer.canSend(req.user.id),
       account_email: req.user.email,
     });
   } catch (err) {
@@ -153,7 +154,7 @@ router.post('/smtp', rateLimit({ windowMs: 10 * 60_000, max: 8 }), async (req, r
   try {
     const b = req.body || {};
     const r = await emailConnection.connectSmtp(req.user.id, { email: b.email, password: b.password, host: b.host, port: b.port, username: b.username });
-    res.json({ ok: true, connected: r, ...emailConnection.status(req.user.id), shared_sender: mailer.sharedSender(), account_email: req.user.email });
+    res.json({ ok: true, connected: r, ...emailConnection.status(req.user.id), can_send: mailer.canSend(req.user.id), account_email: req.user.email });
   } catch (err) {
     if (err instanceof emailConnection.EmailConnectionError) {
       return res.status(err.code === 'NO_KEY' ? 503 : 400).json({ error: err.message, code: err.code, help: err.help || null, microsoft_available: err.microsoft ? emailConnection.isConfigured('microsoft') : undefined });
@@ -174,7 +175,6 @@ router.post('/test', async (req, res) => {
       userId: req.user.id,
       type: 'email_connection_test',
       to: conn.email,
-      connectedOnly: true,
       subject: 'Test email from AI QS',
       heading: 'Your email is connected',
       paragraphs: [

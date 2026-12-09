@@ -867,6 +867,9 @@ router.post('/quotes/:id/send', async (req, res) => {
       token, path: '/q/' + token,
       delivery: mail.delivery,
       emailed_to: mail.delivery === 'email' ? clientEmail : null,
+      // Why it wasn't emailed: NOT_CONNECTED (their own email isn't connected —
+      // client email never goes from the platform's address) or SEND_FAILED.
+      email_problem: clientEmail && mail.delivery !== 'email' ? mail.reason || 'SEND_FAILED' : null,
     });
   } catch (err) {
     console.error('[Estimator] send error:', err);

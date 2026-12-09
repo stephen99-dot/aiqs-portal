@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch, authedFetch, portalOrigin } from '../utils/api';
 import { saveBlob } from '../native/saveFile';
-import { SendingFromNote } from '../components/EmailSenderCard';
+import { SendingFromNote, sentToast } from '../components/EmailSenderCard';
 import useIsMobile from '../utils/useIsMobile';
 import useDataChanged from '../hooks/useDataChanged';
 import { openMax, fmtMoney2, fmtMoney0 } from '../utils/max';
@@ -154,7 +154,7 @@ export default function EstimatePage() {
     try {
       const r = await apiFetch('/estimator/quotes/' + id + '/send', { method: 'POST', body: JSON.stringify({ client_email: sendEmail.trim() || undefined }) });
       setShareUrl(portalOrigin() + r.path);
-      toast.success(r.emailed_to ? 'Sent to ' + r.emailed_to : 'Marked as sent — share the link below');
+      sentToast(toast, r, 'Marked as sent — share the link below.');
       await load();
     } catch (e) { toast.error(e.message || 'Could not send.'); }
     finally { setSending(false); }

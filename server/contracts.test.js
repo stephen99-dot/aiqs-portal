@@ -463,6 +463,38 @@ test('signing by drawing: the signed copy is made once, kept, emailed and served
   assert.ok(!fresh.equals(fs.readFileSync(file)));
 });
 
+test('builder email not connected: the client is not emailed, the builder is told to pass the copy on', async () => {
+  makeQuote('qe');
+  const ip = { 'x-forwarded-for': '10.0.0.8' };
+  let r = await call('POST', '/api/contracts', { token: tokA, body: { quote_id: 'qe' } });
+  const id = r.json.contract.id;
+  // The real rule: builder->client mail only goes through their own mailbox.
+  const keep = mailer.sendMail;
+  mailer.sendMail = async (opts) => { sent.push(opts); return opts.platform ? { ok: true, delivery: 'email', via: 'platform' } : { ok: false, delivery: 'manual', reason: 'NOT_CONNECTED' }; };
+  try {
+    r = await call('POST', '/api/contracts/' + id + '/send', { token: tokA, body: { builder_sign_name: 'Joe Bloggs' } });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.json.emailed_to, null);
+    assert.strictEqual(r.json.email_problem, 'NOT_CONNECTED');
+    const token = r.json.path.slice(3);
+    const pub = (await call('GET', '/api/public/contracts/' + token, { headers: ip })).json;
+    assert.strictEqual(pub.copy_by_email, false, 'the page does not promise an emailed copy');
+    sent.length = 0;
+    r = await call('POST', '/api/public/contracts/' + token + '/sign', { headers: ip, body: { name: 'Bob Jones', email: 'bob@client.test', signature: 'Bob Jones', agree: true, esign: true, doc_hash: pub.doc_hash } });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+    assert.strictEqual(r.json.copy_by_email, false);
+    let toBuilder = null;
+    for (let i = 0; i < 60 && !toBuilder; i++) { await new Promise((res) => setTimeout(res, 50)); toBuilder = sent.find((m) => m.type === 'contract_signed'); }
+    assert.ok(toBuilder && toBuilder.platform, 'the builder still hears, from AI QS');
+    assert.ok(toBuilder.paragraphs.some((p) => /has NOT been emailed their signed copy/.test(p) && /not connected/.test(p)));
+    assert.ok(toBuilder.attachments && toBuilder.attachments.length === 1, 'with the copy to pass on');
+    await new Promise((res) => setTimeout(res, 30));
+    assert.ok(db.prepare("SELECT 1 FROM contract_events WHERE contract_id = ? AND event = 'emailed' AND detail LIKE 'Signed copy not emailed to the client%'").get(id));
+  } finally {
+    mailer.sendMail = keep;
+  }
+});
+
 test('the 14 days run to the end of the 14th day after signing, UK time', () => {
   const c = { status: 'signed', terms: JSON.stringify({ client_type: 'homeowner' }), client_signed_at: '2027-03-01 23:30:00' }; // still 1 March in London (GMT)
   const w = contracts.cancelWindow(c, new Date('2027-03-15T23:00:00Z'));

@@ -7,7 +7,7 @@ import { Button, Card, Badge, PageHeader, Field, Input, Select, Textarea, Modal,
 import { SendIcon, DownloadIcon, CopyIcon, CheckCircleIcon, AlertTriangleIcon, InfoIcon, PlusIcon, TrashIcon, EditIcon, XCircleIcon, ClockIcon, BuildingIcon, HomeIcon, UserIcon, LinkIcon, ShieldCheckIcon } from '../components/Icons';
 import ContractDocument, { contractMoney } from '../components/contracts/ContractDocument';
 import { SignatureMark } from '../components/contracts/Signature';
-import { SendingFromNote } from '../components/EmailSenderCard';
+import { SendingFromNote, sentToast } from '../components/EmailSenderCard';
 import AddressFinder from '../components/AddressFinder';
 import '../styles/contracts.css';
 
@@ -155,7 +155,7 @@ export default function ContractPage() {
     setSendErrors([]);
     try {
       const r = await apiFetch('/contracts/' + contractId + '/send', { method: 'POST', body: JSON.stringify({ builder_sign_name: signName }) });
-      toast.success(r.emailed_to ? 'Sent to ' + r.emailed_to : 'Ready — share the link with your client');
+      sentToast(toast, r, 'Ready — share the link with your client.');
       setSendOpen(false);
       setChecked(false);
       setUnlocked(false);
