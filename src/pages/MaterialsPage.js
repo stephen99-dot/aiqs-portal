@@ -6,6 +6,7 @@ import { openMax, fmtMoney2 } from '../utils/max';
 import useIsMobile from '../utils/useIsMobile';
 import { PageHeader, Card, Modal, Button, SkeletonCard, EmptyState } from '../ui';
 import MaxUpsell from '../components/max/MaxUpsell';
+import WatchHow from '../components/learn/WatchHow';
 import { SearchIcon, SparklesIcon, XIcon, AlertTriangleIcon } from '../components/Icons';
 import { PriceBasis, Thumb, MerchantLink, FreshnessNote, ShelfPrice, ageLabel, STALE_DAYS } from '../components/max/MaterialBits';
 
@@ -173,7 +174,7 @@ export default function MaterialsPage() {
         kicker="Live from the merchants"
         title="Material prices"
         subtitle="Today's shelf prices at Wickes, Screwfix, Toolstation and B&Q, read from their own product pages. MAX prices every estimate's materials at these."
-        actions={<Button variant="secondary" onClick={() => openMax({ prompt: 'Price these materials: ', keyboard: true })}><SparklesIcon size={14} color="currentColor" /> Ask MAX for prices</Button>}
+        actions={<><WatchHow video="materials" /><Button variant="secondary" onClick={() => openMax({ prompt: 'Price these materials: ', keyboard: true })}><SparklesIcon size={14} color="currentColor" /> Ask MAX for prices</Button></>}
       />
       <FreshnessNote status={status} style={{ marginBottom: 14 }} />
 

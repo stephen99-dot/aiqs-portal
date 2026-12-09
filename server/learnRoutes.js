@@ -16,7 +16,7 @@ router.use(authMiddleware);
 
 router.get('/', (req, res) => {
   try {
-    res.json({ videos: learn.videosFor(req.user.id), next: learn.nextSteps(req.user), progress: learn.progress(req.user.id), entitlements: learn.entitlementsFor(req.user), intro_seen: learn.introSeen(req.user.id) });
+    res.json({ videos: learn.videosFor(req.user.id), stages: learn.STAGES, next: learn.nextSteps(req.user), progress: learn.progress(req.user.id), entitlements: learn.entitlementsFor(req.user), intro_seen: learn.introSeen(req.user.id) });
   } catch (err) { console.error('[learn] list error:', err); res.status(500).json({ error: 'Could not load the videos.' }); }
 });
 
