@@ -412,6 +412,8 @@ function notificationFor(type, subtype, tx, p, renewal, opts) {
   const owner = ownerOf(tx, null);
   if (!owner.user) return unmatched(tx, p);
   const user = owner.user;
+  const before = userById(user.id) || user;
+  let out;
   switch (type) {
     case 'SUBSCRIBED':
     case 'DID_RENEW':
@@ -422,21 +424,54 @@ function notificationFor(type, subtype, tx, p, renewal, opts) {
     case 'PRICE_INCREASE':
     case 'REFUND_DECLINED':
     case 'REFUND_REVERSED':
-      return applySubscription(tx, user, p, { ...opts, renewal });
+      out = applySubscription(tx, user, p, { ...opts, renewal });
+      break;
     case 'DID_FAIL_TO_RENEW':
       // In a grace period the plan stays on (past_due) while Apple retries
       // the card; with no grace period it is off until a renewal succeeds.
-      return applySubscription(tx, user, p, { ...opts, renewal, ended: 'unpaid' });
+      out = applySubscription(tx, user, p, { ...opts, renewal, ended: 'unpaid' });
+      break;
     case 'GRACE_PERIOD_EXPIRED':
-      return applySubscription(tx, user, p, { ...opts, renewal: { ...(renewal || {}), gracePeriodExpiresDate: 0 }, ended: 'unpaid' });
+      out = applySubscription(tx, user, p, { ...opts, renewal: { ...(renewal || {}), gracePeriodExpiresDate: 0 }, ended: 'unpaid' });
+      break;
     case 'EXPIRED':
-      return applySubscription(tx, user, p, { ...opts, renewal, ended: 'canceled' });
+      out = applySubscription(tx, user, p, { ...opts, renewal, ended: 'canceled' });
+      break;
     case 'REFUND':
     case 'REVOKE':
-      return applySubscription({ ...tx, revocationDate: tx.revocationDate || Date.now() }, user, p, { ...opts, renewal });
+      out = applySubscription({ ...tx, revocationDate: tx.revocationDate || Date.now() }, user, p, { ...opts, renewal });
+      break;
     default:
       return { state: 'ignored' };
   }
+  tellPeople(type, subtype, tx, before, out);
+  return out;
+}
+
+// Emails for the admin and, on a failed renewal, the customer (maxNotices.js).
+// Starts are emailed by applySubscription; this covers what happens after.
+function tellPeople(type, subtype, tx, before, out) {
+  try {
+    const notices = require('./maxNotices');
+    const sandbox = tx.environment === 'Sandbox';
+    const user = userById(before.id) || before;
+    const holds = before.max_subscription_id === subId(tx);
+    if (type === 'DID_CHANGE_RENEWAL_STATUS' && holds) {
+      if (subtype === 'AUTO_RENEW_DISABLED') notices.cancelled({ user, endsAt: isoMs(tx.expiresDate), source: 'app', sandbox });
+      else if (subtype === 'AUTO_RENEW_ENABLED') notices.resumed({ user, sandbox });
+    } else if (type === 'DID_FAIL_TO_RENEW') {
+      // One reminder run per billing spell: keyed by the period that failed.
+      notices.paymentFailed({ user, provider: 'apple', key: String(tx.originalTransactionId || tx.transactionId) + ':' + String(tx.expiresDate || ''), subscriptionId: subId(tx), sandbox });
+    } else if (type === 'DID_RENEW') {
+      notices.paymentRecovered({ user, sandbox });
+    }
+    if (out && out.state === 'ended') {
+      // A voluntary expiry was announced when they turned renewal off.
+      const why = type === 'REFUND' || type === 'REVOKE' ? 'refund' : (type === 'GRACE_PERIOD_EXPIRED' || subtype === 'BILLING_RETRY' ? 'payment' : null);
+      if (why || !before.max_plan_cancels_at) notices.ended({ user, why: why || 'canceled', sandbox });
+      notices.planEnded({ user, sandbox });
+    }
+  } catch (e) { console.error('[Apple IAP] notices failed:', e.message); }
 }
 
 function unmatched(tx, p) {
@@ -453,4 +488,5 @@ module.exports = {
   catalogue, products, product, accountToken, userForToken, maskEmail,
   verifyTransaction, processFromApp, handleNotification, applySubscription, grantCredits, refundCredits,
   AppleError, bundleId, sandboxAllowed, SUBSCRIPTION_GROUP,
+  _tellPeople: tellPeople,
 };

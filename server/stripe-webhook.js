@@ -4,6 +4,7 @@ const { recordPendingCredit } = require('./pendingCredits');
 // which plan, and the plan columns on the user row.
 const maxPlans = require('./maxPlans');
 const maxEmails = require('./maxEmails');
+const maxNotices = require('./maxNotices');
 
 // Price ID to plan mapping
 const PRICE_TO_PLAN = {
@@ -263,6 +264,13 @@ module.exports = async function stripeWebhook(req, res) {
         break;
       }
 
+      // A subscription renewal could not be charged (Stripe retries it)
+      case 'invoice.payment_failed': {
+        const invoice = event.data.object;
+        await handleInvoicePaymentFailed(invoice, STRIPE_SECRET);
+        break;
+      }
+
       // One-time payment completed (PAYG)
       case 'payment_intent.succeeded': {
         console.log('[Stripe] Payment intent succeeded:', event.data.object.id);
@@ -370,12 +378,14 @@ async function handleCheckoutComplete(session, stripeSecret) {
           notifyAdminSafe({ type: 'max_duplicate', title: `Two MAX subscriptions: ${user.full_name || user.email}`, detail: `${user.email} checked out again while already subscribed. New: ${subscription.id}. Earlier (still billing at Stripe): ${earlier} — cancel one in Stripe.`, icon: 'alert' });
         }
         maxEmails.sendStarted({ user, sub: maxSub });
+        maxNotices.started({ user, sub: maxSub, source: 'website' });
       } else {
         // Bought on the website with an email that has no account. The
         // subscription waits at Stripe under that email and attaches when an
         // account is created with it (billingRoutes.attachByEmail at sign-up).
         console.log(`[Stripe] ${planName} started (${subscription.id}) by ${customerEmail} with no portal account yet — sent the create-account email`);
         maxEmails.sendCreateAccount({ email: customerEmail, name: session.customer_details && session.customer_details.name, sub: maxSub });
+        maxNotices.started({ email: customerEmail, sub: maxSub, source: 'website', noAccount: true });
         notifyAdminSafe({ type: 'max_no_account', title: `${planName} started — no account yet`, detail: `${customerEmail} (${how}). They have been emailed a link to create their account; MAX switches on when they do.`, icon: 'user-plus' });
       }
       return;
@@ -596,11 +606,21 @@ async function handleSubscriptionUpdate(subscription, stripeSecret) {
   if (maxPlans.planForSubscription(subscription)) {
     const user = await findUserForMaxSub(subscription, stripeSecret);
     if (!user) { console.log(`[Stripe] MAX sub ${subscription.id} updated but no user matched`); return; }
-    const before = { plan: user.max_plan, cancels: user.max_plan_cancels_at || null };
+    const before = { plan: user.max_plan, cancels: user.max_plan_cancels_at || null, live: maxPlans.isSubscribed(user) };
     const out = maxPlans.syncFromStripe(user, subscription);
+    const fresh = db.prepare('SELECT * FROM users WHERE id = ?').get(user.id) || user;
     if (out && out.plan && out.plan !== before.plan) logMaxPlanEvent(user, 'max_plan_changed', (before.plan ? maxPlans.PLANS[before.plan].name + ' → ' : '') + maxPlans.PLANS[out.plan].name);
-    else if (out && !out.plan) logMaxPlanEvent(user, 'max_plan_ended', 'MAX package ended (' + subscription.status + ')');
-    else if (out && subscription.cancel_at_period_end && !before.cancels) logMaxPlanEvent(user, 'max_plan_cancelled', 'MAX package cancelled — access ends ' + (maxPlans.fromStripe(subscription).cancels_at || '').slice(0, 10));
+    else if (out && !out.plan) {
+      logMaxPlanEvent(user, 'max_plan_ended', 'MAX package ended (' + subscription.status + ')');
+      if (before.live && !before.cancels) maxNotices.ended({ user: fresh, why: subscription.status });
+      maxNotices.planEnded({ user: fresh });
+    } else if (out && subscription.cancel_at_period_end && !before.cancels) {
+      const endsAt = maxPlans.fromStripe(subscription).cancels_at;
+      logMaxPlanEvent(user, 'max_plan_cancelled', 'MAX package cancelled — access ends ' + (endsAt || '').slice(0, 10));
+      maxNotices.cancelled({ user: fresh, endsAt });
+    } else if (out && out.plan && before.cancels && !subscription.cancel_at_period_end && !subscription.cancel_at) {
+      maxNotices.resumed({ user: fresh });
+    }
     return;
   }
 
@@ -643,6 +663,7 @@ async function handleInvoicePaid(invoice, stripeSecret) {
       const subscription = await stripe.subscriptions.retrieve(invoice.subscription);
       maxPlans.syncFromStripe(maxUser, subscription);
     } catch (err) { console.error('[Stripe] MAX renewal sync failed:', err.message); }
+    maxNotices.paymentRecovered({ user: maxUser });
     return;
   }
 
@@ -704,6 +725,28 @@ async function handleInvoicePaid(invoice, stripeSecret) {
   }
 }
 
+// A MAX renewal failed: remind the customer and tell the admin (maxNotices).
+// Other subscriptions' failures are left to Stripe's own emails.
+async function handleInvoicePaymentFailed(invoice, stripeSecret) {
+  if (!invoice || !invoice.subscription) return;
+  let user = db.prepare('SELECT * FROM users WHERE max_subscription_id = ?').get(invoice.subscription);
+  if (!user) {
+    try {
+      const stripe = require('stripe')(stripeSecret);
+      const subscription = await stripe.subscriptions.retrieve(invoice.subscription);
+      if (!maxPlans.planForSubscription(subscription)) return;
+      user = await findUserForMaxSub(subscription, stripeSecret);
+    } catch (err) { console.error('[Stripe] payment_failed lookup failed:', err.message); return; }
+  }
+  if (!user) { console.log(`[Stripe] MAX payment failed on ${invoice.subscription} but no user holds it`); return; }
+  console.log(`[Stripe] MAX payment failed for ${user.email} (invoice ${invoice.id}, attempt ${invoice.attempt_count || '?'})`);
+  logMaxPlanEvent(user, 'max_payment_failed', 'MAX payment failed (attempt ' + (invoice.attempt_count || 1) + ')');
+  await maxNotices.paymentFailed({
+    user, provider: 'stripe', key: invoice.id, subscriptionId: invoice.subscription,
+    amountMinor: invoice.amount_due, currency: invoice.currency, payUrl: invoice.hosted_invoice_url || null,
+  });
+}
+
 async function handleSubscriptionCancelled(subscription) {
   // Office in a Box add-on cancellation — revoke access and stop.
   const officeUser = db.prepare('SELECT * FROM users WHERE office_subscription_id = ?').get(subscription.id);
@@ -712,8 +755,14 @@ async function handleSubscriptionCancelled(subscription) {
   // A MAX package has ended (cancelled at period end, or Stripe gave up on the card).
   const maxUser = db.prepare('SELECT * FROM users WHERE max_subscription_id = ?').get(subscription.id);
   if (maxUser) {
+    const wasLive = maxPlans.isSubscribed(maxUser);
+    const hadCancelled = !!maxUser.max_plan_cancels_at;
+    const unpaid = db.prepare('SELECT 1 FROM max_payment_issues WHERE user_id = ? AND resolved_at IS NULL').get(maxUser.id);
     maxPlans.deactivate(maxUser, 'canceled');
     logMaxPlanEvent(maxUser, 'max_plan_ended', 'MAX package ended');
+    // Told already when they cancelled; otherwise say why it ended.
+    if (wasLive && !hadCancelled) maxNotices.ended({ user: maxUser, why: unpaid ? 'payment' : 'canceled' });
+    maxNotices.planEnded({ user: maxUser });
     return;
   }
   if (maxPlans.planForSubscription(subscription)) { console.log(`[Stripe] MAX sub ${subscription.id} deleted but no user holds it`); return; }

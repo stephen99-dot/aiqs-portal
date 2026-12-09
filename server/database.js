@@ -830,6 +830,24 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_mail_log_user ON mail_log(user_id, created_at);
 
+  -- A MAX payment that failed (server/maxNotices.js): one row per failed Stripe
+  -- invoice or Apple billing-retry spell. The customer is reminded up to three
+  -- times until it is paid (resolution 'paid') or the plan ends ('ended').
+  CREATE TABLE IF NOT EXISTS max_payment_issues (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    subscription_id TEXT,
+    amount_text TEXT,
+    pay_url TEXT,
+    failed_at TEXT NOT NULL,
+    reminders_sent INTEGER DEFAULT 0,
+    last_reminder_at TEXT,
+    resolved_at TEXT,
+    resolution TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_max_payment_open ON max_payment_issues(resolved_at, user_id);
+
   -- Connect your email (server/emailConnection.js): a builder's own Gmail or
   -- Outlook mailbox, used instead of the shared SMTP account for the mail they
   -- send to their clients. One per builder. Tokens are sealed (AES-256-GCM).
