@@ -7,7 +7,7 @@ import { Button, Card, Badge, PageHeader, Field, Input, Select, Textarea, Modal,
 import { SendIcon, DownloadIcon, CopyIcon, CheckCircleIcon, AlertTriangleIcon, InfoIcon, PlusIcon, TrashIcon, EditIcon, XCircleIcon, ClockIcon, BuildingIcon, HomeIcon, UserIcon, LinkIcon, ShieldCheckIcon } from '../components/Icons';
 import ContractDocument, { contractMoney } from '../components/contracts/ContractDocument';
 import { SignatureMark } from '../components/contracts/Signature';
-import { SendingFromNote } from '../components/EmailSenderCard';
+import { SendingFromNote, sentToast } from '../components/EmailSenderCard';
 import AddressFinder from '../components/AddressFinder';
 import '../styles/contracts.css';
 
@@ -155,7 +155,7 @@ export default function ContractPage() {
     setSendErrors([]);
     try {
       const r = await apiFetch('/contracts/' + contractId + '/send', { method: 'POST', body: JSON.stringify({ builder_sign_name: signName }) });
-      toast.success(r.emailed_to ? 'Sent to ' + r.emailed_to : 'Ready — share the link with your client');
+      sentToast(toast, r, 'Ready — share the link with your client.');
       setSendOpen(false);
       setChecked(false);
       setUnlocked(false);
@@ -252,9 +252,9 @@ export default function ContractPage() {
               : 'The 14-day cancellation period has ended.') : 'Business contract — no cancellation period.'}
             <div className="ced__aitp">
               {c.signed_copy
-                ? <><ShieldCheckIcon size={13} color="var(--success)" /> The signed copy is kept here and was emailed to you both. Its fingerprint is {c.signed_copy.sha256.slice(0, 12)}…</>
+                ? <><ShieldCheckIcon size={13} color="var(--success)" /> The signed copy is kept here{c.signed_copy.client_emailed === false ? ' and sent to you to pass on — your client was not emailed (connect your email in Settings → Branding)' : c.signed_copy.client_emailed ? ' and was emailed to you both' : ''}. Its fingerprint is {c.signed_copy.sha256.slice(0, 12)}…</>
                 : recentlySigned
-                  ? <><ClockIcon size={13} color="currentColor" /> Keeping the signed copy and emailing it to you both…</>
+                  ? <><ClockIcon size={13} color="currentColor" /> Keeping the signed copy…</>
                   : <><InfoIcon size={13} color="currentColor" /> No stored copy for this one (signed before copies were kept) — the PDF is made from the signing record when you download it.</>}
             </div>
             <div className="ced__aitp">

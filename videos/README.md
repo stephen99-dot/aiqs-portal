@@ -9,7 +9,27 @@ not part of the app bundle the iPhone app downloads.
 One `<key>.mp4` (H.264, 1280×800, captioned on screen and narrated) and one
 `<key>.jpg` poster per video. To replace a video with your own recording, drop
 in an mp4 with the same name — nothing else needs to change. To add one, add a
-row to `VIDEOS` in `server/learn.js` and the two files here.
+row to `VIDEOS` in `server/learn.js` (with its `stage`) and the two files here.
+
+## The flow
+
+The videos run in the order a builder works, grouped into stages
+(`STAGES` in `server/learn.js`); the How-to page numbers them in that order
+and the player moves on to the next one when a video ends.
+
+| Stage | Videos |
+|---|---|
+| 1. Set up once | `around` the portal · `rates` · `branding` · `email` (send from your own address) |
+| 2. See the job | `job` · `room` · `visualiser` · `report` |
+| 3. Price it | `max` · `materials` (live merchant prices) · `estimate` |
+| 4. Win it | `contract` (from the estimate) · `sign` (the client signs on their phone) |
+| 5. Bigger jobs | `submit` (drawings to the QS team) |
+
+`email`, `contract` and `sign` are recorded in that order on one demo
+account, so the story carries through: the mailbox is connected, the contract
+goes out from it, and the signed copy is emailed to both sides. Client email
+only ever goes from the builder's own mailbox — the videos never show the
+portal sending for them.
 
 How they are made (the same recipe as the AI Trades Pilot how-to videos, in
 `scripts/howto-videos` of that repo):

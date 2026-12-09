@@ -91,3 +91,37 @@ test('renderText mirrors the content for plain-text clients', () => {
   assert.ok(text.includes('Your rates make the AI QS yours'));
   assert.ok(text.includes('Add your rates now: https://example.com/my-rates'));
 });
+
+// A builder picked white as their accent: the "Read and sign" button came out
+// white on a white card with white text. Buttons must always be visible.
+test('a white or pale brand colour never makes an invisible button', () => {
+  const { buttonColour, textOn } = require('./mailTemplate');
+  const html = renderHtml({
+    heading: 'Your contract is ready to sign', paragraphs: ['Hello'],
+    ctaText: 'Read and sign the contract', ctaUrl: 'https://example.com/c/abc',
+    branding: { primary_colour: '#E8A838', accent_colour: '#FFFFFF' }, companyName: 'The AI QS',
+  });
+  assert.ok(!/bgcolor="#FFFFFF"[^>]*>\s*<a/i.test(html), 'the button cell is not white');
+  assert.ok(html.includes('bgcolor="#E8A838"'), 'falls back to the main colour');
+  assert.ok(html.includes('color:#14161A;') && html.includes('Read and sign the contract'), 'dark text on a light button');
+  // Both colours pale: the AI QS navy, white text.
+  assert.equal(buttonColour('#FFFFFF', '#FDF6E3'), '#1B2A4A');
+  assert.equal(textOn('#1B2A4A'), '#FFFFFF');
+  // Junk never reaches the HTML.
+  const junk = renderHtml({ heading: 'H', paragraphs: ['x'], ctaText: 'Go', ctaUrl: 'https://x.test', branding: { primary_colour: 'red;}</style><script>', accent_colour: 'nope' }, companyName: 'X' });
+  assert.ok(!junk.includes('<script>'));
+});
+
+test('the header name reads on a pale header band', () => {
+  const html = renderHtml({ heading: 'H', paragraphs: ['x'], branding: { primary_colour: '#FFFFFF' }, companyName: 'Pale Builders' });
+  assert.ok(/color:#14161A;font-size:18px[^>]*>Pale Builders/.test(html));
+});
+
+test('the footer does not repeat an address already in the footer line', () => {
+  const same = renderHtml({ heading: 'H', paragraphs: ['x'], companyName: 'The AI QS',
+    branding: { footer_text: '270a Cumbernauld Road, G21 2UL, The AI QS', company_address: '270a Cumbernauld Road, G21 2UL' } });
+  assert.equal(same.split('Cumbernauld').length - 1, 1);
+  const different = renderHtml({ heading: 'H', paragraphs: ['x'], companyName: 'Acme',
+    branding: { footer_text: 'Acme Building Ltd', company_address: '1 High Street, Leeds' } });
+  assert.ok(different.includes('1 High Street, Leeds'));
+});

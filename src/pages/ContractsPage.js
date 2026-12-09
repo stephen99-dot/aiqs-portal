@@ -7,6 +7,7 @@ import { Button, Card, Badge, PageHeader, EmptyState, SkeletonRows, useToast } f
 import { FilePenIcon, DownloadIcon, ShieldCheckIcon } from '../components/Icons';
 import { SignatureMark } from '../components/contracts/Signature';
 import { contractMoney } from '../components/contracts/ContractDocument';
+import WatchHow from '../components/learn/WatchHow';
 import '../styles/contracts.css';
 
 // ═══ Contracts — every contract sent from an estimate, in one place ═════════
@@ -72,8 +73,8 @@ export default function ContractsPage() {
     <div className="page page--wide">
       <PageHeader
         title="Contracts"
-        subtitle={'Every contract you have sent. Your client signs online (drawn with a finger or mouse, or typed); you both get the signed PDF by email, and it is kept here.' + (waiting ? ' ' + waiting + ' waiting to be signed.' : '')}
-        actions={<Button variant="secondary" to="/estimates">Make one from an estimate</Button>}
+        subtitle={'Every contract you have sent. Your client signs online (drawn with a finger or mouse, or typed); you both get the signed PDF, and it is kept here.' + (waiting ? ' ' + waiting + ' waiting to be signed.' : '')}
+        actions={<><WatchHow video="contract" /><Button variant="secondary" to="/estimates">Make one from an estimate</Button></>}
       />
 
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>

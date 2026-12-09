@@ -505,6 +505,7 @@ ownerRouter.post('/:id/send', async (req, res) => {
       id: v.id, status: 'sent', approval_token: token,
       delivery: mail.delivery,
       emailed_to: mail.delivery === 'email' ? clientEmail : null,
+      email_problem: clientEmail && mail.delivery !== 'email' ? mail.reason || 'SEND_FAILED' : null,
     });
   } catch (err) {
     console.error('[Variations] send error:', err);

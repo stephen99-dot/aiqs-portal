@@ -483,6 +483,7 @@ router.post('/:id/send', async (req, res) => {
       token, path: '/i/' + token,
       delivery: mail.delivery,
       emailed_to: mail.delivery === 'email' ? fresh.client_email : null,
+      email_problem: fresh.client_email && mail.delivery !== 'email' ? mail.reason || 'NOT_CONNECTED' : null,
     });
   } catch (err) {
     console.error('[Invoices] send error:', err);
@@ -702,7 +703,7 @@ router.post('/:id/chase-send', async (req, res) => {
     if (!inv) return res.status(404).json({ error: 'Invoice not found.' });
     if (inv.status === 'paid') return res.status(400).json({ error: 'This invoice is already paid.' });
     if (!inv.client_email) return res.status(400).json({ error: "Add the client's email to the invoice first." });
-    if (!mailer.canSend(req.user.id)) return res.status(503).json({ error: 'Email is not set up on the server — copy the message and send it by WhatsApp or text instead.', code: 'MAIL_NOT_CONFIGURED' });
+    if (!mailer.canSend(req.user.id)) return res.status(409).json({ error: 'Connect your own email first (Settings → Branding) — chasers only go out from your own address. Or copy the message and send it by WhatsApp or text.', code: 'EMAIL_NOT_CONNECTED' });
 
     const b = req.body || {};
     const subject = String(b.subject || '').trim().slice(0, 200);
@@ -795,7 +796,7 @@ router.post('/_export/email', async (req, res) => {
       return res.status(400).json({ error: "No accountant email saved yet — add it in Settings under 'Tax & CIS'." });
     }
     if (!mailer.canSend(req.user.id)) {
-      return res.status(503).json({ error: 'Email is not set up on the server — download the file and send it yourself instead.', code: 'MAIL_NOT_CONFIGURED' });
+      return res.status(409).json({ error: 'Connect your own email first (Settings → Branding) — it only goes out from your own address. Or download the file and send it yourself.', code: 'EMAIL_NOT_CONNECTED' });
     }
     const b = req.body || {};
     const what = String(b.what || 'invoices');

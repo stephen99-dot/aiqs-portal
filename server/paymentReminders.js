@@ -94,6 +94,10 @@ async function runPaymentReminders() {
       // Highest stage whose threshold has passed and that hasn't been sent yet.
       const target = [...STAGES].reverse().find(s => days >= s.afterDays && s.stage > num(inv.reminder_stage));
       if (!target) continue;
+      // Reminders go out from the builder's own mailbox or not at all —
+      // never from the AI QS address. Not connected: skip quietly (the stage
+      // stays unsent, so it goes once they connect).
+      if (!mailer.canSend(inv.user_id)) continue;
 
       const branding = db.prepare('SELECT company_name FROM user_branding WHERE user_id = ?').get(inv.user_id);
       const owner = db.prepare('SELECT full_name, company FROM users WHERE id = ?').get(inv.user_id);

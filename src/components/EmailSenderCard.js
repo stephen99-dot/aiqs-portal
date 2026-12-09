@@ -10,8 +10,9 @@ import { MailIcon } from './Icons';
 /**
  * "Send from your own email" — so quotes, contracts, invoices, variations and
  * reminders go out from the builder's own address (server/emailConnection.js).
- * Without a connection the shared AI QS account sends them in the builder's
- * name, as before.
+ * Without a connection NOTHING is emailed to their clients — AI QS never
+ * sends a builder's client email from its own address. They share the link
+ * themselves (copy, WhatsApp, text) until they connect.
  *
  *  - Gmail / Google Workspace and Outlook / Microsoft 365: one-click sign-in
  *    (when the portal has them switched on).
@@ -187,7 +188,7 @@ export default function EmailSenderCard({ returnTo = '/branding', bare = false, 
   async function disconnect() {
     const c = st && st.connection;
     if (!c) return;
-    if (!window.confirm('Stop sending from ' + c.email + '? Emails will go out from AI QS with your company name instead.')) return;
+    if (!window.confirm('Stop sending from ' + c.email + '? Until you connect an email again, nothing is emailed to your clients — you share the links yourself.')) return;
     setBusy('disconnect');
     try {
       await apiFetch('/email-connection/disconnect', { method: 'POST' });
@@ -207,7 +208,6 @@ export default function EmailSenderCard({ returnTo = '/branding', bare = false, 
   const providers = (st && st.providers) || {};
   const available = PROVIDER_ORDER.filter((p) => providers[p] && providers[p].configured);
   const smtpOn = !!(providers.smtp && providers.smtp.configured);
-  const shared = (st && st.shared_sender) || 'AI QS';
   const broken = c && c.status !== 'active';
 
   let badge = null;
@@ -247,7 +247,7 @@ export default function EmailSenderCard({ returnTo = '/branding', bare = false, 
           <Banner tone="info">
             <span style={{ fontSize: '0.8rem', lineHeight: 1.5 }}>
               {detect.name === 'Microsoft 365' ? 'This address is on Microsoft 365. ' : ''}Microsoft no longer lets apps send with a password.
-              {available.includes('microsoft') ? ' Use Connect Outlook instead — it takes a few seconds.' : ' Use a different address here, or leave it and AI QS sends for you with your company name.'}
+              {available.includes('microsoft') ? ' Use Connect Outlook instead — it takes a few seconds.' : ' Use a different address here.'}
             </span>
             {available.includes('microsoft') && <div style={{ marginTop: 8 }}>{connectButtons('Connect', 'microsoft')}</div>}
           </Banner>
@@ -343,8 +343,8 @@ export default function EmailSenderCard({ returnTo = '/branding', bare = false, 
           <Banner tone="danger" style={{ marginBottom: 12 }}>
             <span style={{ fontSize: '0.8rem', color: 'var(--danger)', lineHeight: 1.5 }}>
               {c.label} stopped accepting emails from AI QS for <strong>{c.email}</strong>
-              {c.last_error ? ' (' + c.last_error.replace(/[.\s]+$/, '') + ')' : ''}. Until you reconnect, your emails go out
-              from {shared} with your company name.
+              {c.last_error ? ' (' + c.last_error.replace(/[.\s]+$/, '') + ')' : ''}. Until you reconnect, nothing is
+              emailed to your clients — copy the link and send it yourself.
             </span>
           </Banner>
           <div style={row}>
@@ -359,16 +359,21 @@ export default function EmailSenderCard({ returnTo = '/branding', bare = false, 
       {st && !c && !form && (
         <>
           <p style={body}>
-            Right now your emails go out from <strong style={{ color: 'var(--text-primary)' }}>{shared}</strong> with
-            your company name on them{st.account_email ? <>, and replies come to {st.account_email}</> : null}.
-            Connect your own email and they come from your address instead.
+            Connect your email to send quotes, contracts, invoices and reminders to your clients. They come
+            from <strong style={{ color: 'var(--text-primary)' }}>your own address</strong> and replies come straight to you.
           </p>
+          <Banner tone="warning" style={{ marginBottom: 12 }}>
+            <span style={{ fontSize: '0.8rem', lineHeight: 1.5 }}>
+              Not connected yet — nothing is emailed to your clients. When you send something you get a link to
+              share yourself by WhatsApp, text or your own email.
+            </span>
+          </Banner>
           {available.length > 0 || smtpOn ? (
             <div style={row}>
               {connectButtons('Connect')}
               {smtpOn && (
                 <Button size="sm" variant={available.length ? 'secondary' : 'primary'} onClick={() => openForm('')} disabled={!!busy}>
-                  {available.length ? 'Use another email' : 'Send from your own email'}
+                  {available.length ? 'Use another email' : 'Connect your email'}
                 </Button>
               )}
             </div>
@@ -430,12 +435,11 @@ export function SendingFromNote({ style }) {
   const line = { display: 'flex', gap: 6, alignItems: 'flex-start' };
   const icon = <MailIcon size={13} color="currentColor" style={{ flexShrink: 0, marginTop: 2 }} />;
   const toggle = (text) => <button type="button" className="ui-linkbtn" onClick={() => setOpen((o) => !o)}>{open ? 'Close' : text}</button>;
-  const shared = st.shared_sender || 'AI QS';
 
   let text;
   if (c && c.status === 'active') text = <>From <strong>{c.email}</strong> · {toggle('Change')}</>;
-  else if (c) text = <>Your {c.label} needs reconnecting, so this sends from {shared} with your company name. {toggle('Reconnect')}</>;
-  else text = <>From {shared} with your company name. {toggle('Send from your own email')}</>;
+  else if (c) text = <><strong style={{ color: 'var(--danger)' }}>Not emailed</strong> — your {c.label} needs reconnecting. You'll get a link to send yourself. {toggle('Reconnect')}</>;
+  else text = <><strong style={{ color: 'var(--warning)' }}>Not emailed</strong> — connect your email to send it from your own address. You'll get a link to share yourself. {toggle('Connect your email')}</>;
 
   return (
     <div style={wrap}>
@@ -447,6 +451,18 @@ export function SendingFromNote({ style }) {
       )}
     </div>
   );
+}
+
+/**
+ * The toast after a send. Client email only ever goes from the builder's own
+ * mailbox, so when it isn't connected (or it refused) say so plainly — the
+ * builder must share the link themselves.
+ */
+export function sentToast(toast, r, readyText) {
+  if (r && r.emailed_to) return toast.success('Sent from your email to ' + r.emailed_to);
+  if (r && r.email_problem === 'NOT_CONNECTED') return toast.error('Not emailed — your email isn\'t connected (Settings → Branding). ' + readyText);
+  if (r && r.email_problem) return toast.error('Your email couldn\'t send it. ' + readyText);
+  return toast.success(readyText);
 }
 
 /**

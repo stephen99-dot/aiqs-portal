@@ -63,7 +63,7 @@ export default function LearnWelcome() {
             </div>
             <IconButton onClick={close} aria-label="Close">✕</IconButton>
           </div>
-          <p className="learn-welcome__text">Every part of the portal, shown in a minute or so: getting a BOQ from your drawings, pricing a small job with MAX, starting a job, scanning a room, the Visualiser, your rates and your branding. Tick each one off as you watch it — they are under <strong>How-to videos</strong> in the menu whenever you want them.</p>
+          <p className="learn-welcome__text">Every part of the portal, a minute or so each, in the order you work — from setting up to a signed job: your rates, logo and own email; starting a job and scanning a room; pricing with MAX at today's merchant prices; then the contract your client signs on their phone. Each one plays into the next, and they are under <strong>How-to videos</strong> in the menu whenever you want them.</p>
           <div className="learn-welcome__actions">
             <Button variant="ghost" onClick={close}>Not now</Button>
             <span className="learn-player__spacer" />

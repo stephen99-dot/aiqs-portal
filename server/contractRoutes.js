@@ -195,6 +195,15 @@ function partnerState(userId, c) {
   return { linked: !!u.partner_seen_at, last_seen: u.partner_seen_at || null, synced_at: c ? c.aitp_synced_at || null : null };
 }
 
+// Did the client's signed copy go by email (from the builder's own mailbox)?
+// null while the emails are still going out.
+function clientCopyEmailed(id) {
+  try {
+    const e = db.prepare("SELECT detail FROM contract_events WHERE contract_id = ? AND event = 'emailed' AND detail LIKE 'Signed copy%' ORDER BY rowid DESC LIMIT 1").get(id);
+    return e ? /^Signed copy emailed/.test(e.detail) : null;
+  } catch (err) { return null; }
+}
+
 function ownerShape(c) {
   const terms = parse(c.terms, {});
   return {
@@ -206,7 +215,7 @@ function ownerShape(c) {
     builder_sign_name: c.builder_sign_name, builder_signed_at: c.builder_signed_at,
     client_sign_name: c.client_sign_name, client_signed_at: c.client_signed_at, client_sign_email: c.client_sign_email,
     client_signature: c.client_signed_at ? { method: drawingOf(c) ? 'drawn' : 'typed', text: c.client_signature, drawing: drawingOf(c) } : null,
-    signed_copy: c.signed_pdf_hash ? { sha256: c.signed_pdf_hash, kept_at: c.signed_pdf_stored_at } : null,
+    signed_copy: c.signed_pdf_hash ? { sha256: c.signed_pdf_hash, kept_at: c.signed_pdf_stored_at, client_emailed: clientCopyEmailed(c.id) } : null,
     early_start: !!c.early_start,
     cancelled_at: c.cancelled_at, cancelled_by: c.cancelled_by, cancel_note: c.cancel_note,
     job_id: c.job_id, aitp_synced_at: c.aitp_synced_at,
@@ -495,7 +504,7 @@ router.post('/:id/send', async (req, res) => {
       ctaUrl: link,
     });
     const fresh = db.prepare('SELECT * FROM contracts WHERE id = ?').get(c.id);
-    res.json({ contract: ownerShape(fresh), path: '/c/' + token, url: link, delivery: mail.delivery, emailed_to: mail.delivery === 'email' ? client.email : null, warnings: check.warnings });
+    res.json({ contract: ownerShape(fresh), path: '/c/' + token, url: link, delivery: mail.delivery, emailed_to: mail.delivery === 'email' ? client.email : null, email_problem: client.email && mail.delivery !== 'email' ? mail.reason || 'SEND_FAILED' : null, warnings: check.warnings });
   } catch (err) {
     console.error('[contracts] send:', err);
     res.status(500).json({ error: 'Could not send the contract.' });
@@ -551,28 +560,36 @@ function cancelContract(c, by, note, req) {
   db.prepare('INSERT INTO user_messages (id, user_id, message) VALUES (?, ?, ?)').run(uuidv4(), c.user_id,
     'Contract ' + (c.number || '') + (doc && doc.project_name ? ' ("' + doc.project_name + '")' : '') + ' was cancelled' + (by === 'client' ? ' by your client within the 14-day cancellation period' : '') + '. Any money paid must be refunded within 14 days.');
   const owner = getUser(c.user_id);
-  mailer.sendMail({
-    userId: c.user_id, platform: true, type: 'contract_cancelled', to: owner && owner.email,
-    subject: 'Contract ' + (c.number || '') + ' was cancelled',
-    heading: 'A contract was cancelled',
-    paragraphs: [
-      (client.name || 'Your client') + ' cancelled contract ' + (c.number || '') + (doc && doc.project_name ? ' for "' + doc.project_name + '"' : '') + (note ? ' (' + note + ')' : '') + '.',
-      'Under the cancellation rules, refund anything they have paid within 14 days of today. If you started work at their request within the 14 days, you can keep or charge a fair amount for the work done up to now.',
-    ],
-    ctaText: 'Open the contract', ctaUrl: mailer.BASE_URL + '/estimates/' + c.quote_id + '/contract',
-  }).catch(() => {});
-  if (client.email && by === 'client') {
-    mailer.sendMail({
-      userId: c.user_id, type: 'contract_cancel_ack', to: client.email,
-      subject: 'We have received your cancellation — contract ' + (c.number || ''),
-      heading: 'Your contract is cancelled',
+  // The client's acknowledgement first (from the builder's own mailbox, or
+  // not at all), then the builder's note, which says whether it went.
+  (async () => {
+    let ack = null;
+    if (client.email && by === 'client') {
+      ack = await mailer.sendMail({
+        userId: c.user_id, type: 'contract_cancel_ack', to: client.email,
+        subject: 'We have received your cancellation — contract ' + (c.number || ''),
+        heading: 'Your contract is cancelled',
+        paragraphs: [
+          'This confirms that we received your cancellation of contract ' + (c.number || '') + (doc ? ' for building work at ' + doc.site : '') + ' on ' + ukDate(new Date().toISOString()) + '.',
+          'We will refund any payment you have made within 14 days, using the same payment method unless you agree otherwise.' + (c.early_start ? ' As you asked us to start work within the cancellation period, we may deduct a fair amount for any work done up to today.' : ''),
+          'Please keep this email for your records. — ' + who,
+        ],
+      }).catch(() => null);
+    }
+    const ackMissing = by === 'client' && !(ack && ack.delivery === 'email');
+    await mailer.sendMail({
+      userId: c.user_id, platform: true, type: 'contract_cancelled', to: owner && owner.email,
+      subject: 'Contract ' + (c.number || '') + ' was cancelled',
+      heading: 'A contract was cancelled',
       paragraphs: [
-        'This confirms that we received your cancellation of contract ' + (c.number || '') + (doc ? ' for building work at ' + doc.site : '') + ' on ' + ukDate(new Date().toISOString()) + '.',
-        'We will refund any payment you have made within 14 days, using the same payment method unless you agree otherwise.' + (c.early_start ? ' As you asked us to start work within the cancellation period, we may deduct a fair amount for any work done up to today.' : ''),
-        'Please keep this email for your records. — ' + who,
-      ],
+        (client.name || 'Your client') + ' cancelled contract ' + (c.number || '') + (doc && doc.project_name ? ' for "' + doc.project_name + '"' : '') + (note ? ' (' + note + ')' : '') + '.',
+        'Under the cancellation rules, refund anything they have paid within 14 days of today. If you started work at their request within the 14 days, you can keep or charge a fair amount for the work done up to now.',
+        ackMissing ? 'We have not emailed them a confirmation, because ' + (client.email ? 'your own email is not connected (Settings → Branding)' : 'there is no email address for them') + '. Please confirm the cancellation to them yourself today, in writing they can keep.' : null,
+      ].filter(Boolean),
+      ctaText: 'Open the contract', ctaUrl: mailer.BASE_URL + '/estimates/' + c.quote_id + '/contract',
     }).catch(() => {});
-  }
+    if (by === 'client') logEvent(c.id, 'emailed', 'system', ackMissing ? 'Cancellation confirmation not emailed to the client — the builder was asked to confirm it themselves' : 'Cancellation confirmation emailed to ' + client.email);
+  })().catch(() => {});
   nudgePartner(c.user_id);
 }
 
@@ -608,6 +625,9 @@ publicRouter.get('/:token', (req, res) => {
       cancellation: cancelWindow(c),
       cancelled: c.cancelled_at ? { at: c.cancelled_at, by: c.cancelled_by } : null,
       branding: { primary_colour: b.primary_colour || '#1B2A4A', accent_colour: b.accent_colour || '#F59E0B', has_logo: !!b.logo_filename, company_name: b.company_name || (doc && doc.parties.builder.short) },
+      // Copies are emailed only from the builder's own mailbox; when it isn't
+      // connected the page says "download your copy" instead.
+      copy_by_email: mailer.canSend(c.user_id),
     });
   } catch (err) {
     console.error('[contracts] public get:', err);
@@ -704,7 +724,7 @@ publicRouter.post('/:token/sign', postLimit, async (req, res) => {
 
     const fresh = db.prepare('SELECT * FROM contracts WHERE id = ?').get(c.id);
     const win = cancelWindow(fresh);
-    res.json({ ok: true, signed_at: fresh.client_signed_at, cancellation: win });
+    res.json({ ok: true, signed_at: fresh.client_signed_at, cancellation: win, copy_by_email: !!((email || parse(c.client, {}).email) && mailer.canSend(c.user_id)) });
 
     // After the response: make the signed copy once and keep it, then send
     // those same bytes to both (the client's is the confirmation on a durable
@@ -728,6 +748,10 @@ publicRouter.post('/:token/sign', postLimit, async (req, res) => {
           ctaText: 'View your contract', ctaUrl: mailer.BASE_URL + '/c/' + c.public_token,
           attachments: [file],
         });
+        const copyMissing = r1.delivery !== 'email';
+        const missingWhy = !to ? 'there is no email address for them'
+          : r1.reason === 'NOT_CONNECTED' ? 'your own email is not connected (Settings → Branding)'
+          : 'your email could not send it';
         const owner = getUser(c.user_id);
         await mailer.sendMail({
           userId: c.user_id, platform: true, type: 'contract_signed', to: owner && owner.email,
@@ -737,11 +761,12 @@ publicRouter.post('/:token/sign', postLimit, async (req, res) => {
             name + ' signed contract ' + c.number + (doc.project_name ? ' for "' + doc.project_name + '"' : '') + ' — ' + T.money(doc.price.total, doc.price.currency) + '. The signed copy is attached.'
               + (partnerState(c.user_id).linked ? ' The job will appear in AI Trades Pilot shortly, with the client, the price, the payment stages and this contract.' : ''),
             win.applies ? (earlyStart ? 'They asked you to start within the 14-day cancellation period. They can still cancel until the end of ' + dayText(win.last_day) + ', paying for work done up to then.' : 'Do not start work before the cancellation period ends (the end of ' + dayText(win.last_day) + ') — if they cancel in that time they owe nothing.') : null,
+            copyMissing ? 'Your client has NOT been emailed their signed copy, because ' + missingWhy + '. Please send them the attached copy today — they are entitled to a copy they can keep. (They can also download it from the signing page.)' : null,
           ].filter(Boolean),
           ctaText: 'Open the contract', ctaUrl: mailer.BASE_URL + '/estimates/' + c.quote_id + '/contract',
           attachments: [file],
         });
-        logEvent(c.id, 'emailed', 'system', r1.delivery === 'email' ? 'Signed copy emailed to ' + to : 'Signed copy could not be emailed to the client');
+        logEvent(c.id, 'emailed', 'system', copyMissing ? 'Signed copy not emailed to the client (' + missingWhy + ') — the builder was sent it to pass on' : 'Signed copy emailed to ' + to);
       } catch (e) {
         console.error('[contracts] signed emails:', e.message);
       }

@@ -147,7 +147,7 @@
 
 /* ── Client's signing page ─────────────────────────────────────────────────── */
 .csign { --cs-primary: #1B2A4A; --cs-accent: #F59E0B; min-height: 100vh; background: #F1F5F9; color: #111827; font-family: var(--font-body, 'Instrument Sans', -apple-system, sans-serif); padding-bottom: 96px; color-scheme: light; }
-.csign__band { background: var(--cs-primary); color: #fff; }
+.csign__band { background: var(--cs-primary); color: var(--cs-on-primary, #fff); }
 .csign__band-in { max-width: 860px; margin: 0 auto; padding: 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .csign__logo { max-height: 46px; max-width: 200px; object-fit: contain; background: rgba(255,255,255,0.95); border-radius: 8px; padding: 4px 8px; }
 .csign__company { font-size: 1.2rem; font-weight: 800; }
@@ -162,7 +162,7 @@
 .csign__status--ok { background: #ECFDF5; border-color: #A7F3D0; }
 .csign__status--off { background: #FEF2F2; border-color: #FECACA; }
 .csign__actions { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
-.csign__btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 10px 18px; border-radius: 12px; border: 0; background: var(--cs-primary); color: #fff; font: inherit; font-weight: 800; font-size: 0.95rem; text-decoration: none; cursor: pointer; }
+.csign__btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 10px 18px; border-radius: 12px; border: 0; background: var(--cs-btn, var(--cs-primary)); color: var(--cs-on-btn, #fff); font: inherit; font-weight: 800; font-size: 0.95rem; text-decoration: none; cursor: pointer; }
 .csign__btn:disabled { opacity: 0.6; cursor: default; }
 .csign__btn--ghost { background: #fff; color: #111827; border: 1px solid #CBD5E1; }
 .csign__btn--danger { background: #DC2626; }
@@ -176,7 +176,7 @@
 .csign__field { display: block; margin-bottom: 12px; }
 .csign__field span { display: block; margin-bottom: 5px; font-size: 0.86rem; font-weight: 700; color: #334155; }
 .csign__field input, .csign__field textarea { width: 100%; box-sizing: border-box; min-height: 46px; padding: 10px 12px; border-radius: 10px; border: 1px solid #CBD5E1; background: #fff; color: #111827; font: inherit; font-size: 16px; }
-.csign__field input:focus, .csign__field textarea:focus { outline: 2px solid var(--cs-primary); outline-offset: 1px; border-color: transparent; }
+.csign__field input:focus, .csign__field textarea:focus { outline: 2px solid var(--cs-btn, var(--cs-primary)); outline-offset: 1px; border-color: transparent; }
 .csign__signature { font-family: 'DM Serif Display', Georgia, serif !important; font-style: italic; font-size: 1.6rem !important; min-height: 60px !important; }
 .csign__hint { margin: -6px 0 12px; font-size: 0.8rem; color: #64748B; }
 .csign__sr { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -187,7 +187,7 @@
 .csign__modes { display: inline-flex; padding: 3px; border-radius: 999px; background: #F1F5F9; border: 1px solid #E2E8F0; }
 .csign__modes button { border: 0; background: transparent; padding: 7px 14px; border-radius: 999px; font: inherit; font-size: 0.84rem; font-weight: 700; color: #475569; cursor: pointer; min-height: 34px; }
 .csign__modes button.is-on { background: #fff; color: #0F172A; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.14); }
-.csign__modes button:focus-visible { outline: 2px solid var(--cs-primary); outline-offset: 1px; }
+.csign__modes button:focus-visible { outline: 2px solid var(--cs-btn, var(--cs-primary)); outline-offset: 1px; }
 
 /* The signature pad: paper-white in any theme, a signing line, and Clear. */
 .sigpad { position: relative; margin-bottom: 12px; }

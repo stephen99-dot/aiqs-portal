@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import { LinkIcon, CheckCircleIcon } from '../components/Icons';
 import { currencySymbol } from '../utils/money';
 import { resolveUrl } from '../utils/api';
+import { publicPalette } from '../utils/brandColours';
 
 // Public invoice page — /i/<token>. What the builder's client opens from the
 // email or WhatsApp link. Read-only: see the invoice, download the PDF and —
@@ -23,8 +24,7 @@ function colours(brand) {
   return {
     bg: '#F8FAFC', card: '#FFFFFF', text: '#111827',
     textSecondary: '#475569', textMuted: '#94A3B8', border: '#E2E8F0',
-    primary: brand?.primary_colour || '#1B2A4A',
-    accent: brand?.accent_colour || '#F59E0B',
+    ...publicPalette(brand),
     success: '#10B981', successBg: '#ECFDF5',
     danger: '#EF4444', dangerBg: '#FEF2F2',
   };
@@ -81,7 +81,7 @@ export default function InvoicePublicPage() {
         {company.has_logo && (
           <img src={base + '/logo'} alt="" style={{ height: 40, maxWidth: 120, objectFit: 'contain', background: '#fff', borderRadius: 6, padding: 2 }} />
         )}
-        <div style={{ color: '#fff', fontWeight: 700, fontSize: 17 }}>{company.name || 'Invoice'}</div>
+        <div style={{ color: c.onPrimary, fontWeight: 700, fontSize: 17 }}>{company.name || 'Invoice'}</div>
       </div>
 
       <div style={{ maxWidth: 560, margin: '0 auto', padding: '16px 16px 0' }}>
@@ -121,7 +121,7 @@ export default function InvoicePublicPage() {
             minHeight: 48, padding: '12px 18px', background: 'transparent', border: 'none',
             fontSize: 15, fontWeight: 700, color: c.text, cursor: 'pointer', textAlign: 'left',
           }}>
-            <span><span style={{ color: c.accent, marginRight: 8 }}>{showLines ? '▾' : '▸'}</span>What's on this invoice</span>
+            <span><span style={{ color: c.accentInk, marginRight: 8 }}>{showLines ? '▾' : '▸'}</span>What's on this invoice</span>
           </button>
           {showLines && (data.lines || []).map((ln, i) => (
             <div key={i} style={{ padding: '10px 18px 10px 34px', borderTop: '1px dashed ' + c.border, fontSize: 14 }}>
@@ -136,7 +136,7 @@ export default function InvoicePublicPage() {
             <Row c={c} label="Total before VAT" value={fmt(Math.max(0, num(data.net_total) - num(data.discount_amount)), cc)} />
             {num(data.discount_amount) > 0 && <Row c={c} label="Including discount" value={'−' + fmt(data.discount_amount, cc)} />}
             {num(data.vat_amount) > 0 && <Row c={c} label={'VAT (' + num(data.vat_pct).toFixed(0) + '%)'} value={fmt(data.vat_amount, cc)} />}
-            <div style={{ borderTop: '2px solid ' + c.primary, marginTop: 8, paddingTop: 8, display: 'flex', justifyContent: 'space-between', fontWeight: 700, fontSize: 16 }}>
+            <div style={{ borderTop: '2px solid ' + c.button, marginTop: 8, paddingTop: 8, display: 'flex', justifyContent: 'space-between', fontWeight: 700, fontSize: 16 }}>
               <span>Total</span><span style={{ fontVariantNumeric: 'tabular-nums' }}>{fmt(data.grand_total, cc)}</span>
             </div>
           </div>

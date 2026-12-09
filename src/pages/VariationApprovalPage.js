@@ -4,6 +4,7 @@ import { LinkIcon, CheckIcon, XCircleIcon } from '../components/Icons';
 import useIsMobile from '../utils/useIsMobile';
 import { currencySymbol } from '../utils/money';
 import { resolveUrl } from '../utils/api';
+import { publicPalette } from '../utils/brandColours';
 
 // Public-facing approval page. No auth, no estimator gate. Anyone with the
 // shareable /v/<token> URL can view + approve/decline. The server captures
@@ -26,8 +27,7 @@ function colours(brand) {
     textSecondary: '#475569',
     textMuted: '#94A3B8',
     border: '#E2E8F0',
-    primary: brand?.primary_colour || '#1B2A4A',
-    accent: brand?.accent_colour || '#F59E0B',
+    ...publicPalette(brand),
     success: '#10B981',
     successBg: '#ECFDF5',
     danger: '#EF4444',
@@ -139,11 +139,11 @@ export default function VariationApprovalPage() {
         {/* Header band */}
         <div style={{ background: c.primary, borderRadius: '12px 12px 0 0', padding: isMobile ? '20px 16px' : '24px 28px', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 16 }}>
           {logoUrl && <img src={logoUrl} alt="" style={{ maxHeight: 56, maxWidth: 140, background: '#fff', padding: 4, borderRadius: 6 }} onError={(e) => { e.target.style.display = 'none'; }} />}
-          <div style={{ color: '#fff' }}>
+          <div style={{ color: c.onPrimary }}>
             <div style={{ fontSize: 20, fontWeight: 700 }}>{company.name || 'Contractor'}</div>
             <div style={{ fontSize: 12, opacity: 0.85 }}>{company.address}</div>
           </div>
-          <div style={{ marginLeft: 'auto', textAlign: 'right', color: '#fff' }}>
+          <div style={{ marginLeft: 'auto', textAlign: 'right', color: c.onPrimary }}>
             <div style={{ fontSize: 12, opacity: 0.85 }}>Variation</div>
             <div style={{ fontSize: 20, fontWeight: 700 }}>{data.vo_number}</div>
           </div>
@@ -176,7 +176,7 @@ export default function VariationApprovalPage() {
           <div style={{ marginTop: 20, overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
               <thead>
-                <tr style={{ background: c.primary, color: '#fff' }}>
+                <tr style={{ background: c.button, color: c.onButton }}>
                   <th style={{ padding: '8px 10px', textAlign: 'left' }}>Description</th>
                   <th style={{ padding: '8px 10px', textAlign: 'right', width: 60 }}>Qty</th>
                   <th style={{ padding: '8px 10px', textAlign: 'left', width: 60 }}>Unit</th>

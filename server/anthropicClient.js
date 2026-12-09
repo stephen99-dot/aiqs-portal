@@ -264,6 +264,7 @@ async function callStream(headers, body, onDelta, onEvent) {
   let text = '';
   let thinking = '';
   const usage = { tokensIn: 0, tokensOut: 0, cacheWrite: 0, cacheRead: 0 };
+  let stopReason = null;
   const sources = [];
   const seenSourceUrls = new Set();
   const addSource = (url, title) => {
@@ -346,14 +347,17 @@ async function callStream(headers, body, onDelta, onEvent) {
             const idx = evt.index;
             const state = blockStates[idx];
             if (state && state.type === 'tool_use') {
+              // A tool call cut off by max_tokens arrives as unfinished JSON.
+              // Mark it so the caller never runs a tool on an empty input.
               try { blocks[idx].input = JSON.parse(state.partialJson || '{}'); }
-              catch (e) { blocks[idx].input = {}; }
+              catch (e) { blocks[idx].input = {}; blocks[idx].truncated = true; blocks[idx].partialJson = state.partialJson || ''; }
               if (onEvent) { try { onEvent({ type: 'tool_call', tool: state.toolName, input: blocks[idx].input }); } catch (e) {} }
             }
             break;
           }
           case 'message_delta':
             if (evt.usage && evt.usage.output_tokens != null) usage.tokensOut = evt.usage.output_tokens;
+            if (evt.delta && evt.delta.stop_reason) stopReason = evt.delta.stop_reason;
             break;
           case 'error':
             return { ok: false, status: 500, error: evt.error || evt, text, thinking, usage, blocks: blocks.filter(Boolean), sources };
@@ -363,12 +367,12 @@ async function callStream(headers, body, onDelta, onEvent) {
   } catch (streamErr) {
     console.error('[anthropicClient] stream read error:', streamErr.message);
     if (text || blocks.filter(Boolean).length) {
-      return { ok: true, text, thinking, usage, blocks: blocks.filter(Boolean), sources, partial: true };
+      return { ok: true, text, thinking, usage, blocks: blocks.filter(Boolean), sources, partial: true, stopReason };
     }
     return { ok: false, status: 0, error: { message: streamErr.message } };
   }
 
-  return { ok: true, text, thinking, usage, blocks: blocks.filter(Boolean), sources };
+  return { ok: true, text, thinking, usage, blocks: blocks.filter(Boolean), sources, stopReason };
 }
 
 // ── Public entry point ──────────────────────────────────────────────────────
@@ -431,7 +435,7 @@ async function callModel(opts) {
     blocks = result.blocks || [];
     sources = result.sources || [];
     toolUse = blocks.filter((b) => b.type === 'tool_use');
-    stopReason = result.partial ? 'partial' : null;
+    stopReason = result.partial ? 'partial' : (result.stopReason || null);
     modelUsed = model;
   } else {
     const raw = result.raw;
