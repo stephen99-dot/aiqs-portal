@@ -26,14 +26,18 @@ export function useAppStore() {
   return { ...state, reload };
 }
 
-// Apple wants both in the app wherever something is sold (rule 3.1.2).
+// Apple's standard licence (EULA): App Store subscriptions are sold under it,
+// and the App Store description links to it too (App Review, rule 3.1.2).
+export const APPLE_EULA_URL = 'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/';
+
+// Apple wants these in the app wherever something is sold (rule 3.1.2).
 export function AppStoreLegal({ style }) {
   const link = (url, label) => (
     <button type="button" className="appstore-legal__link" onClick={() => openExternal(url)}>{label}</button>
   );
   return (
     <div className="appstore-legal" style={style}>
-      {link(TERMS_URL, 'Terms of Use')} · {link(PRIVACY_URL, 'Privacy Policy')}
+      {link(APPLE_EULA_URL, 'Terms of Use (EULA)')} · {link(TERMS_URL, 'Terms & Conditions')} · {link(PRIVACY_URL, 'Privacy Policy')}
     </div>
   );
 }

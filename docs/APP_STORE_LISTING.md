@@ -59,8 +59,12 @@ when a free trial ends. Each subscription renews automatically at the same
 price unless cancelled at least 24 hours before the end of the current
 period. Manage or cancel any time in your Apple ID's subscription settings.
 
-Terms of Use: https://theaiqs.co.uk/terms.html
+Terms of Use (EULA): https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
+Terms & Conditions: https://theaiqs.co.uk/terms.html
 Privacy Policy: https://theaiqs.co.uk/privacy.html
+
+(Paste into the Description of EVERY localization. App Review rejected 1.2.0
+under 3.1.2 for having no Terms of Use (EULA) link in the description.)
 
 ## App Review notes
 
