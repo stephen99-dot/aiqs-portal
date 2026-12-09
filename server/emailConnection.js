@@ -23,9 +23,22 @@
 // If a send through the connected mailbox fails, mailer.js falls back to the
 // shared SMTP account so the client still gets their quote, and the builder is
 // told to reconnect (see markNeedsReconnect).
+//
+// Any other mailbox (iCloud, Yahoo, BT, Virgin Media, their own domain at
+// IONOS / GoDaddy / Hostinger / Zoho / Fastmail / cPanel hosting, or Gmail
+// with an app password): provider 'smtp'. The builder types their address and
+// password (an app password where the provider wants one); the server is found
+// from the address (presets, then the domain's MX records), the login is
+// checked before anything is saved, and the login is sealed the same way as
+// the tokens. Microsoft has switched off password sign-in for sending, so
+// Outlook / Hotmail / Microsoft 365 addresses are pointed at "Connect Outlook".
+// SMTP only ever connects to a public address, over TLS.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 const crypto = require('crypto');
+const dns = require('dns');
+const net = require('net');
+const nodemailer = require('nodemailer');
 const MailComposer = require('nodemailer/lib/mail-composer');
 const db = require('./database'); // table: email_connections (database.js)
 
@@ -66,6 +79,12 @@ const PROVIDERS = {
 
 function isProvider(p) {
   return Object.prototype.hasOwnProperty.call(PROVIDERS, p);
+}
+
+// Anything mail can go out through: an OAuth provider or the builder's own SMTP login.
+const SMTP = 'smtp';
+function isSender(p) {
+  return isProvider(p) || p === SMTP;
 }
 
 function isConfigured(provider) {
@@ -253,7 +272,7 @@ function getConnection(userId) {
 // The connection mailer.js should send through, or null for the shared SMTP.
 function getActive(userId) {
   const row = getConnection(userId);
-  return row && row.status === 'active' && isProvider(row.provider) ? row : null;
+  return row && row.status === 'active' && isSender(row.provider) ? row : null;
 }
 
 // Returns true when this call flipped a working connection to broken, so the
@@ -340,6 +359,7 @@ async function errorDetail(res) {
 // Throws EmailConnectionError; err.reconnect says whether the builder needs to
 // connect again (revoked / permission removed) or it was a passing failure.
 async function sendViaConnection(conn, mail) {
+  if (conn.provider === SMTP) return sendViaSmtp(conn, mail);
   const label = (PROVIDERS[conn.provider] || {}).label || 'Email';
   const raw = await buildMime(mail);
   let token = await accessToken(conn);
@@ -359,17 +379,224 @@ async function sendViaConnection(conn, mail) {
   throw new EmailConnectionError(label + ' refused the email: ' + detail, reconnect ? 'NEEDS_RECONNECT' : 'SEND_FAILED', { reconnect });
 }
 
+
+// ─── Any other mailbox: the builder's own SMTP login ──────────────────────────
+
+const SMTP_PORTS = [465, 587, 2525, 25];
+const MICROSOFT_DOMAINS = new Set(['outlook.com', 'outlook.co.uk', 'hotmail.com', 'hotmail.co.uk', 'live.com', 'live.co.uk', 'msn.com', 'windowslive.com']);
+const MICROSOFT_MESSAGE = 'Microsoft (Outlook, Hotmail and Microsoft 365) no longer lets apps send with a password. Use "Connect Outlook" instead.';
+
+// By the address itself, then by where the domain's mail goes (MX).
+const SMTP_PRESETS = [
+  { name: 'Gmail', host: 'smtp.gmail.com', port: 465, domains: ['gmail.com', 'googlemail.com'], mx: ['google.com', 'googlemail.com'], appPassword: 'https://myaccount.google.com/apppasswords', savesSent: true },
+  { name: 'iCloud Mail', host: 'smtp.mail.me.com', port: 587, domains: ['icloud.com', 'me.com', 'mac.com'], mx: ['icloud.com'], appPassword: 'https://account.apple.com/account/manage' },
+  { name: 'Yahoo Mail', host: 'smtp.mail.yahoo.com', port: 465, domains: ['yahoo.com', 'yahoo.co.uk', 'ymail.com', 'rocketmail.com'], mx: ['yahoodns.net'], appPassword: 'https://login.yahoo.com/account/security' },
+  { name: 'AOL Mail', host: 'smtp.aol.com', port: 465, domains: ['aol.com', 'aol.co.uk', 'aim.com'], appPassword: 'https://login.aol.com/account/security' },
+  { name: 'BT Mail', host: 'mail.btinternet.com', port: 465, domains: ['btinternet.com', 'btopenworld.com', 'talk21.com'] },
+  { name: 'Virgin Media Mail', host: 'smtp.virginmedia.com', port: 465, domains: ['virginmedia.com', 'ntlworld.com', 'blueyonder.co.uk', 'virgin.net'] },
+  { name: 'Zoho Mail', host: 'smtp.zoho.eu', port: 465, domains: ['zoho.eu', 'zohomail.eu'], mx: ['zoho.eu'] },
+  { name: 'Zoho Mail', host: 'smtp.zoho.com', port: 465, domains: ['zoho.com', 'zohomail.com'], mx: ['zoho.com'] },
+  { name: 'Fastmail', host: 'smtp.fastmail.com', port: 465, domains: ['fastmail.com', 'fastmail.fm'], mx: ['messagingengine.com'], appPassword: 'https://app.fastmail.com/settings/security/apps' },
+  { name: 'IONOS', host: 'smtp.ionos.co.uk', port: 465, mx: ['ionos.co.uk'] },
+  { name: 'IONOS', host: 'smtp.ionos.com', port: 465, mx: ['ionos.com', 'ionos.de'] },
+  { name: 'GoDaddy', host: 'smtpout.secureserver.net', port: 465, mx: ['secureserver.net'] },
+  { name: 'Hostinger', host: 'smtp.hostinger.com', port: 465, mx: ['hostinger.com'] },
+];
+
+// Tests swap DNS and allow a local server; nothing else touches these.
+const hooks = { resolveMx: (d) => dns.promises.resolveMx(d), lookup: (h) => dns.promises.lookup(h, { all: true }), allowPrivate: false };
+
+function withTimeout(promise, ms) {
+  let t;
+  return Promise.race([promise, new Promise((_, reject) => { t = setTimeout(() => reject(Object.assign(new Error('timed out'), { code: 'ETIMEOUT' })), ms); })])
+    .finally(() => clearTimeout(t));
+}
+
+function under(host, suffix) {
+  const h = String(host || '').toLowerCase().replace(/\.$/, '');
+  return h === suffix || h.endsWith('.' + suffix);
+}
+
+function domainOf(email) {
+  return String(email || '').split('@').pop().trim().toLowerCase();
+}
+
+// What we know about sending from this address: a preset, Microsoft, or a guess.
+async function detectSmtp(email) {
+  const domain = domainOf(email);
+  if (!domain || !domain.includes('.')) return { name: null, host: '', port: 465, guessed: true };
+  if (MICROSOFT_DOMAINS.has(domain)) return { microsoft: true, name: 'Outlook' };
+  let preset = SMTP_PRESETS.find((p) => (p.domains || []).includes(domain));
+  if (!preset) {
+    let mx = [];
+    try { mx = (await withTimeout(hooks.resolveMx(domain), 4000)).sort((a, b) => a.priority - b.priority).map((r) => r.exchange); } catch (e) { mx = []; }
+    if (mx.some((h) => under(h, 'protection.outlook.com') || under(h, 'outlook.com'))) return { microsoft: true, name: 'Microsoft 365' };
+    preset = SMTP_PRESETS.find((p) => (p.mx || []).some((m) => mx.some((h) => under(h, m))));
+  }
+  if (preset) return { name: preset.name, host: preset.host, port: preset.port, app_password: preset.appPassword || null, guessed: false };
+  // Most web hosts (cPanel, Plesk) answer at mail.<domain>.
+  return { name: null, host: 'mail.' + domain, port: 465, guessed: true };
+}
+
+const blocked = new net.BlockList();
+for (const [a, p] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['224.0.0.0', 3]]) blocked.addSubnet(a, p, 'ipv4');
+for (const [a, p] of [['::', 127], ['fc00::', 7], ['fe80::', 10], ['64:ff9b::', 96]]) blocked.addSubnet(a, p, 'ipv6');
+function isPrivateAddress(ip) {
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
+  if (mapped) return blocked.check(mapped[1], 'ipv4');
+  return blocked.check(ip, net.isIPv6(ip) ? 'ipv6' : 'ipv4');
+}
+
+// The server's public address, looked up once and used for the connection
+// (so a name that changes to an internal address between check and use
+// cannot reach inside the network). TLS still checks the certificate against
+// the name.
+async function publicAddress(host) {
+  const h = String(host || '').trim().toLowerCase();
+  if (!/^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(h)) {
+    throw new EmailConnectionError('That mail server name does not look right (e.g. smtp.example.co.uk).', 'BAD_HOST');
+  }
+  let found = [];
+  try { found = await withTimeout(hooks.lookup(h), 5000); } catch (e) { found = []; }
+  if (!found.length) throw new EmailConnectionError('Could not find the mail server ' + h + '. Check the server name.', 'NO_CONNECTION');
+  const usable = found.filter((a) => hooks.allowPrivate || !isPrivateAddress(a.address));
+  if (!usable.length) throw new EmailConnectionError('That mail server is not on the public internet.', 'BAD_HOST');
+  return (usable.find((a) => a.family === 4) || usable[0]).address;
+}
+
+function smtpTransport(creds, address) {
+  return nodemailer.createTransport({
+    host: address,
+    port: creds.port,
+    secure: creds.port === 465,
+    requireTLS: creds.port !== 465, // never send the password unencrypted
+    auth: { user: creds.user, pass: creds.pass },
+    tls: { servername: creds.host, minVersion: 'TLSv1.2' },
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 30000,
+  });
+}
+
+function smtpError(err, creds, detected = {}) {
+  const where = creds.name || creds.host;
+  const code = String((err && err.code) || '');
+  const said = String((err && (err.response || err.message)) || '').replace(/\s+/g, ' ').slice(0, 200);
+  if (code === 'EAUTH' || err.responseCode === 534 || err.responseCode === 535) {
+    const appPw = detected.app_password || (SMTP_PRESETS.find((p) => p.host === creds.host) || {}).appPassword;
+    const e = new EmailConnectionError(
+      appPw
+        ? where + ' turned down the password. It needs an app password — a special password just for AI QS, not the one you sign in with.'
+        : where + ' turned down that email address and password.' + (/app.?specific|application.?specific/i.test(said) ? ' It wants an app password.' : ''),
+      'AUTH_FAILED',
+      { reconnect: true }
+    );
+    e.help = appPw || null;
+    return e;
+  }
+  if (/^(ETIMEDOUT|ETIMEOUT|ECONNECTION|ECONNREFUSED|ECONNRESET|ESOCKET|EDNS|ENOTFOUND|EHOSTUNREACH|ENETUNREACH)$/.test(code)) {
+    return new EmailConnectionError('Could not connect to ' + creds.host + ' on port ' + creds.port + '. Check the server settings (your email provider lists them).', 'NO_CONNECTION');
+  }
+  if (code === 'ETLS' || /certificate|TLS|SSL/i.test(said)) {
+    return new EmailConnectionError(creds.host + ' did not offer a secure connection on port ' + creds.port + '. Try port ' + (creds.port === 465 ? 587 : 465) + '.', 'NO_TLS');
+  }
+  return new EmailConnectionError(where + ' refused the email: ' + (said || code || 'unknown error'), 'SEND_FAILED');
+}
+
+function readSmtp(conn) {
+  try {
+    const c = JSON.parse(unseal(conn.refresh_token));
+    if (c && c.host && c.port && c.user && c.pass) return c;
+  } catch (e) { /* fall through */ }
+  throw new EmailConnectionError('Stored email login could not be read.', 'UNREADABLE', { reconnect: true });
+}
+
+// Checks the login with the server, then saves it (sealed). Throws
+// EmailConnectionError (code, message, help) for the form to show.
+async function connectSmtp(userId, input = {}) {
+  const email = String(input.email || '').trim().toLowerCase().slice(0, 160);
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new EmailConnectionError('Enter the email address you want to send from.', 'BAD_EMAIL');
+  const pass = String(input.password || '');
+  if (!pass.trim() || pass.length > 256) throw new EmailConnectionError('Enter the password for ' + email + '.', 'NO_PASSWORD');
+  if (!tokenKey()) throw new EmailConnectionError('No encryption key is set on the server.', 'NO_KEY');
+  const detected = await detectSmtp(email);
+  const manualHost = String(input.host || '').trim().toLowerCase();
+  if (detected.microsoft && !manualHost) {
+    const e = new EmailConnectionError(MICROSOFT_MESSAGE, 'USE_MICROSOFT');
+    e.microsoft = true;
+    throw e;
+  }
+  const host = manualHost || detected.host;
+  const port = input.port ? Number(input.port) : detected.port;
+  if (!SMTP_PORTS.includes(port)) throw new EmailConnectionError('Use port 465 or 587 — your email provider says which.', 'BAD_PORT');
+  const user = String(input.username || '').trim().slice(0, 160) || email;
+  const preset = SMTP_PRESETS.find((p) => p.host === host);
+  const creds = { host, port, user, pass, name: (preset && preset.name) || (manualHost ? null : detected.name) || null };
+
+  const address = await publicAddress(host);
+  const transport = smtpTransport(creds, address);
+  try {
+    await transport.verify();
+  } catch (err) {
+    throw smtpError(err, creds, detected);
+  } finally {
+    if (transport.close) transport.close();
+  }
+
+  db.prepare(`
+    INSERT INTO email_connections (user_id, provider, email, refresh_token, access_token, token_expiry, status, last_error, connected_at, updated_at)
+    VALUES (?, 'smtp', ?, ?, NULL, NULL, 'active', NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+    ON CONFLICT(user_id) DO UPDATE SET
+      provider = 'smtp', email = excluded.email,
+      refresh_token = excluded.refresh_token, access_token = NULL,
+      token_expiry = NULL, status = 'active', last_error = NULL,
+      connected_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+  `).run(userId, email, seal(JSON.stringify(creds)));
+  return { provider: SMTP, email, name: creds.name, host: creds.host };
+}
+
+async function sendViaSmtp(conn, mail) {
+  const creds = readSmtp(conn);
+  const address = await publicAddress(creds.host);
+  const transport = smtpTransport(creds, address);
+  try {
+    await transport.sendMail(mail);
+  } catch (err) {
+    throw smtpError(err, creds);
+  } finally {
+    if (transport.close) transport.close();
+  }
+  db.prepare('UPDATE email_connections SET last_sent_at = CURRENT_TIMESTAMP WHERE user_id = ?').run(conn.user_id);
+}
+
+// The name the builder knows the mailbox by ('Gmail', 'iCloud Mail', or the
+// server), and whether their provider keeps a copy in Sent.
+function smtpSummary(row) {
+  try {
+    const c = JSON.parse(unseal(row.refresh_token));
+    const preset = SMTP_PRESETS.find((p) => p.host === c.host) || {};
+    return { label: c.name || c.host, host: c.host, saves_sent: !!preset.savesSent };
+  } catch (e) {
+    return { label: 'your email', host: null, saves_sent: false };
+  }
+}
+
 // ─── Status / disconnect ──────────────────────────────────────────────────────
 
 function status(userId) {
   const row = getConnection(userId);
   const providers = {};
   for (const [key, p] of Object.entries(PROVIDERS)) providers[key] = { label: p.label, configured: isConfigured(key) };
+  // Needs nothing set up beyond the key the tokens are sealed with.
+  providers[SMTP] = { label: 'Other email', configured: !!tokenKey() };
+  const smtp = row && row.provider === SMTP ? smtpSummary(row) : null;
   return {
     providers,
     connection: row ? {
       provider: row.provider,
-      label: (PROVIDERS[row.provider] || {}).label || row.provider,
+      label: smtp ? smtp.label : (PROVIDERS[row.provider] || {}).label || row.provider,
+      server: smtp ? smtp.host : null,
+      saves_sent: smtp ? smtp.saves_sent : true,
       email: row.email,
       status: row.status,
       last_error: row.last_error || null,
@@ -401,8 +628,12 @@ async function disconnect(userId) {
 module.exports = {
   PROVIDERS,
   EmailConnectionError,
+  SMTP,
   isProvider,
+  isSender,
   isConfigured,
+  detectSmtp,
+  connectSmtp,
   redirectUri,
   newVerifier,
   challengeFor,
@@ -418,4 +649,6 @@ module.exports = {
   // exposed for tests
   _seal: seal,
   _unseal: unseal,
+  _hooks: hooks,
+  _isPrivateAddress: isPrivateAddress,
 };

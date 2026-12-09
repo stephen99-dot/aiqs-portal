@@ -7,7 +7,7 @@ import {
   SunIcon, MoonIcon, LogOutIcon, MenuIcon, XIcon,
   UploadIcon, SettingsIcon,
   InboxIcon, FolderIcon, MapPinIcon, BellIcon,
-  MicIcon, PoundIcon, CameraIcon, SparklesIcon, PlayIcon, PackageIcon,
+  MicIcon, PoundIcon, FilePenIcon, CameraIcon, SparklesIcon, PlayIcon, PackageIcon,
 } from './Icons';
 import { Badge } from '../ui';
 import NotificationBell from './NotificationBell';
@@ -18,6 +18,7 @@ import TrustpilotPopup from './TrustpilotPopup';
 import BlackFridayPopup from './BlackFriday';
 import OutageNotice, { outageNoticeDue, OUTAGE_OPEN_EVENT } from './OutageNotice';
 import WhatsNew, { WHATS_NEW_OPEN_EVENT, openWhatsNew } from './WhatsNew';
+import { EmailConnectReturn } from './EmailSenderCard';
 import { CountryPromptModal, CountrySettingsModal, useCountries } from './CountryPicker';
 import DeleteAccountModal from './DeleteAccountModal';
 import { selectionChanged } from '../native/haptics';
@@ -148,6 +149,8 @@ export default function Layout() {
     { path: '/submit-drawings', label: 'Submit Drawings', Icon: UploadIcon },
     { path: '/dashboard', label: 'My Projects', Icon: NewProjectIcon },
     { path: '/estimates', label: 'Estimates', Icon: PoundIcon, maxOnly: true },
+    // Contracts sent from estimates: signed online, the signed copies kept.
+    { path: '/contracts', label: 'Contracts', Icon: FilePenIcon, maxOnly: true },
     // Live merchant prices: what MAX costs every estimate's materials at.
     { path: '/materials', label: 'Material prices', Icon: PackageIcon, maxOnly: true, badge: 'Live' },
     // Jobs: the New job flow, the rooms scanned on site and the price from MAX.
@@ -207,7 +210,7 @@ export default function Layout() {
             { path: '/chat', label: 'Chat', Icon: ChatIcon },
           ]);
   const bottomNavRoutes = [
-    '/dashboard', '/submit-drawings', '/estimates', '/materials', '/surveys', '/learn',
+    '/dashboard', '/submit-drawings', '/estimates', '/contracts', '/materials', '/surveys', '/learn',
     '/my-rates', '/ai-memory', '/branding',
     '/admin', '/admin/users', '/admin/submissions',
   ];
@@ -487,6 +490,7 @@ export default function Layout() {
 
       {/* What's new in MAX — once per account per release, and from the menu. */}
       <WhatsNew open={whatsNewOpen && !outageOpen} auto={whatsNewAuto} onClose={() => setWhatsNewOpen(false)} />
+      <EmailConnectReturn />
 
       {/* Trustpilot review ask — every non-admin user, once. */}
       {!isAdmin && !popupsHeld && <TrustpilotPopup />}

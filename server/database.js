@@ -1438,6 +1438,15 @@ try {
   // When this account last connected or synced with AI Trades Pilot, so the
   // contract screen can say whether a signed contract will go across.
   if (!userCols.includes('partner_seen_at')) db.exec('ALTER TABLE users ADD COLUMN partner_seen_at DATETIME');
+  const contractCols = db.prepare('PRAGMA table_info(contracts)').all().map((c) => c.name);
+  // A signature drawn with a finger or mouse: JSON strokes in a 1000×400 box
+  // (contractRoutes.readDrawing). Typed signatures leave it empty.
+  if (!contractCols.includes('client_signature_drawing')) db.exec('ALTER TABLE contracts ADD COLUMN client_signature_drawing TEXT');
+  // The exact PDF made when the client signed, kept on the data disk, and its
+  // SHA-256 — what is served as "the signed copy" from then on.
+  if (!contractCols.includes('signed_pdf_file')) db.exec('ALTER TABLE contracts ADD COLUMN signed_pdf_file TEXT');
+  if (!contractCols.includes('signed_pdf_hash')) db.exec('ALTER TABLE contracts ADD COLUMN signed_pdf_hash TEXT');
+  if (!contractCols.includes('signed_pdf_stored_at')) db.exec('ALTER TABLE contracts ADD COLUMN signed_pdf_stored_at DATETIME');
 } catch (err) {
   console.log('contract tables:', err.message);
 }

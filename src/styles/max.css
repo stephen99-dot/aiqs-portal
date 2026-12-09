@@ -198,6 +198,9 @@
 
 /* ═══ Estimate page ═══════════════════════════════════════════════════════ */
 .est-head { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+.est-head__addr { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+/* A wide screen: job, site, customer and email on one row. */
+@media (min-width: 1500px) { .page--wide .est-head { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .est-head .ui-field { margin: 0; }
 .est-head__full { grid-column: 1 / -1; }
 .est-verdict { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: 12px; margin-bottom: 16px; border: 1px solid var(--warning); background: var(--warning-bg); color: var(--text-primary); font-size: 0.9rem; line-height: 1.5; flex-wrap: wrap; }
@@ -213,6 +216,14 @@
 .est-table input.est-in { width: 100%; min-width: 60px; font: inherit; font-size: 0.88rem; color: var(--text-primary); background: var(--bg-input); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; outline: none; }
 .est-table input.est-in:focus { border-color: var(--accent); }
 .est-table input.est-in.num { text-align: right; font-family: var(--font-mono); }
+.est-table__item { width: 46%; }
+/* A wide screen: the numbers keep a sensible width and the item gets the rest. */
+@media (min-width: 1400px) {
+  .est-table__item { width: auto; }
+  .est-table__qty { width: 110px; }
+  .est-table__unit { width: 130px; }
+  .est-table__rate, .est-table__total { width: 150px; }
+}
 .est-item { font-weight: 700; }
 .est-desc { color: var(--text-secondary); font-size: 0.8rem; margin-top: 2px; line-height: 1.4; }
 .est-src { display: inline-block; margin-top: 4px; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; border-radius: 6px; padding: 2px 6px; background: var(--bg-primary); color: var(--text-muted); border: 1px solid var(--border); }
@@ -234,11 +245,17 @@
 .est-meta ul { margin: 0; padding-left: 18px; font-size: 0.88rem; color: var(--text-secondary); line-height: 1.55; }
 .est-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .est-sticky { position: sticky; bottom: 0; z-index: 5; background: var(--bg-card); border-top: 1px solid var(--border); padding: 10px 0 calc(10px + var(--safe-bottom)); margin-top: 16px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: flex-end; }
-.est-sticky__total { margin-right: auto; font-size: 0.88rem; color: var(--text-secondary); }
-.est-sticky__total strong { font-family: var(--font-mono); color: var(--text-primary); font-size: 1rem; }
+/* The buttons move as one group: beside the total when they fit, on their own
+   row when they don't (iPad portrait), never split or squeezing a price. */
+.est-sticky__total { margin-right: auto; font-size: 0.88rem; color: var(--text-secondary); flex: 1 1 180px; min-width: 0; line-height: 1.5; }
+.est-sticky__total strong { font-family: var(--font-mono); color: var(--text-primary); font-size: 1rem; white-space: nowrap; }
+.est-sticky__actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: flex-end; margin-left: auto; }
+.est-sticky__actions .ui-btn { white-space: nowrap; }
+.est-sticky__actions:empty { display: none; }
 @media (max-width: 760px) {
   .est-head { grid-template-columns: minmax(0, 1fr); }
   .est-totals { max-width: none; }
+  .est-sticky__actions { flex: 1 1 100%; }
   .est-sticky .ui-btn { flex: 1 1 auto; }
 }
 

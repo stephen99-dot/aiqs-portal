@@ -126,12 +126,24 @@ function jurisdictionForPostcode(text) {
   return 'EW';
 }
 
+// Where the work is: the estimate's site address, else the client's own
+// address (most domestic work is at the client's home). The contract editor
+// shows which, and the builder can type a different one.
+function siteOf(quote, client) {
+  const q = quote || {};
+  const c = client || {};
+  return clean(q.location || q.site_address || c.address, 400);
+}
+
 // ── Terms: fill gaps with defaults, coerce types, cap lengths ────────────────
 function normaliseTerms(raw) {
   const t = { ...DEFAULT_TERMS, ...(raw && typeof raw === 'object' ? raw : {}) };
   const out = {
     client_type: CLIENT_TYPES[t.client_type] ? t.client_type : 'homeowner',
     jurisdiction: JURISDICTIONS[t.jurisdiction] ? t.jurisdiction : 'EW',
+    // true once the builder picks the law by hand; until then it follows the
+    // site's postcode (contractRoutes.js).
+    jurisdiction_set: t.jurisdiction_set === true,
     start_text: oneLine(t.start_text, 160),
     duration_text: oneLine(t.duration_text, 160),
     working_hours: oneLine(t.working_hours, 160) || DEFAULT_TERMS.working_hours,
@@ -246,7 +258,7 @@ function validate({ profile, terms, client, quote }) {
   if (!C.email) errors.push({ field: 'client.email', message: 'Add the client\'s email — the signed contract and the cancellation notice are sent there.' });
   else if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(C.email)) errors.push({ field: 'client.email', message: 'That client email does not look right.' });
   if (T.client_type === 'business' && !C.company) warnings.push({ field: 'client.company', message: 'Add the client\'s company or organisation name, so the contract is with the business, not the person.' });
-  if (!quote || !clean(quote.location || quote.site_address)) errors.push({ field: 'site', message: 'Add the site address on the estimate.' });
+  if (!quote || !siteOf(quote, C)) errors.push({ field: 'site', message: 'Add the address where the work is.' });
 
   // The money.
   if (!(total > 0)) errors.push({ field: 'price', message: 'The estimate has no total yet.' });
@@ -291,7 +303,7 @@ function build({ profile, terms, client, quote, lines, number, issuedAt }) {
   const sched = paymentSchedule(T, total);
   const trader = P.trading_name && P.trading_name !== P.legal_name ? P.legal_name + ' trading as ' + P.trading_name : P.legal_name;
   const traderShort = P.trading_name || P.legal_name;
-  const site = clean(quote.location || quote.site_address, 400);
+  const site = siteOf(quote, C);
   const clientName = T.client_type === 'business' && C.company ? C.company + (C.name ? ' (contact: ' + C.name + ')' : '') : C.name;
   const contactLine = [P.address.replace(/\n+/g, ', '), P.phone, P.email].filter(Boolean).join(' · ');
 
@@ -554,6 +566,6 @@ function builderNotes(doc) {
 
 module.exports = {
   TEMPLATE_VERSION, CLIENT_TYPES, JURISDICTIONS, BUSINESS_TYPES, BUILDING_CONTROL, DEFAULT_TERMS,
-  normaliseTerms, normaliseProfile, normaliseClient, paymentSchedule, jurisdictionForPostcode,
+  normaliseTerms, normaliseProfile, normaliseClient, paymentSchedule, jurisdictionForPostcode, siteOf,
   validate, build, hashDocument, canonical, builderNotes, money,
 };

@@ -40,7 +40,32 @@ const EVENT_LABELS = {
   signed: 'Signed by the client', early_start: 'Client asked for work to start within the 14-day cancellation period',
   no_early_start: 'Client chose for work to start after the 14-day cancellation period', edited: 'Changed by the builder',
   cancelled: 'Cancelled', void: 'Withdrawn', emailed: 'Signed copy emailed', aitp: 'Sent to AI Trades Pilot',
+  stored: 'Signed copy kept', store_failed: 'Signed copy not kept',
 };
+
+// A drawn signature (strokes of x,y pairs, already checked by the caller),
+// scaled to fit the box and drawn as lines — no image to decode.
+function drawStrokes(pdf, strokes, x, y, w, h, colour) {
+  let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
+  for (const s of strokes) for (let i = 0; i < s.length; i += 2) {
+    minX = Math.min(minX, s[i]); maxX = Math.max(maxX, s[i]);
+    minY = Math.min(minY, s[i + 1]); maxY = Math.max(maxY, s[i + 1]);
+  }
+  if (!Number.isFinite(minX)) return;
+  const bw = Math.max(maxX - minX, 1);
+  const bh = Math.max(maxY - minY, 1);
+  const k = Math.min(w / bw, h / bh);
+  const ox = x;
+  const oy = y + (h - bh * k) / 2;
+  pdf.save().lineWidth(1.1).lineCap('round').lineJoin('round').strokeColor(colour).fillColor(colour);
+  for (const s of strokes) {
+    if (s.length === 2) { pdf.circle(ox + (s[0] - minX) * k, oy + (s[1] - minY) * k, 0.7).fill(); continue; }
+    pdf.moveTo(ox + (s[0] - minX) * k, oy + (s[1] - minY) * k);
+    for (let i = 2; i < s.length; i += 2) pdf.lineTo(ox + (s[i] - minX) * k, oy + (s[i + 1] - minY) * k);
+    pdf.stroke();
+  }
+  pdf.restore();
+}
 
 function renderContractPdf({ doc: d, contract = {}, branding = {}, events = [] }) {
   return new Promise((resolve, reject) => {
@@ -195,9 +220,11 @@ function renderContractPdf({ doc: d, contract = {}, branding = {}, events = [] }
     ensure(110);
     const sy = pdf.y;
     const half = (W - 20) / 2;
-    const sigBlock = (x, who, name, signature, when, extra) => {
+    const drawing = Array.isArray(contract.client_signature_drawing) && contract.client_signature_drawing.length ? contract.client_signature_drawing : null;
+    const sigBlock = (x, who, name, signature, when, extra, strokes) => {
       pdf.fillColor(MUTED).font('Helvetica-Bold').fontSize(8).text(who.toUpperCase(), x, sy, { width: half });
-      pdf.fillColor(INK).font('Helvetica-Oblique').fontSize(16).text(signature || ' ', x, sy + 14, { width: half, height: 22, ellipsis: true });
+      if (strokes) drawStrokes(pdf, strokes, x + 2, sy + 11, half - 4, 27, INK);
+      else pdf.fillColor(INK).font('Helvetica-Oblique').fontSize(16).text(signature || ' ', x, sy + 14, { width: half, height: 22, ellipsis: true });
       pdf.save().moveTo(x, sy + 40).lineTo(x + half, sy + 40).lineWidth(0.6).strokeColor('#9CA3AF').stroke().restore();
       pdf.fillColor(INK).font('Helvetica').fontSize(8.5).text(name || 'Name: ____________________', x, sy + 45, { width: half })
         .text(when ? 'Date: ' + when : 'Date: ____________________', x, sy + 57, { width: half });
@@ -207,7 +234,8 @@ function renderContractPdf({ doc: d, contract = {}, branding = {}, events = [] }
     sigBlock(L, 'For ' + b.name, b.signatory + (b.signatory_role ? ', ' + b.signatory_role : ''), contract.builder_sign_name || null, contract.builder_signed_at ? ukDate(contract.builder_signed_at) : null);
     sigBlock(L + half + 20, 'Client — ' + d.parties.client.display, contract.client_sign_name || d.parties.client.name, contract.client_signature || null,
       contract.client_signed_at ? ukDateTime(contract.client_signed_at) : null,
-      contract.client_signed_at && d.applies.cancellation_rights ? (contract.early_start ? 'Asked for work to start within the 14-day cancellation period.' : 'Did not ask for work to start within the 14-day cancellation period.') : null);
+      contract.client_signed_at && d.applies.cancellation_rights ? (contract.early_start ? 'Asked for work to start within the 14-day cancellation period.' : 'Did not ask for work to start within the 14-day cancellation period.') : null,
+      contract.client_signed_at ? drawing : null);
     pdf.y = sy + 90;
 
     // ── Model cancellation form ──
@@ -229,7 +257,8 @@ function renderContractPdf({ doc: d, contract = {}, branding = {}, events = [] }
         ['Contract', (d.number || '') + ' — ' + (d.project_name || d.title)],
         ['Template', 'AI QS UK building contract ' + d.template + ' · ' + d.client_type_label + ' · ' + d.jurisdiction_name],
         ['Document fingerprint', (contract.doc_hash || '') + ' (SHA-256)'],
-        contract.client_signed_at ? ['Signed by', (contract.client_sign_name || '') + (contract.client_sign_email ? ' <' + contract.client_sign_email + '>' : '') + ', typed signature "' + (contract.client_signature || '') + '"'] : null,
+        contract.client_signed_at ? ['Signed by', (contract.client_sign_name || '') + (contract.client_sign_email ? ' <' + contract.client_sign_email + '>' : '')
+          + (drawing ? ', signature drawn on screen (' + drawing.length + ' stroke' + (drawing.length === 1 ? '' : 's') + ', ' + drawing.reduce((n, s) => n + s.length / 2, 0) + ' points)' : ', typed signature "' + (contract.client_signature || '') + '"')] : null,
         contract.client_signed_at ? ['Signed at', ukDateTime(contract.client_signed_at) + ' (UK time) from IP ' + (contract.client_ip || 'unknown')] : null,
         contract.client_user_agent ? ['Device', contract.client_user_agent.slice(0, 160)] : null,
       ].filter(Boolean);

@@ -142,7 +142,9 @@ From an estimate the builder makes a building contract, signs it and sends it; t
 reads it and signs online; the signed job goes into AI Trades Pilot when the builder uses it.
 
 - **Where:** the Contract card on an estimate → `/estimates/:id/contract` (editor, live
-  preview, checks). The client's link is `/c/:token` (public, no account, the builder's colours).
+  preview, checks). Every contract, with its status, the client's signature and the signed
+  PDF, is on `/contracts` (nav: Contracts). The client's link is `/c/:token` (public, no
+  account, the builder's colours).
 - **The terms (`server/contractTerms.js`)** are a pure engine, template `2026-12`. The wording
   follows the client type and the law that applies (England and Wales, Scotland, Northern
   Ireland, set from the site postcode):
@@ -165,10 +167,16 @@ reads it and signs online; the signed job goes into AI Trades Pilot when the bui
   account, branding and Office in a Box settings.
 - **Signing:** sending freezes the document and stores its SHA-256 (`doc_hash`). The client
   must sign the exact version they were shown; editing a sent contract returns it to draft
-  and the link says it is being updated until it is sent again. On signing, the estimate is
-  accepted and locked, the job is made, a PDF (`server/contractPdf.js`, with a signing
-  certificate and the audit trail from `contract_events`) is emailed to both sides, and the
-  client can cancel from the same link until the end of the 14th day.
+  and the link says it is being updated until it is sent again. The client signs by drawing
+  (finger, mouse or stylus — kept as vector strokes in a 1000×400 box,
+  `client_signature_drawing`, checked by `readDrawing()` and drawn into the PDF as lines) or
+  by typing their name. On signing, the estimate is accepted and locked, the job is made, and
+  the PDF (`server/contractPdf.js`, with a signing certificate and the audit trail from
+  `contract_events`) is made once, kept on the data disk at `contracts/<user>/<id>-signed.pdf`
+  with its SHA-256 (`signed_pdf_hash`), and those same bytes are emailed to both sides. Every
+  later download of a signed contract (builder, client, AI Trades Pilot) is that kept file,
+  served only while it still matches its fingerprint (otherwise the PDF is made afresh from
+  the record). The client can cancel from the same link until the end of the 14th day.
 - **AI Trades Pilot:** `GET /api/partner/contracts` lists signed and cancelled contracts with
   their lines and payments, `GET /api/partner/contracts/:id/pdf` gives the signed PDF and
   `POST /api/partner/contracts/:id/ack` records the job it became. After a signature or a
@@ -177,9 +185,21 @@ reads it and signs online; the signed job goes into AI Trades Pilot when the bui
   for accounts that have linked; Trades Pilot also checks on its own.
 - **Not legal advice:** the template is written to UK law as at December 2026; the editor
   says so and suggests a solicitor for unusual or large jobs.
+- **Where the work is:** the estimate's site address (`quotes.location`); when the estimate
+  has none, the client's address ("At the client's address" is ticked in the editor).
+  Unticking it and typing another address saves it on the estimate. The law follows the
+  site's postcode until the builder picks one by hand (`terms.jurisdiction_set`).
+- **Address finder** (`server/addressLookup.js`, `GET /api/address/lookup?postcode=`,
+  `src/components/AddressFinder.js`) on the client's address, the site and the estimate's
+  site address: type a postcode, pick the house. The house list needs
+  `IDEAL_POSTCODES_API_KEY` (ideal-postcodes.co.uk, paid per lookup; results are cached for
+  a day). Without a key, or when its credit runs out, postcodes.io (free) still checks the
+  postcode and gives the town, country and law, and the builder types the street.
+- **Sending from the builder's own email:** the editor shows "From … · Change" before sending;
+  any mailbox can be connected there (see `docs/EMAIL_CONNECTION.md`).
 
 Routes: `server/contractRoutes.js` (`/api/contracts`, `/api/public/contracts`). Tests:
-`server/contracts.test.js`.
+`server/contracts.test.js`, `server/addressLookup.test.js`.
 
 ## What's new popup
 

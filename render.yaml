@@ -40,6 +40,10 @@ services:
         sync: false
       - key: EMAIL_TOKEN_KEY
         sync: false
+      # Address finder: the list of houses at a postcode (ideal-postcodes.co.uk,
+      # paid per lookup). Optional: without it the postcode still gives the town and the law.
+      - key: IDEAL_POSTCODES_API_KEY
+        sync: false
       # iOS app — push notifications (docs/IOS_APP.md §9). All optional: with
       # none set the app still works and customers still get the emails.
       - key: APPLE_TEAM_ID

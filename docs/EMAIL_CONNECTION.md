@@ -10,11 +10,22 @@ their **own** mailbox instead of the shared AI QS account.
 | Sent folder | The shared account's | The builder's own |
 | Daily sending limit | Shared by every builder | The builder's own Gmail / Outlook limit |
 
-The builder connects on **Branding → Sending email** (`/branding`), sends
-themselves a test, and from then on every builder-branded email uses their
-mailbox. The estimate send dialog shows which address an email will come from.
+Three ways to connect:
 
-Code: `server/emailConnection.js` (OAuth, token storage, sending),
+* **Gmail / Google Workspace** and **Outlook / Microsoft 365**: one-click
+  sign-in (OAuth), once the portal's Google / Microsoft apps are set up (below).
+* **Any other mailbox** (iCloud, Yahoo, AOL, BT, Virgin Media, Zoho, Fastmail,
+  their own domain at IONOS / GoDaddy / Hostinger / cPanel hosting, or Gmail
+  with an app password): the builder types the address and password. Works
+  with no setup on our side. See "Other email (SMTP)" below.
+
+The builder connects on **Branding → Sending email** (`/branding`), or right
+where they send: the estimate send dialog and the contract editor show
+"From … · Change", which opens the same card in place. They can send
+themselves a test, and from then on every builder-branded email uses their
+mailbox.
+
+Code: `server/emailConnection.js` (OAuth, SMTP, token storage, sending),
 `server/emailConnectionRoutes.js` (`/api/email-connection/*`),
 `server/mailer.js` (picks the route), `src/components/EmailSenderCard.js`.
 
@@ -36,8 +47,8 @@ builder gets **one** email asking them to reconnect, and the Branding page shows
 a Reconnect button. Rate limits and outages are treated as passing failures:
 that one email falls back and the connection stays on.
 
-`mail_log.sent_via` records the route for every send: `google`, `microsoft` or
-`shared`. A fallback is logged with the reason in `mail_log.error`.
+`mail_log.sent_via` records the route for every send: `google`, `microsoft`,
+`smtp` or `shared`. A fallback is logged with the reason in `mail_log.error`.
 
 ## Security
 
@@ -54,6 +65,40 @@ that one email falls back and the connection stays on.
 * **Disconnect** deletes the tokens and revokes the grant at Google. Microsoft
   has no per-app revoke API; the builder can remove "AI QS" at
   account.microsoft.com → Privacy → Apps and services.
+
+## Other email (SMTP)
+
+`POST /api/email-connection/smtp {email, password, host?, port?, username?}`.
+
+* **The server is found from the address.** Known providers by domain
+  (gmail.com, icloud.com, yahoo.co.uk, btinternet.com, virginmedia.com…), then
+  by the domain's MX records (Google Workspace, IONOS, GoDaddy, Hostinger,
+  Zoho, Fastmail). Anything else is tried at `mail.<domain>` on 465, and the
+  builder can type the server, port and username under "Change server
+  settings". `GET /api/email-connection/smtp/detect?email=` gives the form its
+  hints before they type a password.
+* **App passwords.** Gmail, iCloud, Yahoo, AOL and Fastmail refuse the normal
+  password; the form says so and links to the page that makes one.
+* **Microsoft is refused** (outlook.com, hotmail, live, and any domain whose MX
+  is Microsoft 365): Microsoft has switched off password sign-in for sending
+  (SMTP AUTH basic auth). The form points them to Connect Outlook instead.
+* **The login is checked before it is saved** (`transporter.verify()`), and a
+  wrong password, an unreachable server or a server without TLS is explained
+  in plain words. Nothing is stored until it works.
+* **Stored like the tokens:** `email_connections.provider = 'smtp'`, the
+  server and login sealed with AES-256-GCM in `refresh_token`. The password is
+  never sent back to the browser.
+* **Only public servers, only over TLS.** The server name is looked up once,
+  private, loopback, link-local and CGNAT addresses are refused, and the
+  connection goes to the address that was checked (TLS still checks the
+  certificate against the name). Port 465 is TLS from the start; 587, 2525 and
+  25 must upgrade with STARTTLS before the password is sent. Connect attempts
+  are rate-limited (8 per 10 minutes).
+* **When the password changes**, the send falls back to the shared account and
+  the builder is asked once to reconnect, as for Gmail / Outlook.
+* **Sent folder:** Gmail files SMTP mail in Sent; most other providers don't,
+  so the card only promises a Sent copy for Gmail.
+* It works inside the iOS / Android app too (no browser sign-in involved).
 
 ## Setting up Gmail / Google Workspace
 
@@ -112,7 +157,8 @@ set `GMAIL_CLIENT_ID` / `GMAIL_CLIENT_SECRET` instead.
 | `EMAIL_TOKEN_KEY` | Both (recommended) | 32+ random characters. Falls back to `JWT_SECRET` |
 | `PORTAL_BASE_URL` | Both | Already set; the redirect URIs are built from it |
 
-A provider's button only appears once its two variables are set.
+A provider's button only appears once its two variables are set. "Other email
+(SMTP)" needs nothing beyond the encryption key, so it is always offered.
 
 ## The iOS and Android app
 

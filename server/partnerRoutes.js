@@ -241,10 +241,8 @@ function createPartnerRouter({ db, outputsDir, logActivity = () => {}, getKey = 
     try {
       const c = linkedContract(req);
       if (!c) return res.status(404).json({ error: 'No signed contract with that id.' });
-      const { renderContractPdf } = require('./contractPdf');
-      const branding = db.prepare('SELECT * FROM user_branding WHERE user_id = ?').get(c.user_id) || {};
-      const events = db.prepare('SELECT event, actor, detail, ip, created_at FROM contract_events WHERE contract_id = ? ORDER BY id ASC').all(c.id);
-      const buf = await renderContractPdf({ doc: parse(c.document, {}), contract: c, branding, events });
+      // The copy kept when the client signed (the same file both were emailed).
+      const buf = await require('./contractRoutes').pdfFor(c, parse(c.document, {}));
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', 'attachment; filename="Contract ' + (c.number || '') + ' (signed).pdf"');
       res.end(buf);

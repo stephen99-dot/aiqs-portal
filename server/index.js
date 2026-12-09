@@ -150,6 +150,8 @@ app.use('/api/payment-schedules', paymentScheduleRoutes);
 app.use('/api/xero', require('./xeroRoutes'));
 // Connect your email — builders send client mail from their own Gmail / Outlook.
 app.use('/api/email-connection', require('./emailConnectionRoutes'));
+// Address finder: postcode → the addresses there (Ideal Postcodes when keyed), else town + law.
+app.use('/api/address', require('./addressLookup').router);
 // Wave 5: Documents & Compliance — fillable templates -> branded PDF.
 app.use('/api/documents', documentsRoutes);
 // AI Project Manager — deterministic alerts engine (Part A) + LLM-grounded Q&A (Part B).

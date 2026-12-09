@@ -19,7 +19,7 @@
 // Every send (sent / failed / manual) writes a mail_log row.
 //
 // Connect your email (emailConnection.js): when the builder has connected
-// their own Gmail or Outlook, builder-branded mail goes out through THAT
+// their own Gmail, Outlook or any other mailbox (SMTP), builder-branded mail goes out through THAT
 // mailbox — their address in "From", a copy in their Sent folder. Platform
 // mail (platform: true) always uses the shared SMTP account. If the connected
 // mailbox fails, the email is sent through the shared account instead so the
@@ -123,7 +123,7 @@ function notifyReconnect(userId, conn, reason) {
 //     attachments?: [{ filename, content }], replyTo?, platform?,
 //     connectedOnly? (true = never fall back to the shared account) }
 // Returns { ok, delivery: 'email' | 'manual', via?, from?, error? } — never throws.
-//   via: 'google' | 'microsoft' (the builder's own mailbox) | 'shared'
+//   via: 'google' | 'microsoft' | 'smtp' (the builder's own mailbox) | 'shared'
 async function sendMail(opts) {
   const { userId, type, to, subject } = opts;
   const platform = !!opts.platform;

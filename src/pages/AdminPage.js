@@ -1273,7 +1273,7 @@ export default function AdminPage() {
   const tabs = [{ key: 'overview', label: 'Overview' }, { key: 'max', label: 'MAX' }, { key: 'clients', label: 'Clients' }, { key: 'submissions', label: 'Submissions' }, { key: 'onboarding', label: 'Onboarding' }, { key: 'feedback', label: 'Feedback' }, { key: 'costs', label: 'Costs' }, { key: 'rates', label: 'Rate Libraries' }, { key: 'playbooks', label: 'Playbooks' }, { key: 'logs', label: 'Activity Log' }, { key: 'storage', label: 'Storage' }, { key: 'settings', label: 'Settings' }];
 
   return (
-    <div style={{ padding: '28px', maxWidth: 1100, margin: '0 auto' }}>
+    <div style={{ padding: '28px', maxWidth: 1440, margin: '0 auto' }}>
       <div style={{ marginBottom: 20 }}>
         <h1 style={{ fontSize: 26, fontWeight: 700, color: t.text, margin: 0 }}>Admin Panel</h1>
         <p style={{ fontSize: 13, color: t.textMuted, margin: '4px 0 0' }}>System configuration, rate management, and monitoring</p>

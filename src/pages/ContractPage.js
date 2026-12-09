@@ -6,7 +6,9 @@ import useIsMobile from '../utils/useIsMobile';
 import { Button, Card, Badge, PageHeader, Field, Input, Select, Textarea, Modal, SkeletonRows, useToast } from '../ui';
 import { SendIcon, DownloadIcon, CopyIcon, CheckCircleIcon, AlertTriangleIcon, InfoIcon, PlusIcon, TrashIcon, EditIcon, XCircleIcon, ClockIcon, BuildingIcon, HomeIcon, UserIcon, LinkIcon, ShieldCheckIcon } from '../components/Icons';
 import ContractDocument, { contractMoney } from '../components/contracts/ContractDocument';
+import { SignatureMark } from '../components/contracts/Signature';
 import { SendingFromNote } from '../components/EmailSenderCard';
+import AddressFinder from '../components/AddressFinder';
 import '../styles/contracts.css';
 
 // ═══ The contract for one estimate — /estimates/:id/contract ═════════════════
@@ -32,11 +34,12 @@ const BUSINESS_TYPES = { sole_trader: 'Sole trader', partnership: 'Partnership',
 const num = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : 0; };
 const when = (s) => (s ? new Date(/Z$|T/.test(s) ? s : String(s).replace(' ', 'T') + 'Z').toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
 const dayText = (ymd) => (ymd ? new Date(ymd + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }) : '');
-const EVENT_TEXT = { created: 'Drafted', sent: 'Signed by you and sent', resent: 'Sent again', edited: 'Changed after sending', viewed: 'Opened by the client', signed: 'Signed by the client', early_start: 'Client asked to start within the 14 days', no_early_start: 'Client chose to start after the 14 days', emailed: 'Signed copy emailed', cancelled: 'Cancelled', void: 'Withdrawn', aitp: 'Set up as a job in AI Trades Pilot' };
+const EVENT_TEXT = { created: 'Drafted', sent: 'Signed by you and sent', resent: 'Sent again', edited: 'Changed after sending', viewed: 'Opened by the client', signed: 'Signed by the client', early_start: 'Client asked to start within the 14 days', no_early_start: 'Client chose to start after the 14 days', emailed: 'Signed copy emailed', stored: 'Signed copy kept', store_failed: 'Signed copy not kept', cancelled: 'Cancelled', void: 'Withdrawn', aitp: 'Set up as a job in AI Trades Pilot' };
 
 const toRows = (payments) => (payments || []).map((p) => ({ label: p.label || '', mode: p.amount != null && p.pct == null ? 'amount' : 'pct', value: p.amount != null && p.pct == null ? p.amount : p.pct, due: p.due || 'milestone', milestone: p.milestone || '', date: p.date || '' }));
 const fromRows = (rows) => rows.map((r) => ({ label: r.label, due: r.due, milestone: r.milestone, date: r.date || null, ...(r.mode === 'amount' ? { amount: num(r.value) } : { pct: num(r.value) }) }));
 const lines = (a) => (Array.isArray(a) ? a.join('\n') : a || '');
+const sameAddress = (a, b) => String(a || '').toLowerCase().replace(/[^a-z0-9]/g, '') === String(b || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
 export default function ContractPage() {
   const { id } = useParams(); // the estimate
@@ -51,6 +54,9 @@ export default function ContractPage() {
   const [terms, setTerms] = useState(null);
   const [client, setClient] = useState(null);
   const [rows, setRows] = useState([]);
+  // Where the work is: the client's address unless they untick and type one.
+  const [sameSite, setSameSite] = useState(true);
+  const [site, setSite] = useState('');
   const [saveState, setSaveState] = useState('');
   const [unlocked, setUnlocked] = useState(false);
   const [prof, setProf] = useState(null);
@@ -83,6 +89,10 @@ export default function ContractPage() {
       const r = await refresh(c.id);
       setTerms(r.contract.terms);
       setClient(r.contract.client);
+      const loc = (r.quote && r.quote.location) || '';
+      const same = !loc.trim() || sameAddress(loc, r.contract.client.address);
+      setSameSite(same);
+      setSite(same ? '' : loc);
       setRows(toRows(r.contract.terms.payments));
       setSignName((p.profile && p.profile.signatory_name) || '');
       setLoadError('');
@@ -100,18 +110,23 @@ export default function ContractPage() {
     setSaveState('saving');
     timer.current = setTimeout(async () => {
       try {
-        await apiFetch('/contracts/' + contractId, { method: 'PUT', body: JSON.stringify({ terms: { ...terms, payments: fromRows(rows) }, client }) });
+        const saved = await apiFetch('/contracts/' + contractId, { method: 'PUT', body: JSON.stringify({ terms: { ...terms, payments: fromRows(rows) }, client, site: sameSite ? client.address || '' : site }) });
         dirty.current = false;
+        // The law follows the site's postcode until they pick it themselves.
+        const law = saved && saved.contract && saved.contract.terms.jurisdiction;
+        if (law) setTerms((t) => (t.jurisdiction_set || t.jurisdiction === law ? t : { ...t, jurisdiction: law }));
         await refresh(contractId);
         setUnlocked(false);
         setSaveState('saved');
       } catch (e) { setSaveState('error'); toast.error(e.message || 'Could not save.'); }
     }, 650);
     return () => clearTimeout(timer.current);
-  }, [terms, client, rows, contractId, refresh, toast]);
+  }, [terms, client, rows, site, sameSite, contractId, refresh, toast]);
 
   const setT = (patch) => { if (!editable) return; dirty.current = true; setTerms((t) => ({ ...t, ...patch })); };
   const setC = (patch) => { if (!editable) return; dirty.current = true; setClient((c) => ({ ...c, ...patch })); };
+  const setSiteText = (v) => { if (!editable) return; dirty.current = true; setSite(v); };
+  const toggleSameSite = (on) => { if (!editable) return; dirty.current = true; setSameSite(on); };
   const setRow = (i, patch) => { if (!editable) return; dirty.current = true; setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r))); };
   const addRow = () => { if (!editable) return; dirty.current = true; setRows((rs) => [...rs.slice(0, -1), { label: 'Stage payment', mode: 'pct', value: 0, due: 'milestone', milestone: '', date: '' }, ...rs.slice(-1)]); };
   const removeRow = (i) => { if (!editable) return; dirty.current = true; setRows((rs) => rs.filter((_, j) => j !== i)); };
@@ -172,8 +187,8 @@ export default function ContractPage() {
   const link = data && data.contract.path ? portalOrigin() + data.contract.path : '';
   const copyLink = async () => { try { await navigator.clipboard.writeText(link); toast.success('Link copied'); } catch (e) { window.prompt('Copy this link', link); } };
 
-  if (loadError) return <div className="page"><Card><Card.Body>{loadError} <Button variant="secondary" size="sm" to={'/estimates/' + id}>Back to the estimate</Button></Card.Body></Card></div>;
-  if (!data || !terms || !prof) return <div className="page"><SkeletonRows rows={8} /></div>;
+  if (loadError) return <div className="page page--wide"><Card><Card.Body>{loadError} <Button variant="secondary" size="sm" to={'/estimates/' + id}>Back to the estimate</Button></Card.Body></Card></div>;
+  if (!data || !terms || !prof) return <div className="page page--wide"><SkeletonRows rows={8} /></div>;
 
   const c = data.contract;
   const doc = data.document;
@@ -183,6 +198,8 @@ export default function ContractPage() {
   const errors = check.errors || [];
   const [statusText, statusTone] = STATUS[status] || [status, 'neutral'];
   const win = c.cancellation || {};
+  const signedAt = c.client_signed_at ? Date.parse(/Z$|T/.test(c.client_signed_at) ? c.client_signed_at : String(c.client_signed_at).replace(' ', 'T') + 'Z') : 0;
+  const recentlySigned = signedAt > 0 && Date.now() - signedAt < 10 * 60 * 1000;
 
   const preview = (
     <div className="ced__paper">
@@ -191,7 +208,7 @@ export default function ContractPage() {
   );
 
   return (
-    <div className="page ced" style={{ paddingBottom: 90 }}>
+    <div className="page page--wide ced" style={{ paddingBottom: 90 }}>
       <PageHeader
         back={{ to: '/estimates/' + id, label: (data.quote && data.quote.quote_number) || 'Estimate' }}
         kicker={'Contract ' + (c.number || '')}
@@ -222,9 +239,24 @@ export default function ContractPage() {
           <CheckCircleIcon size={18} color="var(--success)" />
           <div className="ced__state-text">
             <strong>Signed by {c.client_sign_name} on {when(c.client_signed_at)}.</strong>
+            {c.client_signature && (
+              <div className="ced__sigline">
+                {c.client_signature.drawing
+                  ? <SignatureMark strokes={c.client_signature.drawing} height={44} title={'Signature of ' + c.client_sign_name} />
+                  : <span className="ced__sigtyped">{c.client_signature.text}</span>}
+                <span className="ced__sigmeta">{c.client_signature.method === 'drawn' ? 'Drawn on screen' : 'Typed'}{c.client_sign_email ? ' · ' + c.client_sign_email : ''}</span>
+              </div>
+            )}
             {win.applies ? (win.open
               ? (c.early_start ? 'They asked you to start within the 14-day cancellation period. They can still cancel until the end of ' + dayText(win.last_day) + ', paying for work done up to then.' : 'Don\'t start work before ' + dayText(win.last_day) + ' — until then they can cancel and owe nothing.')
               : 'The 14-day cancellation period has ended.') : 'Business contract — no cancellation period.'}
+            <div className="ced__aitp">
+              {c.signed_copy
+                ? <><ShieldCheckIcon size={13} color="var(--success)" /> The signed copy is kept here and was emailed to you both. Its fingerprint is {c.signed_copy.sha256.slice(0, 12)}…</>
+                : recentlySigned
+                  ? <><ClockIcon size={13} color="currentColor" /> Keeping the signed copy and emailing it to you both…</>
+                  : <><InfoIcon size={13} color="currentColor" /> No stored copy for this one (signed before copies were kept) — the PDF is made from the signing record when you download it.</>}
+            </div>
             <div className="ced__aitp">
               {data.partner && data.partner.synced_at
                 ? <><CheckCircleIcon size={13} color="var(--success)" /> Set up as a job in AI Trades Pilot on {when(data.partner.synced_at)}.</>
@@ -329,8 +361,22 @@ export default function ContractPage() {
                     <Field label={terms.client_type === 'business' ? 'Contact name' : 'Client name'}><Input value={client.name || ''} onChange={(e) => setC({ name: e.target.value })} /></Field>
                     <Field label="Email" hint="The contract and signed copy go here"><Input type="email" value={client.email || ''} onChange={(e) => setC({ email: e.target.value })} /></Field>
                     <Field label="Phone"><Input value={client.phone || ''} onChange={(e) => setC({ phone: e.target.value })} /></Field>
-                    <Field label="Law that applies" hint="Set from the site postcode"><Select value={terms.jurisdiction} onChange={(e) => setT({ jurisdiction: e.target.value })}>{Object.entries(JURISDICTIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
-                    <Field label="Client's address" className="ced__full"><Textarea rows={2} value={client.address || ''} onChange={(e) => setC({ address: e.target.value })} /></Field>
+                    <Field label="Law that applies" hint={terms.jurisdiction_set ? <>You chose this · <button type="button" className="ui-linkbtn" onClick={() => setT({ jurisdiction_set: false })}>set it from the postcode</button></> : 'Set from the postcode where the work is'}><Select value={terms.jurisdiction} onChange={(e) => setT({ jurisdiction: e.target.value, jurisdiction_set: true })}>{Object.entries(JURISDICTIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
+                    <div className="ced__full ced__addr">
+                      <Field label="Client's address" error={errors.some((e) => e.field === 'client.address') ? 'Required' : undefined}><Textarea rows={2} value={client.address || ''} onChange={(e) => setC({ address: e.target.value })} autoComplete="street-address" /></Field>
+                      <AddressFinder value={client.address || ''} onPick={(a) => setC({ address: a })} disabled={!editable} />
+                    </div>
+                    <div className="ced__full ced__addr">
+                      <span className="ui-field__label">Where the work is</span>
+                      <label className="ced__checkline"><input type="checkbox" checked={sameSite} onChange={(e) => toggleSameSite(e.target.checked)} /> At the client's address{sameSite && client.address ? ' — ' + String(client.address).replace(/\s*\n+\s*/g, ', ') : ''}</label>
+                      {!sameSite && (
+                        <>
+                          <Textarea rows={2} value={site} onChange={(e) => setSiteText(e.target.value)} placeholder="The address of the job" aria-label="Where the work is" />
+                          <AddressFinder value={site} onPick={(a) => setSiteText(a)} disabled={!editable} label="Find the site" />
+                        </>
+                      )}
+                      {errors.some((e) => e.field === 'site') && <span className="ui-field__error">{sameSite ? 'Add the client\'s address above, or untick and type where the work is.' : 'Add the address where the work is.'}</span>}
+                    </div>
                   </div>
                 </Card.Body>
               </Card>
@@ -406,6 +452,7 @@ export default function ContractPage() {
                 {errors.map((e, i) => <div key={'e' + i} className="ced__check ced__check--err"><AlertTriangleIcon size={15} color="var(--danger)" /> {e.message}</div>)}
                 {(check.warnings || []).map((w, i) => <div key={'w' + i} className="ced__check ced__check--warn"><InfoIcon size={15} color="var(--warning)" /> {w.message}</div>)}
                 {(data.notes || []).map((n, i) => <div key={'n' + i} className="ced__check"><ShieldCheckIcon size={15} color="var(--info)" /> {n}</div>)}
+                {(status === 'draft' || status === 'sent') && <SendingFromNote style={{ marginTop: 12 }} />}
               </Card.Body>
             </Card>
 
@@ -431,9 +478,11 @@ export default function ContractPage() {
           {saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'All changes saved' : saveState === 'error' ? <span style={{ color: 'var(--danger)' }}>Not saved</span> : 'Contract ' + (c.number || '')}
           {doc && <> · <strong>{contractMoney(doc.price.total, currency)}</strong></>}
         </div>
-        {status === 'draft' && <Button onClick={() => { setSendErrors([]); setSendOpen(true); }} disabled={saveState === 'saving' || errors.length > 0 || profProblems.length > 0} title={errors.length ? 'Fill in what is missing first' : undefined}><SendIcon size={14} color="currentColor" /> Sign and send</Button>}
-        {status === 'sent' && unlocked && <Button onClick={() => { setSendErrors([]); setSendOpen(true); }} disabled={saveState === 'saving'}><SendIcon size={14} color="currentColor" /> Send the new version</Button>}
-        {status === 'draft' && <Button variant="ghost" size="sm" onClick={() => navigate('/estimates/' + id)}>Back to the estimate</Button>}
+        <div className="est-sticky__actions">
+          {status === 'draft' && <Button onClick={() => { setSendErrors([]); setSendOpen(true); }} disabled={saveState === 'saving' || errors.length > 0 || profProblems.length > 0} title={errors.length ? 'Fill in what is missing first' : undefined}><SendIcon size={14} color="currentColor" /> Sign and send</Button>}
+          {status === 'sent' && unlocked && <Button onClick={() => { setSendErrors([]); setSendOpen(true); }} disabled={saveState === 'saving'}><SendIcon size={14} color="currentColor" /> Send the new version</Button>}
+          {status === 'draft' && <Button variant="ghost" size="sm" onClick={() => navigate('/estimates/' + id)}>Back to the estimate</Button>}
+        </div>
       </div>
 
       {sendOpen && (

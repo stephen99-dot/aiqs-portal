@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import { resolveUrl } from '../utils/api';
 import { CheckCircleIcon, DownloadIcon, FilePenIcon, AlertTriangleIcon, ShieldCheckIcon, XCircleIcon, ClockIcon } from '../components/Icons';
 import ContractDocument, { contractMoney } from '../components/contracts/ContractDocument';
+import { SignaturePad, SignatureMark, inkLength, MIN_INK } from '../components/contracts/Signature';
 import '../styles/contracts.css';
 
 // ═══ The client's contract page — /c/<token> ═════════════════════════════════
@@ -26,6 +27,9 @@ export default function ContractSignPage() {
   const [data, setData] = useState(null);
   const [state, setState] = useState({ loading: true, error: '', code: '' });
   const [form, setForm] = useState({ name: '', email: '', signature: '', agree: false, esign: false, early: false });
+  // Draw (finger, mouse, stylus) or type — drawing first, as on paper.
+  const [mode, setMode] = useState('draw');
+  const [drawing, setDrawing] = useState([]);
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState('');
   const [cancelOpen, setCancelOpen] = useState(false);
@@ -70,14 +74,16 @@ export default function ContractSignPage() {
     e.preventDefault();
     setFormError('');
     if (!form.name.trim()) return setFormError('Please enter your full name.');
-    if (!form.signature.trim()) return setFormError('Please type your name in the signature box.');
+    if (mode === 'draw' && inkLength(drawing) < MIN_INK) return setFormError(drawing.length ? 'Please draw your full signature in the box.' : 'Please sign in the box with your finger or mouse — or choose "Type it" to type your name.');
+    if (mode === 'type' && !form.signature.trim()) return setFormError('Please type your name in the signature box.');
     if (!form.agree) return setFormError('Please tick to confirm you have read and agree to the contract.');
     if (!form.esign) return setFormError('Please tick to agree to sign electronically.');
     setBusy(true);
     try {
+      const signed = mode === 'draw' ? { drawing } : { signature: form.signature.trim() };
       const r = await fetch(base + '/sign', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: form.name.trim(), email: form.email.trim(), signature: form.signature.trim(), agree: form.agree, esign: form.esign, early_start: form.early, doc_hash: data.doc_hash }),
+        body: JSON.stringify({ name: form.name.trim(), email: form.email.trim(), ...signed, agree: form.agree, esign: form.esign, early_start: form.early, doc_hash: data.doc_hash }),
       });
       const body = await r.json().catch(() => ({}));
       if (!r.ok) {
@@ -182,7 +188,13 @@ export default function ContractSignPage() {
               </div>
               <div className="cdoc__sig">
                 <div className="cdoc__sig-who">Client — {doc.parties.client.display}</div>
-                <div className="cdoc__sig-mark">{signed || cancelled ? (data.signed && data.signed.signature) : (form.signature || ' ')}</div>
+                <div className="cdoc__sig-mark">
+                  {signed || cancelled
+                    ? (data.signed && data.signed.drawing ? <SignatureMark strokes={data.signed.drawing} title={'Signature of ' + data.signed.name} /> : data.signed && data.signed.signature)
+                    : mode === 'draw'
+                      ? (drawing.length ? <SignatureMark strokes={drawing} title="Your signature" /> : ' ')
+                      : (form.signature || ' ')}
+                </div>
                 <div className="cdoc__sig-meta">{data.signed ? data.signed.name + ' · ' + when(data.signed.at) : 'Not signed yet'}</div>
               </div>
             </div>
@@ -197,13 +209,29 @@ export default function ContractSignPage() {
               <label className="csign__field"><span>Your full name</span><input value={form.name} onChange={(e) => set({ name: e.target.value })} autoComplete="name" required /></label>
               <label className="csign__field"><span>Your email (for your signed copy)</span><input type="email" value={form.email} onChange={(e) => set({ email: e.target.value })} autoComplete="email" /></label>
             </div>
-            <label className="csign__field"><span>Type your name to sign</span>
-              <input className="csign__signature" value={form.signature} onChange={(e) => set({ signature: e.target.value })} placeholder={form.name || 'Your name'} aria-describedby="csign-sighint" />
-            </label>
-            <div id="csign-sighint" className="csign__hint">Your typed name is your signature.</div>
+            <div className="csign__sighead">
+              <span>Your signature</span>
+              <div className="csign__modes" role="tablist" aria-label="How to sign">
+                <button type="button" role="tab" aria-selected={mode === 'draw'} className={mode === 'draw' ? 'is-on' : ''} onClick={() => { setMode('draw'); setFormError(''); }}>Draw it</button>
+                <button type="button" role="tab" aria-selected={mode === 'type'} className={mode === 'type' ? 'is-on' : ''} onClick={() => { setMode('type'); setFormError(''); }}>Type it</button>
+              </div>
+            </div>
+            {mode === 'draw' ? (
+              <>
+                <SignaturePad onChange={setDrawing} disabled={busy} label="Your signature" />
+                <div className="csign__hint">Sign in the box with your finger, mouse or stylus — as you would on paper.</div>
+              </>
+            ) : (
+              <>
+                <label className="csign__field"><span className="csign__sr">Type your name to sign</span>
+                  <input className="csign__signature" value={form.signature} onChange={(e) => set({ signature: e.target.value })} placeholder={form.name || 'Your name'} aria-label="Type your name to sign" aria-describedby="csign-sighint" />
+                </label>
+                <div id="csign-sighint" className="csign__hint">Your typed name is your signature.</div>
+              </>
+            )}
 
             <label className="csign__check"><input type="checkbox" checked={form.agree} onChange={(e) => set({ agree: e.target.checked })} /><span>I have read and agree to this contract, including Schedule 1 (the works) and the payments.</span></label>
-            <label className="csign__check"><input type="checkbox" checked={form.esign} onChange={(e) => set({ esign: e.target.checked })} /><span>I agree to sign electronically, and that my typed name is my signature.</span></label>
+            <label className="csign__check"><input type="checkbox" checked={form.esign} onChange={(e) => set({ esign: e.target.checked })} /><span>I agree to sign electronically, and that the signature I {mode === 'draw' ? 'draw' : 'type'} here is my signature.</span></label>
             {doc.early_start_offered && (
               <div className="csign__early">
                 <label className="csign__check"><input type="checkbox" checked={form.early} onChange={(e) => set({ early: e.target.checked })} /><span><strong>Optional:</strong> I would like work to start within the 14-day cancellation period.</span></label>

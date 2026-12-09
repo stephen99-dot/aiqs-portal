@@ -151,7 +151,7 @@ export default function ProjectDetailPage() {
 
   if (loading) {
     return (
-      <div className="page">
+      <div className="page page--wide">
         <div style={{ marginBottom: 24 }}>
           <Skeleton width={90} height={11} style={{ marginBottom: 12 }} />
           <Skeleton width="45%" height={26} style={{ marginBottom: 8 }} />
@@ -175,7 +175,7 @@ export default function ProjectDetailPage() {
 
   if (!project) {
     return (
-      <div className="page">
+      <div className="page page--wide">
         <EmptyState
           title="Project not found"
           body="It may have been deleted, or the link is out of date."
@@ -189,7 +189,7 @@ export default function ProjectDetailPage() {
   const hasDocuments = project.boq_filename || project.findings_filename;
 
   return (
-    <div className="page">
+    <div className="page page--wide">
       <PageHeader
         back={{ to: '/dashboard', label: 'All Projects' }}
         title={editingTitle ? (

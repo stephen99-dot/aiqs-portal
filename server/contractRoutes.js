@@ -18,10 +18,10 @@
 // Builder (signed in, estimator access):
 //   GET  /api/contracts/profile                 business details (+ prefill)
 //   PUT  /api/contracts/profile
-//   GET  /api/contracts?quote_id=               contracts, newest first
+//   GET  /api/contracts?quote_id=               contracts, newest first (+ job, client, price)
 //   POST /api/contracts            {quote_id}   start one (or return the open one)
 //   GET  /api/contracts/:id                     contract + preview + checks + trail
-//   PUT  /api/contracts/:id        {terms, client}
+//   PUT  /api/contracts/:id        {terms, client, site}  (site → the estimate's location)
 //   POST /api/contracts/:id/send   {builder_sign_name}
 //   POST /api/contracts/:id/void                withdraw an unsigned contract
 //   POST /api/contracts/:id/record-cancellation {note}  client cancelled by email/phone/letter
@@ -30,8 +30,13 @@
 //   GET  /api/public/contracts/:token           the contract to read
 //   GET  /api/public/contracts/:token/pdf|logo
 //   POST /api/public/contracts/:token/viewed
-//   POST /api/public/contracts/:token/sign      {name, signature, email, agree, esign, early_start, doc_hash}
+//   POST /api/public/contracts/:token/sign      {name, signature | drawing, email, agree, esign, early_start, doc_hash}
 //   POST /api/public/contracts/:token/cancel    {name, reason}
+//
+// The client signs by drawing (finger, mouse or stylus — kept as vector
+// strokes, drawn into the PDF) or by typing their name. When they sign, the
+// PDF is made once, kept on the data disk with its SHA-256, emailed to both,
+// and that same file is "the signed copy" from then on.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 const express = require('express');
@@ -49,6 +54,8 @@ const { acceptQuote } = require('./quoteAcceptance');
 
 const DATA_DIR = fs.existsSync('/data') ? '/data' : path.join(__dirname, '..', 'data');
 const brandingDir = path.join(DATA_DIR, 'branding');
+// Signed copies live next to the database (the persistent disk on Render).
+const SIGNED_DIR = path.join(process.env.AIQS_DATA_DIR || DATA_DIR, 'contracts');
 
 // ── Shared helpers ───────────────────────────────────────────────────────────
 const parse = (s, fb) => { try { return s ? JSON.parse(s) : fb; } catch (e) { return fb; } };
@@ -133,12 +140,12 @@ function quoteClient(q) {
   });
 }
 
-function defaultTerms(q, defaults) {
+function defaultTerms(q, defaults, client) {
   const meta = parse(q.max_meta, {}) || {};
   const deposit = Math.max(0, Math.min(100, Number(defaults.deposit_pct) || 0));
   return T.normaliseTerms({
     client_type: 'homeowner',
-    jurisdiction: T.jurisdictionForPostcode(q.location) || 'EW',
+    jurisdiction: T.jurisdictionForPostcode(T.siteOf(q, client)) || 'EW',
     payments: deposit > 0
       ? [{ label: 'Deposit', pct: deposit, due: 'signing' }, { label: 'On completion', pct: 100 - deposit, due: 'completion' }]
       : [{ label: 'On completion', pct: 100, due: 'completion' }],
@@ -198,6 +205,8 @@ function ownerShape(c) {
     sent_at: c.sent_at, viewed_at: c.viewed_at,
     builder_sign_name: c.builder_sign_name, builder_signed_at: c.builder_signed_at,
     client_sign_name: c.client_sign_name, client_signed_at: c.client_signed_at, client_sign_email: c.client_sign_email,
+    client_signature: c.client_signed_at ? { method: drawingOf(c) ? 'drawn' : 'typed', text: c.client_signature, drawing: drawingOf(c) } : null,
+    signed_copy: c.signed_pdf_hash ? { sha256: c.signed_pdf_hash, kept_at: c.signed_pdf_stored_at } : null,
     early_start: !!c.early_start,
     cancelled_at: c.cancelled_at, cancelled_by: c.cancelled_by, cancel_note: c.cancel_note,
     job_id: c.job_id, aitp_synced_at: c.aitp_synced_at,
@@ -224,8 +233,81 @@ function nudgePartner(userId) {
   }).catch(() => {}).finally(() => clearTimeout(timer));
 }
 
+// ── A drawn signature ─────────────────────────────────────────────────────────
+// Strokes of x,y pairs in a 1000×400 box, as the signing page records them.
+// Checked and rounded here, so the PDF and the pages only ever draw numbers.
+const DRAW_W = 1000;
+const DRAW_H = 400;
+function readDrawing(raw) {
+  if (raw == null || raw === '') return { strokes: null };
+  if (!Array.isArray(raw) || !raw.length || raw.length > 80) return { error: true };
+  let points = 0;
+  let ink = 0;
+  const strokes = [];
+  for (const s of raw) {
+    if (!Array.isArray(s) || s.length < 2 || s.length % 2 || s.length > 3000) return { error: true };
+    const out = [];
+    for (let i = 0; i < s.length; i += 2) {
+      const x = Number(s[i]);
+      const y = Number(s[i + 1]);
+      if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x > DRAW_W || y > DRAW_H) return { error: true };
+      const rx = Math.round(x * 10) / 10;
+      const ry = Math.round(y * 10) / 10;
+      if (out.length) ink += Math.hypot(rx - out[out.length - 2], ry - out[out.length - 1]);
+      out.push(rx, ry);
+    }
+    points += out.length / 2;
+    strokes.push(out);
+  }
+  if (points > 5000) return { error: true };
+  if (ink < 120) return { tooSmall: true }; // a dot or a tick, not a signature
+  return { strokes };
+}
+const drawingOf = (c) => {
+  const s = parse(c && c.client_signature_drawing, null);
+  return Array.isArray(s) && s.length ? s : null;
+};
+
+// ── The signed copy ───────────────────────────────────────────────────────────
+const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
+function signedFilePath(rel) {
+  if (!rel) return null;
+  const file = path.resolve(SIGNED_DIR, rel);
+  return file.startsWith(path.resolve(SIGNED_DIR) + path.sep) ? file : null;
+}
+// The stored PDF, only if it is still byte-for-byte what was stored.
+function storedCopy(c) {
+  const file = signedFilePath(c.signed_pdf_file);
+  if (!file || !c.signed_pdf_hash) return null;
+  try {
+    const buf = fs.readFileSync(file);
+    if (sha256(buf) === c.signed_pdf_hash) return buf;
+    console.error('[contracts] signed copy of ' + c.id + ' does not match its fingerprint');
+  } catch (e) {
+    if (e.code !== 'ENOENT') console.error('[contracts] signed copy:', e.message);
+  }
+  return null;
+}
+function storeSignedCopy(c, buf) {
+  const rel = path.join(String(c.user_id).replace(/[^A-Za-z0-9_-]/g, '_'), c.id.replace(/[^A-Za-z0-9_-]/g, '_') + '-signed.pdf');
+  const file = signedFilePath(rel);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file + '.tmp', buf);
+  fs.renameSync(file + '.tmp', file);
+  const hash = sha256(buf);
+  db.prepare('UPDATE contracts SET signed_pdf_file = ?, signed_pdf_hash = ?, signed_pdf_stored_at = CURRENT_TIMESTAMP WHERE id = ?').run(rel, hash, c.id);
+  logEvent(c.id, 'stored', 'system', 'Signed copy kept · SHA-256 ' + hash.slice(0, 16) + '…');
+  return hash;
+}
+
+// A signed contract's PDF is the copy kept when it was signed; anything else
+// (a draft, one out for signature, a cancelled one) is drawn as it is now.
 async function pdfFor(c, doc) {
-  return renderContractPdf({ doc, contract: c, branding: getBranding(c.user_id), events: eventsFor(c.id) });
+  if (c.status === 'signed') {
+    const kept = storedCopy(c);
+    if (kept) return kept;
+  }
+  return renderContractPdf({ doc, contract: { ...c, client_signature_drawing: drawingOf(c) }, branding: getBranding(c.user_id), events: eventsFor(c.id) });
 }
 
 // ═══ Builder routes ══════════════════════════════════════════════════════════
@@ -259,11 +341,27 @@ router.put('/profile', (req, res) => {
   }
 });
 
+// The list: each contract with the job, client and price it is for — from the
+// frozen document once sent, from the estimate while it is a draft.
 router.get('/', (req, res) => {
+  const cols = `c.*, q.project_name AS q_project, q.quote_number AS q_number, q.grand_total AS q_total, q.currency AS q_currency, q.location AS q_location`;
   const rows = req.query.quote_id
-    ? db.prepare('SELECT * FROM contracts WHERE user_id = ? AND quote_id = ? ORDER BY created_at DESC').all(req.user.id, String(req.query.quote_id))
-    : db.prepare('SELECT * FROM contracts WHERE user_id = ? ORDER BY created_at DESC LIMIT 200').all(req.user.id);
-  res.json({ contracts: rows.map(ownerShape), partner: partnerState(req.user.id) });
+    ? db.prepare(`SELECT ${cols} FROM contracts c LEFT JOIN quotes q ON q.id = c.quote_id WHERE c.user_id = ? AND c.quote_id = ? ORDER BY c.created_at DESC`).all(req.user.id, String(req.query.quote_id))
+    : db.prepare(`SELECT ${cols} FROM contracts c LEFT JOIN quotes q ON q.id = c.quote_id WHERE c.user_id = ? ORDER BY COALESCE(c.client_signed_at, c.sent_at, c.created_at) DESC LIMIT 300`).all(req.user.id);
+  const contracts = rows.map((c) => {
+    const doc = c.status !== 'draft' ? parse(c.document, null) : null;
+    const client = parse(c.client, {});
+    return {
+      ...ownerShape(c),
+      project_name: (doc && doc.project_name) || c.q_project || null,
+      quote_number: c.q_number || null,
+      site: (doc && doc.site) || c.q_location || null,
+      client_display: (doc && doc.parties.client.display) || client.company || client.name || null,
+      total: doc ? doc.price.total : c.q_total,
+      currency: (doc && doc.price.currency) || c.q_currency || 'GBP',
+    };
+  });
+  res.json({ contracts, partner: partnerState(req.user.id) });
 });
 
 router.post('/', (req, res) => {
@@ -273,8 +371,8 @@ router.post('/', (req, res) => {
     const open = db.prepare("SELECT * FROM contracts WHERE user_id = ? AND quote_id = ? AND status IN ('draft','sent','signed') ORDER BY created_at DESC LIMIT 1").get(req.user.id, q.id);
     if (open) return res.json({ contract: ownerShape(open), existing: true });
     const { defaults } = loadProfile(req.user.id);
-    const terms = defaultTerms(q, defaults);
     const client = quoteClient(q);
+    const terms = defaultTerms(q, defaults, client);
     const id = uuidv4();
     db.prepare(`INSERT INTO contracts (id, user_id, quote_id, number, status, client_type, jurisdiction, terms, client)
       VALUES (?, ?, ?, ?, 'draft', ?, ?, ?, ?)`).run(id, req.user.id, q.id, nextNumber(req.user.id), terms.client_type, terms.jurisdiction, JSON.stringify(terms), JSON.stringify(client));
@@ -307,6 +405,9 @@ router.get('/:id', (req, res) => {
       notes: doc ? T.builderNotes(doc) : [],
       events: eventsFor(c.id),
       quote: q ? { id: q.id, quote_number: q.quote_number, project_name: q.project_name, grand_total: q.grand_total, status: q.status, location: q.location, client_email: q.client_email } : null,
+      // Where the work is, and where that came from: the estimate's site
+      // address, or (none given) the client's own address.
+      site: q ? { address: T.siteOf(q, parse(c.client, {})), from: String(q.location || '').trim() ? 'estimate' : 'client' } : null,
       partner: partnerState(req.user.id, c),
       options: { client_types: T.CLIENT_TYPES, jurisdictions: T.JURISDICTIONS, building_control: Object.keys(T.BUILDING_CONTROL) },
     });
@@ -324,6 +425,21 @@ router.put('/:id', (req, res) => {
     const b = req.body || {};
     const terms = T.normaliseTerms({ ...parse(c.terms, {}), ...(b.terms || {}) });
     const client = T.normaliseClient({ ...parse(c.client, {}), ...(b.client || {}) });
+    // The site address lives on the estimate (one place for the estimate,
+    // the contract and the job it becomes).
+    const q = getQuote(req.user.id, c.quote_id);
+    if (q && typeof b.site === 'string') {
+      const site = T.normaliseClient({ address: b.site }).address;
+      if (site !== String(q.location || '')) {
+        db.prepare('UPDATE quotes SET location = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(site || null, q.id);
+        q.location = site;
+      }
+    }
+    // The law follows the site's postcode until the builder picks it by hand.
+    if (!terms.jurisdiction_set) {
+      const law = T.jurisdictionForPostcode(T.siteOf(q, client));
+      if (law) terms.jurisdiction = law;
+    }
     db.prepare(`UPDATE contracts SET terms = ?, client = ?, client_type = ?, jurisdiction = ?, status = 'draft', document = NULL, doc_hash = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
       .run(JSON.stringify(terms), JSON.stringify(client), terms.client_type, terms.jurisdiction, c.id);
     if (c.status === 'sent') logEvent(c.id, 'edited', 'builder', 'Changed after sending — the link shows it is being updated until it is sent again');
@@ -358,6 +474,8 @@ router.post('/:id/send', async (req, res) => {
       builder_sign_name = ?, builder_signed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
       .run(JSON.stringify(doc), hash, token, signName, c.id);
     if (q.status === 'draft') db.prepare("UPDATE quotes SET status = 'sent', sent_at = COALESCE(sent_at, CURRENT_TIMESTAMP), updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(q.id);
+    // The site came from the client's address: put it on the estimate too.
+    if (!String(q.location || '').trim() && doc.site) db.prepare('UPDATE quotes SET location = ? WHERE id = ?').run(doc.site, q.id);
     logEvent(c.id, resend ? 'resent' : 'sent', 'builder', 'Signed for the business by ' + signName + ' and sent to ' + client.email);
 
     const link = mailer.BASE_URL + '/c/' + token;
@@ -486,7 +604,7 @@ publicRouter.get('/:token', (req, res) => {
       status: c.status, number: c.number, doc_hash: c.doc_hash, document: doc,
       sent_at: c.sent_at,
       builder: { sign_name: c.builder_sign_name, signed_at: c.builder_signed_at },
-      signed: c.client_signed_at ? { name: c.client_sign_name, signature: c.client_signature, at: c.client_signed_at, early_start: !!c.early_start } : null,
+      signed: c.client_signed_at ? { name: c.client_sign_name, signature: c.client_signature, drawing: drawingOf(c), at: c.client_signed_at, early_start: !!c.early_start } : null,
       cancellation: cancelWindow(c),
       cancelled: c.cancelled_at ? { at: c.cancelled_at, by: c.cancelled_by } : null,
       branding: { primary_colour: b.primary_colour || '#1B2A4A', accent_colour: b.accent_colour || '#F59E0B', has_logo: !!b.logo_filename, company_name: b.company_name || (doc && doc.parties.builder.short) },
@@ -541,10 +659,15 @@ publicRouter.post('/:token/sign', postLimit, async (req, res) => {
     const b = req.body || {};
     if (!b.doc_hash || b.doc_hash !== c.doc_hash) return res.status(409).json({ error: 'The contract has changed since you opened it. Please reload the page and read the new version.', code: 'CHANGED' });
     const name = clip(b.name, 160);
-    const signature = clip(b.signature, 160);
     const email = clip(b.email, 160).toLowerCase() || null;
     if (!name) return res.status(400).json({ error: 'Please enter your full name.' });
-    if (!signature) return res.status(400).json({ error: 'Please type your name to sign.' });
+    // Drawn or typed. A drawn one keeps the name as its text, for anything
+    // that shows a signature as words (the job record, AI Trades Pilot).
+    const drawn = readDrawing(b.drawing);
+    if (drawn.error) return res.status(400).json({ error: 'Your signature could not be read. Please clear it and sign again.' });
+    if (drawn.tooSmall) return res.status(400).json({ error: 'Please draw your full signature in the box.' });
+    const signature = drawn.strokes ? name : clip(b.signature, 160);
+    if (!signature) return res.status(400).json({ error: 'Please sign in the box, or type your name to sign.' });
     if (b.agree !== true) return res.status(400).json({ error: 'Please tick to confirm you have read and agree to the contract.' });
     if (b.esign !== true) return res.status(400).json({ error: 'Please tick to agree to sign electronically.' });
     const doc = parse(c.document, null);
@@ -555,11 +678,11 @@ publicRouter.post('/:token/sign', postLimit, async (req, res) => {
     const q = db.prepare('SELECT * FROM quotes WHERE id = ?').get(c.quote_id);
     let jobId = q ? q.job_id || null : null;
     const sign = db.transaction(() => {
-      const r = db.prepare(`UPDATE contracts SET status = 'signed', client_sign_name = ?, client_signature = ?, client_sign_email = ?, client_signed_at = CURRENT_TIMESTAMP,
+      const r = db.prepare(`UPDATE contracts SET status = 'signed', client_sign_name = ?, client_signature = ?, client_signature_drawing = ?, client_sign_email = ?, client_signed_at = CURRENT_TIMESTAMP,
         client_ip = ?, client_user_agent = ?, early_start = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'sent'`)
-        .run(name, signature, email || (parse(c.client, {}).email || null), ip, ua, earlyStart ? 1 : 0, c.id);
+        .run(name, signature, drawn.strokes ? JSON.stringify(drawn.strokes) : null, email || (parse(c.client, {}).email || null), ip, ua, earlyStart ? 1 : 0, c.id);
       if (!r.changes) throw Object.assign(new Error('already signed'), { code: 'RACE' });
-      logEvent(c.id, 'signed', 'client', name + ' typed "' + signature + '"' + (email ? ' (' + email + ')' : '') + '; fingerprint ' + c.doc_hash.slice(0, 16) + '…', req);
+      logEvent(c.id, 'signed', 'client', name + (drawn.strokes ? ' drew their signature' : ' typed "' + signature + '"') + (email ? ' (' + email + ')' : '') + '; fingerprint ' + c.doc_hash.slice(0, 16) + '…', req);
       if (doc && doc.applies.cancellation_rights) logEvent(c.id, earlyStart ? 'early_start' : 'no_early_start', 'client', earlyStart ? 'Asked for work to start within the 14 days and acknowledged they will pay for work done if they cancel' : 'Work will not start until the 14 days have passed', req);
     });
     sign();
@@ -583,11 +706,13 @@ publicRouter.post('/:token/sign', postLimit, async (req, res) => {
     const win = cancelWindow(fresh);
     res.json({ ok: true, signed_at: fresh.client_signed_at, cancellation: win });
 
-    // After the response: the signed copy to both (the client's is the
-    // confirmation on a durable medium), and AI Trades Pilot.
+    // After the response: make the signed copy once and keep it, then send
+    // those same bytes to both (the client's is the confirmation on a durable
+    // medium), and tell AI Trades Pilot.
     (async () => {
       try {
         const pdf = await pdfFor(fresh, doc);
+        try { storeSignedCopy(fresh, pdf); } catch (e) { console.error('[contracts] keeping the signed copy:', e.message); logEvent(c.id, 'store_failed', 'system', 'The signed copy could not be kept on the server; it is rebuilt from the record when downloaded.'); }
         const file = { filename: 'Contract ' + c.number + ' (signed).pdf', content: pdf, contentType: 'application/pdf' };
         const who = doc.parties.builder.short || doc.parties.builder.name;
         const to = email || parse(c.client, {}).email;
@@ -654,4 +779,4 @@ function liveContractForQuote(quoteId) {
   return db.prepare("SELECT * FROM contracts WHERE quote_id = ? AND status IN ('sent','signed') ORDER BY created_at DESC LIMIT 1").get(quoteId);
 }
 
-module.exports = { router, publicRouter, liveContractForQuote, cancelWindow, documentFor, ownerShape, nudgePartner };
+module.exports = { router, publicRouter, liveContractForQuote, cancelWindow, documentFor, ownerShape, nudgePartner, pdfFor, readDrawing, SIGNED_DIR };

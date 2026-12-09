@@ -7,6 +7,8 @@
 //                                PKCE cookie, not a Bearer token)
 //   GET  /status              → { providers, connection, shared_sender, ... }
 //   POST /connect             → { url } to send the builder to the provider
+//   GET  /smtp/detect?email=  → the server settings for that address (or "use Outlook")
+//   POST /smtp                → connect any other mailbox with its address + (app) password
 //   POST /test                → send a test email through the connected mailbox
 //   POST /disconnect          → forget the mailbox (and revoke it at Google)
 //
@@ -24,6 +26,7 @@ const jwt = require('jsonwebtoken');
 const { authMiddleware, requireEstimator } = require('./auth');
 const emailConnection = require('./emailConnection');
 const mailer = require('./mailer');
+const { rateLimit } = require('./publicRateLimit');
 
 const router = express.Router();
 
@@ -132,6 +135,34 @@ router.post('/connect', (req, res) => {
   }
 });
 
+// ─── Any other mailbox (SMTP) ─────────────────────────────────────────────────
+router.get('/smtp/detect', async (req, res) => {
+  try {
+    const email = String(req.query.email || '').trim().slice(0, 160);
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return res.json({ name: null, host: '', port: 465, guessed: true });
+    const d = await emailConnection.detectSmtp(email);
+    res.json({ ...d, microsoft_available: emailConnection.isConfigured('microsoft') });
+  } catch (err) {
+    console.error('[EmailConnection] smtp detect error:', err);
+    res.status(500).json({ error: 'Could not check that address.' });
+  }
+});
+
+// Each try is a real sign-in at the builder's provider: a few per 10 minutes.
+router.post('/smtp', rateLimit({ windowMs: 10 * 60_000, max: 8 }), async (req, res) => {
+  try {
+    const b = req.body || {};
+    const r = await emailConnection.connectSmtp(req.user.id, { email: b.email, password: b.password, host: b.host, port: b.port, username: b.username });
+    res.json({ ok: true, connected: r, ...emailConnection.status(req.user.id), shared_sender: mailer.sharedSender(), account_email: req.user.email });
+  } catch (err) {
+    if (err instanceof emailConnection.EmailConnectionError) {
+      return res.status(err.code === 'NO_KEY' ? 503 : 400).json({ error: err.message, code: err.code, help: err.help || null, microsoft_available: err.microsoft ? emailConnection.isConfigured('microsoft') : undefined });
+    }
+    console.error('[EmailConnection] smtp connect error:', err);
+    res.status(500).json({ error: 'Could not connect that email account.' });
+  }
+});
+
 router.post('/test', async (req, res) => {
   try {
     const conn = emailConnection.getConnection(req.user.id);
@@ -148,7 +179,8 @@ router.post('/test', async (req, res) => {
       heading: 'Your email is connected',
       paragraphs: [
         'This test was sent through ' + conn.email + ', the same way your quotes, invoices and reminders will be.',
-        'Your clients will see this address in "From", replies come straight back to this inbox, and a copy of everything you send appears in your Sent folder.',
+        'Your clients will see this address in "From" and replies come straight back to this inbox'
+          + ((emailConnection.status(req.user.id).connection || {}).saves_sent ? ', and a copy of everything you send appears in your Sent folder.' : '.'),
       ],
     });
     if (!mail.ok) {
