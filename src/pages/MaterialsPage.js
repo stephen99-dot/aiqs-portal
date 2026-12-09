@@ -154,7 +154,7 @@ export default function MaterialsPage() {
 
   if (!allowed) {
     return (
-      <div className="page">
+      <div className="page page--wide">
         <PageHeader kicker="Live from the merchants" title="Material prices" subtitle="Today's prices at Wickes, Screwfix, Toolstation and B&Q — and every MAX estimate's materials priced at them." />
         <MaxUpsell />
       </div>
@@ -164,7 +164,7 @@ export default function MaterialsPage() {
   const liveCats = categories.filter((c) => !liveOnly || c.live > 0);
 
   return (
-    <div className="page mat-page">
+    <div className="page page--wide mat-page">
       <PageHeader
         kicker="Live from the merchants"
         title="Material prices"

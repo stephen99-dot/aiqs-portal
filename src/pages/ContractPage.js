@@ -186,8 +186,8 @@ export default function ContractPage() {
   const link = data && data.contract.path ? portalOrigin() + data.contract.path : '';
   const copyLink = async () => { try { await navigator.clipboard.writeText(link); toast.success('Link copied'); } catch (e) { window.prompt('Copy this link', link); } };
 
-  if (loadError) return <div className="page"><Card><Card.Body>{loadError} <Button variant="secondary" size="sm" to={'/estimates/' + id}>Back to the estimate</Button></Card.Body></Card></div>;
-  if (!data || !terms || !prof) return <div className="page"><SkeletonRows rows={8} /></div>;
+  if (loadError) return <div className="page page--wide"><Card><Card.Body>{loadError} <Button variant="secondary" size="sm" to={'/estimates/' + id}>Back to the estimate</Button></Card.Body></Card></div>;
+  if (!data || !terms || !prof) return <div className="page page--wide"><SkeletonRows rows={8} /></div>;
 
   const c = data.contract;
   const doc = data.document;
@@ -205,7 +205,7 @@ export default function ContractPage() {
   );
 
   return (
-    <div className="page ced" style={{ paddingBottom: 90 }}>
+    <div className="page page--wide ced" style={{ paddingBottom: 90 }}>
       <PageHeader
         back={{ to: '/estimates/' + id, label: (data.quote && data.quote.quote_number) || 'Estimate' }}
         kicker={'Contract ' + (c.number || '')}
@@ -460,9 +460,11 @@ export default function ContractPage() {
           {saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'All changes saved' : saveState === 'error' ? <span style={{ color: 'var(--danger)' }}>Not saved</span> : 'Contract ' + (c.number || '')}
           {doc && <> · <strong>{contractMoney(doc.price.total, currency)}</strong></>}
         </div>
-        {status === 'draft' && <Button onClick={() => { setSendErrors([]); setSendOpen(true); }} disabled={saveState === 'saving' || errors.length > 0 || profProblems.length > 0} title={errors.length ? 'Fill in what is missing first' : undefined}><SendIcon size={14} color="currentColor" /> Sign and send</Button>}
-        {status === 'sent' && unlocked && <Button onClick={() => { setSendErrors([]); setSendOpen(true); }} disabled={saveState === 'saving'}><SendIcon size={14} color="currentColor" /> Send the new version</Button>}
-        {status === 'draft' && <Button variant="ghost" size="sm" onClick={() => navigate('/estimates/' + id)}>Back to the estimate</Button>}
+        <div className="est-sticky__actions">
+          {status === 'draft' && <Button onClick={() => { setSendErrors([]); setSendOpen(true); }} disabled={saveState === 'saving' || errors.length > 0 || profProblems.length > 0} title={errors.length ? 'Fill in what is missing first' : undefined}><SendIcon size={14} color="currentColor" /> Sign and send</Button>}
+          {status === 'sent' && unlocked && <Button onClick={() => { setSendErrors([]); setSendOpen(true); }} disabled={saveState === 'saving'}><SendIcon size={14} color="currentColor" /> Send the new version</Button>}
+          {status === 'draft' && <Button variant="ghost" size="sm" onClick={() => navigate('/estimates/' + id)}>Back to the estimate</Button>}
+        </div>
       </div>
 
       {sendOpen && (

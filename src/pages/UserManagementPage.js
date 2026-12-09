@@ -1532,7 +1532,7 @@ export default function UserManagementPage({ theme }) {
   const formatDate = (d) => { try { return new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch(e) { return d; } };
 
   return (
-    <div style={{padding:'28px 32px',maxWidth:1100,margin:'0 auto'}}>
+    <div style={{padding:'28px 32px',maxWidth:1440,margin:'0 auto'}}>
       <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:20}}>
         <div>
           <h1 style={{margin:0,fontSize:24,fontWeight:800,color:isDark?'#E8EDF5':'#0F172A'}}>User Management</h1>

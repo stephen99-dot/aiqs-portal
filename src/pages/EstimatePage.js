@@ -181,8 +181,8 @@ export default function EstimatePage() {
     navigate('/submit-drawings?' + p.toString());
   };
 
-  if (loading) return <div className="page"><SkeletonRows rows={6} /></div>;
-  if (error || !quote) return <div className="page"><Card><Card.Body>{error || 'Not found.'} <Button variant="secondary" size="sm" to="/estimates">Back to estimates</Button></Card.Body></Card></div>;
+  if (loading) return <div className="page page--wide"><SkeletonRows rows={6} /></div>;
+  if (error || !quote) return <div className="page page--wide"><Card><Card.Body>{error || 'Not found.'} <Button variant="secondary" size="sm" to="/estimates">Back to estimates</Button></Card.Body></Card></div>;
 
   // Lines grouped by section, in order of first appearance.
   const sections = [];
@@ -196,7 +196,7 @@ export default function EstimatePage() {
   const limits = user && user.maxLimits;
 
   return (
-    <div className="page" style={{ paddingBottom: 90 }}>
+    <div className="page page--wide" style={{ paddingBottom: 90 }}>
       <PageHeader
         back={{ to: '/estimates', label: 'Estimates' }}
         kicker={quote.quote_number + (quote.source === 'max' ? ' · Priced by MAX' : '')}
@@ -219,7 +219,7 @@ export default function EstimatePage() {
           <Button variant="secondary" size="sm" onClick={() => navigate('/estimates/' + id + '/contract')}>Open the contract</Button>
         </div>
       )}
-      {quote.locked && (
+      {!!quote.locked && (
         <div className="est-verdict est-verdict--locked">
           <LockIcon size={18} color="var(--success)" />
           <div className="est-verdict__text"><strong>Accepted by {quote.acceptance_name || 'the customer'}{quote.accepted_at ? ' on ' + new Date(quote.accepted_at).toLocaleDateString('en-GB') : ''} — locked.</strong>This is the version they agreed to. Duplicate it to make a revised estimate.</div>
@@ -295,7 +295,7 @@ export default function EstimatePage() {
             </div>
           ) : (
             <table className="est-table">
-              <thead><tr><th style={{ width: '46%' }}>Item</th><th className="num">Qty</th><th>Unit</th><th className="num">Rate £</th><th className="num">Total £</th>{!locked && <th />}</tr></thead>
+              <thead><tr><th className="est-table__item">Item</th><th className="num est-table__qty">Qty</th><th className="est-table__unit">Unit</th><th className="num est-table__rate">Rate £</th><th className="num est-table__total">Total £</th>{!locked && <th />}</tr></thead>
               <tbody>
                 {sections.map((s) => (
                   <React.Fragment key={s.name}>
@@ -388,10 +388,12 @@ export default function EstimatePage() {
 
       <div className="est-sticky">
         <div className="est-sticky__total">Price ex VAT <strong>{fmtMoney2(totals.exVat, currency)}</strong> · inc VAT <strong>{fmtMoney2(totals.grand, currency)}</strong>{dirty && <span style={{ color: 'var(--warning)', marginLeft: 8 }}>unsaved changes</span>}</div>
-        {!locked && <Button variant="ghost" size="sm" onClick={remove}><TrashIcon size={13} color="currentColor" /> Delete</Button>}
-        <Button variant="secondary" size="sm" onClick={duplicate}><CopyIcon size={13} color="currentColor" /> Duplicate</Button>
-        {!locked && <Button variant="secondary" onClick={save} disabled={!dirty || saving} busyLabel="Saving…">{saving ? 'Saving…' : 'Save'}</Button>}
-        {!locked && <Button onClick={() => { if (dirty) { toast.error('Save your changes first.'); return; } setSendOpen(true); }} disabled={verdict === 'over_limit'} title={verdict === 'over_limit' ? 'Over the small-job limit — send it to the AI QS team instead' : undefined}><SendIcon size={14} color="currentColor" /> {quote.status === 'draft' ? 'Send to customer' : 'Resend'}</Button>}
+        <div className="est-sticky__actions">
+          {!locked && <Button variant="ghost" size="sm" onClick={remove}><TrashIcon size={13} color="currentColor" /> Delete</Button>}
+          <Button variant="secondary" size="sm" onClick={duplicate}><CopyIcon size={13} color="currentColor" /> Duplicate</Button>
+          {!locked && <Button variant="secondary" onClick={save} disabled={!dirty || saving} busyLabel="Saving…">{saving ? 'Saving…' : 'Save'}</Button>}
+          {!locked && <Button onClick={() => { if (dirty) { toast.error('Save your changes first.'); return; } setSendOpen(true); }} disabled={verdict === 'over_limit'} title={verdict === 'over_limit' ? 'Over the small-job limit — send it to the AI QS team instead' : undefined}><SendIcon size={14} color="currentColor" /> {quote.status === 'draft' ? 'Send to customer' : 'Resend'}</Button>}
+        </div>
       </div>
 
       {sendOpen && (

@@ -45,7 +45,7 @@ export default function EstimatesPage() {
   const limits = user && user.maxLimits;
 
   return (
-    <div className="page">
+    <div className="page page--wide">
       <PageHeader
         title="Estimates"
         subtitle={limits ? `Small jobs MAX has priced from your rates — up to ${'£' + Math.round(limits.limitGbp).toLocaleString('en-GB')} ex VAT. Open one to check the lines, edit, download or send it.` : 'Open an estimate to check the lines, edit, download or send it.'}
