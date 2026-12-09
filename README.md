@@ -177,9 +177,21 @@ reads it and signs online; the signed job goes into AI Trades Pilot when the bui
   for accounts that have linked; Trades Pilot also checks on its own.
 - **Not legal advice:** the template is written to UK law as at December 2026; the editor
   says so and suggests a solicitor for unusual or large jobs.
+- **Where the work is:** the estimate's site address (`quotes.location`); when the estimate
+  has none, the client's address ("At the client's address" is ticked in the editor).
+  Unticking it and typing another address saves it on the estimate. The law follows the
+  site's postcode until the builder picks one by hand (`terms.jurisdiction_set`).
+- **Address finder** (`server/addressLookup.js`, `GET /api/address/lookup?postcode=`,
+  `src/components/AddressFinder.js`) on the client's address, the site and the estimate's
+  site address: type a postcode, pick the house. The house list needs
+  `IDEAL_POSTCODES_API_KEY` (ideal-postcodes.co.uk, paid per lookup; results are cached for
+  a day). Without a key, or when its credit runs out, postcodes.io (free) still checks the
+  postcode and gives the town, country and law, and the builder types the street.
+- **Sending from the builder's own email:** the editor shows "From … · Change" before sending;
+  any mailbox can be connected there (see `docs/EMAIL_CONNECTION.md`).
 
 Routes: `server/contractRoutes.js` (`/api/contracts`, `/api/public/contracts`). Tests:
-`server/contracts.test.js`.
+`server/contracts.test.js`, `server/addressLookup.test.js`.
 
 ## What's new popup
 

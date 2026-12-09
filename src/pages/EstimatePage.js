@@ -9,6 +9,7 @@ import useDataChanged from '../hooks/useDataChanged';
 import { openMax, fmtMoney2, fmtMoney0 } from '../utils/max';
 import EstimateMaterials from '../components/max/EstimateMaterials';
 import EstimateContractCard from '../components/contracts/EstimateContractCard';
+import AddressFinder from '../components/AddressFinder';
 import { Button, Card, Badge, PageHeader, Field, Input, Textarea, Modal, SkeletonRows, useToast } from '../ui';
 import { AlertTriangleIcon, UploadIcon, DownloadIcon, FileSpreadsheetIcon, SendIcon, SparklesIcon, CopyIcon, TrashIcon, PlusIcon, LockIcon, CheckCircleIcon, LinkIcon } from '../components/Icons';
 
@@ -251,7 +252,10 @@ export default function EstimatePage() {
         <Card.Body>
           <div className="est-head">
             <Field label="Job name"><Input value={header.project_name} onChange={(e) => setH({ project_name: e.target.value })} disabled={locked} /></Field>
-            <Field label="Site address"><Input value={header.location} onChange={(e) => setH({ location: e.target.value })} placeholder="Sets the regional rates" disabled={locked} /></Field>
+            <div className="est-head__addr">
+              <Field label="Site address"><Input value={header.location} onChange={(e) => setH({ location: e.target.value })} placeholder="Sets the regional rates" disabled={locked} autoComplete="street-address" /></Field>
+              {!locked && <AddressFinder value={header.location} onPick={(a) => setH({ location: a })} />}
+            </div>
             <Field label="Customer"><Input value={header.client_name} onChange={(e) => setH({ client_name: e.target.value })} disabled={locked} /></Field>
             <Field label="Customer email"><Input type="email" value={header.client_email} onChange={(e) => setH({ client_email: e.target.value })} placeholder="For the acceptance link" disabled={locked} /></Field>
             <Field label="Notes, assumptions and exclusions (shown on the estimate)" className="est-head__full"><Textarea rows={3} value={header.notes} onChange={(e) => setH({ notes: e.target.value })} disabled={locked} /></Field>

@@ -150,7 +150,7 @@ function call(method, p, { body, token, headers } = {}) {
 function makeQuote(id, extra = {}) {
   db.prepare(`INSERT INTO quotes (id, user_id, client_name, client_email, project_name, project_type, currency, net_total, vat_pct, vat_amount, grand_total, status, quote_number, location, public_token)
     VALUES (?, 'a', 'Ann Smith', 'ann@client.test', 'Kitchen extension', 'extension', 'GBP', 10000, 20, 2000, 12000, 'draft', ?, ?, ?)`)
-    .run(id, 'Q-' + id, extra.location || '5 Oak Rd, Leeds LS6 2AB', 'qtok' + id + 'xxxxxxxxxxxxxxxxxxxxxx');
+    .run(id, 'Q-' + id, 'location' in extra ? extra.location : '5 Oak Rd, Leeds LS6 2AB', 'qtok' + id + 'xxxxxxxxxxxxxxxxxxxxxx');
   db.prepare("INSERT INTO quote_lines (id, quote_id, section, item, unit, qty, rate, labour, materials, line_total, sort_order) VALUES (?, ?, 'Groundworks', 'Excavate foundations', 'm3', 4, 2500, 1500, 1000, 10000, 0)").run(id + 'l1', id);
 }
 
@@ -332,6 +332,43 @@ test('a business contract has no 14-day cancellation; editing a sent contract ta
   r = await call('POST', '/api/contracts', { token: tokA, body: { quote_id: 'q3' } });
   r = await call('POST', '/api/contracts/' + r.json.contract.id + '/void', { token: tokA });
   assert.strictEqual(r.json.contract.status, 'void');
+});
+
+test('the site is the client\'s address until another is typed; the law follows its postcode', async () => {
+  makeQuote('q5', { location: null });
+  let r = await call('POST', '/api/contracts', { token: tokA, body: { quote_id: 'q5' } });
+  const id = r.json.contract.id;
+  assert.strictEqual(r.json.contract.jurisdiction, 'EW', 'no postcode anywhere yet');
+  r = await call('GET', '/api/contracts/' + id, { token: tokA });
+  assert.deepStrictEqual(r.json.site, { address: '', from: 'client' });
+  assert.ok(r.json.check.errors.some((e) => e.field === 'site'));
+
+  // The client's address fills in where the work is, and sets the law.
+  r = await call('PUT', '/api/contracts/' + id, { token: tokA, body: { client: { address: '270A Cumbernauld Road, Glasgow G31 2UL' } } });
+  assert.strictEqual(r.json.contract.jurisdiction, 'SC');
+  r = await call('GET', '/api/contracts/' + id, { token: tokA });
+  assert.deepStrictEqual(r.json.site, { address: '270A Cumbernauld Road, Glasgow G31 2UL', from: 'client' });
+  assert.strictEqual(r.json.document.site, '270A Cumbernauld Road, Glasgow G31 2UL');
+  assert.ok(!r.json.check.errors.some((e) => e.field === 'site'));
+  assert.ok(r.json.document.key_facts.some((f) => f.k === 'The work' && /Cumbernauld Road/.test(f.v)));
+
+  // A different site goes on the estimate and moves the law with it.
+  r = await call('PUT', '/api/contracts/' + id, { token: tokA, body: { site: '9 Mill Lane\nBelfast BT1 1AA' } });
+  assert.strictEqual(r.json.contract.jurisdiction, 'NI');
+  assert.strictEqual(db.prepare('SELECT location FROM quotes WHERE id = ?').get('q5').location, '9 Mill Lane\nBelfast BT1 1AA');
+  r = await call('GET', '/api/contracts/' + id, { token: tokA });
+  assert.strictEqual(r.json.site.from, 'estimate');
+  assert.strictEqual(r.json.contract.client.address, '270A Cumbernauld Road, Glasgow G31 2UL', 'the client keeps their own address');
+
+  // Once the builder picks the law by hand, the postcode no longer changes it.
+  r = await call('PUT', '/api/contracts/' + id, { token: tokA, body: { terms: { jurisdiction: 'SC', jurisdiction_set: true } } });
+  assert.strictEqual(r.json.contract.jurisdiction, 'SC');
+  r = await call('PUT', '/api/contracts/' + id, { token: tokA, body: { site: '5 Oak Rd, Leeds LS6 2AB' } });
+  assert.strictEqual(r.json.contract.jurisdiction, 'SC');
+
+  // Nobody else can move it.
+  assert.strictEqual((await call('PUT', '/api/contracts/' + id, { token: tokB, body: { site: 'Elsewhere EH1 1AA' } })).status, 404);
+  assert.strictEqual(db.prepare('SELECT location FROM quotes WHERE id = ?').get('q5').location, '5 Oak Rd, Leeds LS6 2AB');
 });
 
 test('the 14 days run to the end of the 14th day after signing, UK time', () => {

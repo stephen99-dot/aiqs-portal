@@ -18,6 +18,7 @@ import TrustpilotPopup from './TrustpilotPopup';
 import BlackFridayPopup from './BlackFriday';
 import OutageNotice, { outageNoticeDue, OUTAGE_OPEN_EVENT } from './OutageNotice';
 import WhatsNew, { WHATS_NEW_OPEN_EVENT, openWhatsNew } from './WhatsNew';
+import { EmailConnectReturn } from './EmailSenderCard';
 import { CountryPromptModal, CountrySettingsModal, useCountries } from './CountryPicker';
 import DeleteAccountModal from './DeleteAccountModal';
 import { selectionChanged } from '../native/haptics';
@@ -487,6 +488,7 @@ export default function Layout() {
 
       {/* What's new in MAX — once per account per release, and from the menu. */}
       <WhatsNew open={whatsNewOpen && !outageOpen} auto={whatsNewAuto} onClose={() => setWhatsNewOpen(false)} />
+      <EmailConnectReturn />
 
       {/* Trustpilot review ask — every non-admin user, once. */}
       {!isAdmin && !popupsHeld && <TrustpilotPopup />}

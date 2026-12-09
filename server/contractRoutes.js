@@ -21,7 +21,7 @@
 //   GET  /api/contracts?quote_id=               contracts, newest first
 //   POST /api/contracts            {quote_id}   start one (or return the open one)
 //   GET  /api/contracts/:id                     contract + preview + checks + trail
-//   PUT  /api/contracts/:id        {terms, client}
+//   PUT  /api/contracts/:id        {terms, client, site}  (site → the estimate's location)
 //   POST /api/contracts/:id/send   {builder_sign_name}
 //   POST /api/contracts/:id/void                withdraw an unsigned contract
 //   POST /api/contracts/:id/record-cancellation {note}  client cancelled by email/phone/letter
@@ -133,12 +133,12 @@ function quoteClient(q) {
   });
 }
 
-function defaultTerms(q, defaults) {
+function defaultTerms(q, defaults, client) {
   const meta = parse(q.max_meta, {}) || {};
   const deposit = Math.max(0, Math.min(100, Number(defaults.deposit_pct) || 0));
   return T.normaliseTerms({
     client_type: 'homeowner',
-    jurisdiction: T.jurisdictionForPostcode(q.location) || 'EW',
+    jurisdiction: T.jurisdictionForPostcode(T.siteOf(q, client)) || 'EW',
     payments: deposit > 0
       ? [{ label: 'Deposit', pct: deposit, due: 'signing' }, { label: 'On completion', pct: 100 - deposit, due: 'completion' }]
       : [{ label: 'On completion', pct: 100, due: 'completion' }],
@@ -273,8 +273,8 @@ router.post('/', (req, res) => {
     const open = db.prepare("SELECT * FROM contracts WHERE user_id = ? AND quote_id = ? AND status IN ('draft','sent','signed') ORDER BY created_at DESC LIMIT 1").get(req.user.id, q.id);
     if (open) return res.json({ contract: ownerShape(open), existing: true });
     const { defaults } = loadProfile(req.user.id);
-    const terms = defaultTerms(q, defaults);
     const client = quoteClient(q);
+    const terms = defaultTerms(q, defaults, client);
     const id = uuidv4();
     db.prepare(`INSERT INTO contracts (id, user_id, quote_id, number, status, client_type, jurisdiction, terms, client)
       VALUES (?, ?, ?, ?, 'draft', ?, ?, ?, ?)`).run(id, req.user.id, q.id, nextNumber(req.user.id), terms.client_type, terms.jurisdiction, JSON.stringify(terms), JSON.stringify(client));
@@ -307,6 +307,9 @@ router.get('/:id', (req, res) => {
       notes: doc ? T.builderNotes(doc) : [],
       events: eventsFor(c.id),
       quote: q ? { id: q.id, quote_number: q.quote_number, project_name: q.project_name, grand_total: q.grand_total, status: q.status, location: q.location, client_email: q.client_email } : null,
+      // Where the work is, and where that came from: the estimate's site
+      // address, or (none given) the client's own address.
+      site: q ? { address: T.siteOf(q, parse(c.client, {})), from: String(q.location || '').trim() ? 'estimate' : 'client' } : null,
       partner: partnerState(req.user.id, c),
       options: { client_types: T.CLIENT_TYPES, jurisdictions: T.JURISDICTIONS, building_control: Object.keys(T.BUILDING_CONTROL) },
     });
@@ -324,6 +327,21 @@ router.put('/:id', (req, res) => {
     const b = req.body || {};
     const terms = T.normaliseTerms({ ...parse(c.terms, {}), ...(b.terms || {}) });
     const client = T.normaliseClient({ ...parse(c.client, {}), ...(b.client || {}) });
+    // The site address lives on the estimate (one place for the estimate,
+    // the contract and the job it becomes).
+    const q = getQuote(req.user.id, c.quote_id);
+    if (q && typeof b.site === 'string') {
+      const site = T.normaliseClient({ address: b.site }).address;
+      if (site !== String(q.location || '')) {
+        db.prepare('UPDATE quotes SET location = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(site || null, q.id);
+        q.location = site;
+      }
+    }
+    // The law follows the site's postcode until the builder picks it by hand.
+    if (!terms.jurisdiction_set) {
+      const law = T.jurisdictionForPostcode(T.siteOf(q, client));
+      if (law) terms.jurisdiction = law;
+    }
     db.prepare(`UPDATE contracts SET terms = ?, client = ?, client_type = ?, jurisdiction = ?, status = 'draft', document = NULL, doc_hash = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
       .run(JSON.stringify(terms), JSON.stringify(client), terms.client_type, terms.jurisdiction, c.id);
     if (c.status === 'sent') logEvent(c.id, 'edited', 'builder', 'Changed after sending — the link shows it is being updated until it is sent again');
@@ -358,6 +376,8 @@ router.post('/:id/send', async (req, res) => {
       builder_sign_name = ?, builder_signed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
       .run(JSON.stringify(doc), hash, token, signName, c.id);
     if (q.status === 'draft') db.prepare("UPDATE quotes SET status = 'sent', sent_at = COALESCE(sent_at, CURRENT_TIMESTAMP), updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(q.id);
+    // The site came from the client's address: put it on the estimate too.
+    if (!String(q.location || '').trim() && doc.site) db.prepare('UPDATE quotes SET location = ? WHERE id = ?').run(doc.site, q.id);
     logEvent(c.id, resend ? 'resent' : 'sent', 'builder', 'Signed for the business by ' + signName + ' and sent to ' + client.email);
 
     const link = mailer.BASE_URL + '/c/' + token;
