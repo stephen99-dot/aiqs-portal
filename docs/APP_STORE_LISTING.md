@@ -11,7 +11,7 @@ are Apple's. Edit freely; keep claims to what the app does today.
 | Keywords | 100 | quantity surveyor,BOQ,bill of quantities,estimating,builder,construction,takeoff,tender,pricing,QS |
 | Support URL | | https://theaiqs.co.uk/contact |
 | Marketing URL | | https://theaiqs.co.uk |
-| Privacy Policy URL | | https://theaiqs.co.uk/privacy (page must exist) |
+| Privacy Policy URL | | https://theaiqs.co.uk/privacy.html (must open: Apple checks it) |
 | Copyright | | 2026 The AI QS |
 | Primary category | | Business |
 | Secondary category | | Productivity |
@@ -46,6 +46,21 @@ question in the AI chat, which learns how you price as you go.
 
 AI QS works with your existing AI QS account. New here? Create an account in
 the app and start with your first project.
+
+AI QS MAX — OPTIONAL SUBSCRIPTION
+Price small jobs from a description, survey rooms on site with your camera and
+LiDAR, cost materials at today's merchant prices, and turn estimates into
+contracts your client signs online. MAX + Visualiser adds finished-room
+renders painted onto your own photos.
+
+MAX and MAX + Visualiser are auto-renewable subscriptions, billed monthly or
+yearly. Payment is charged to your Apple ID when you confirm the purchase, or
+when a free trial ends. Each subscription renews automatically at the same
+price unless cancelled at least 24 hours before the end of the current
+period. Manage or cancel any time in your Apple ID's subscription settings.
+
+Terms of Use: https://theaiqs.co.uk/terms.html
+Privacy Policy: https://theaiqs.co.uk/privacy.html
 
 ## App Review notes
 

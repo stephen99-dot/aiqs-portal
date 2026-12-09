@@ -235,10 +235,14 @@ router.post('/max/cancel', async (req, res) => {
     const live = await liveSubscription(req, res);
     if (!live) return;
     const { user, stripe, sub } = live;
-    const updated = sub.cancel_at_period_end ? sub : await stripe.subscriptions.update(sub.id, { cancel_at_period_end: true });
+    const already = !!sub.cancel_at_period_end;
+    const updated = already ? sub : await stripe.subscriptions.update(sub.id, { cancel_at_period_end: true });
     plans.syncFromStripe(user, updated);
     const ends = plans.fromStripe(updated);
     logEvent(user, 'max_plan_cancelled', 'MAX package cancelled — access ends ' + ((ends && ends.cancels_at) || '').slice(0, 10));
+    // The webhook that follows sees the cancellation already recorded, so the
+    // admin is told here.
+    if (!already) require('./maxNotices').cancelled({ user: freshUser(user.id) || user, endsAt: ends && ends.cancels_at });
     res.json({ cancelled: true, current: current(freshUser(user.id)) });
   } catch (err) {
     console.error('[billing] MAX cancel failed:', err);
@@ -251,9 +255,11 @@ router.post('/max/resume', async (req, res) => {
     const live = await liveSubscription(req, res);
     if (!live) return;
     const { user, stripe, sub } = live;
-    const updated = sub.cancel_at_period_end ? await stripe.subscriptions.update(sub.id, { cancel_at_period_end: false }) : sub;
+    const wasCancelling = !!sub.cancel_at_period_end;
+    const updated = wasCancelling ? await stripe.subscriptions.update(sub.id, { cancel_at_period_end: false }) : sub;
     plans.syncFromStripe(user, updated);
     logEvent(user, 'max_plan_resumed', 'MAX package cancellation undone');
+    if (wasCancelling) require('./maxNotices').resumed({ user: freshUser(user.id) || user });
     res.json({ resumed: true, current: current(freshUser(user.id)) });
   } catch (err) {
     console.error('[billing] MAX resume failed:', err);

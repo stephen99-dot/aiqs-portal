@@ -234,11 +234,15 @@ export default function UpgradePage() {
                   )}
                   {!onItInterval && (
                     <div className="plan__fine">
-                      {trial
-                        ? trial + ' free, then ' + ap.store.priceString + (yearly ? ' a year' : ' a month') + '. Renews automatically until you cancel.'
-                        : ap.store.priceString + (yearly ? ' a year' : ' a month') + ', renews automatically until you cancel.'}
+                      {(trial
+                        ? trial + ' free, then ' + ap.store.priceString + (yearly ? ' a year' : ' a month') + '.'
+                        : ap.store.priceString + (yearly ? ' a year' : ' a month') + '.')
+                        + ' Charged to your Apple ID. Renews automatically every ' + (yearly ? 'year' : 'month') + ' unless cancelled at least 24 hours before the period ends.'}
                     </div>
                   )}
+                  {/* Apple wants the Terms of Use and Privacy Policy beside every
+                      subscription it sells (rule 3.1.2), not only at the foot. */}
+                  {!onItInterval && <AppStoreLegal style={{ marginTop: 6 }} />}
                 </div>
               )}
               {sell && (
