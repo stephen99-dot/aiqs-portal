@@ -65,7 +65,8 @@ permission removed), it is marked `needs_reconnect`, the builder gets **one**
 email (from AI QS, to them) saying the email was not sent and asking them to
 reconnect, and the Branding page shows a Reconnect button. Rate limits and
 outages are passing failures: that one email is not sent and the connection
-stays on.
+stays on. So is a refusal of the platform's own app credentials (an expired
+client secret): see "When the app's own credentials are refused".
 
 Contracts: when the client's signed copy (or cancellation confirmation) can't
 be emailed, the builder's own "contract signed" / "cancelled" email says so and
@@ -157,21 +158,96 @@ set `GMAIL_CLIENT_ID` / `GMAIL_CLIENT_SECRET` instead.
 
 ## Setting up Outlook / Microsoft 365
 
-1. **entra.microsoft.com → App registrations → New registration**.
+One app registration covers every builder: personal Outlook.com / Hotmail /
+Live accounts and Microsoft 365 work accounts.
+
+1. **entra.microsoft.com → Applications → App registrations → New
+   registration**.
+   * Name: **The AI QS** (builders see this on Microsoft's consent screen).
    * Supported account types: **Accounts in any organizational directory and
-     personal Microsoft accounts** (Microsoft 365 *and* outlook.com / hotmail).
-   * Redirect URI: **Web**,
+     personal Microsoft accounts**. Any other choice locks out either
+     Hotmail/Outlook.com or Microsoft 365 users.
+   * Redirect URI: platform **Web** (not SPA, not Public client),
      `https://aiqs-portal.onrender.com/api/email-connection/callback/microsoft`.
-2. **Overview**: copy the *Application (client) ID* into `MICROSOFT_CLIENT_ID`.
-3. **Certificates & secrets → New client secret**: copy the *Value* into
-   `MICROSOFT_CLIENT_SECRET`. Secrets expire (24 months at most), so put a
-   reminder in the diary. When it expires, connections stop until a new
-   secret is set.
-4. **API permissions → Microsoft Graph → Delegated**: add `Mail.Send`,
-   `User.Read`, `offline_access`, `openid`, `email`. None of them need admin
-   consent, but some companies block staff from approving apps from
-   unverified publishers. Their IT admin can approve it, or you can complete
-   **Publisher verification** (needs a Microsoft Partner Network ID).
+     It must match `PORTAL_BASE_URL` + `/api/email-connection/callback/microsoft`
+     exactly.
+2. **Overview**: copy the *Application (client) ID* into `MICROSOFT_CLIENT_ID`
+   on Render. (The *Directory (tenant) ID* is not needed: the portal signs in
+   through `/common`.)
+3. **Certificates & secrets → Client secrets → New client secret**, 24 months.
+   Copy the **Value** column straight away (it is shown once) into
+   `MICROSOFT_CLIENT_SECRET`. The *Secret ID* next to it looks similar and is
+   the most common mistake: Microsoft refuses it with `AADSTS7000215`.
+4. **API permissions → Add a permission → Microsoft Graph → Delegated**:
+   `Mail.Send`, `User.Read`, `offline_access`, `openid`, `email`. None need
+   admin consent. Do not add `Mail.Read` or anything wider: the portal only
+   sends.
+5. **Branding & properties**: logo, home page `https://theaiqs.co.uk`, terms
+   `https://theaiqs.co.uk/terms.html`, privacy
+   `https://theaiqs.co.uk/privacy.html`.
+6. Redeploy on Render, then **Branding → Sending email → Connect Outlook** with
+   your own account and **Send a test email**.
+
+### Work accounts and "Need admin approval"
+
+Personal Outlook.com / Hotmail accounts can connect as soon as the above is
+done. Many Microsoft 365 companies only let staff approve apps from a
+*verified publisher*; until The AI QS is one, those builders are sent back with
+`?email=admin_approval` and told to ask their IT admin, who approves it once
+for the whole company (Entra → Enterprise applications → The AI QS → Grant
+admin consent).
+
+To remove that step for everyone, complete **publisher verification**:
+
+1. Join the **Microsoft AI Cloud Partner Program** (free) in Partner Center
+   with an address on the business domain, and get the account verified. Note
+   the **Partner ID** (formerly MPN ID).
+2. Prove the domain: on the website, serve
+   `https://theaiqs.co.uk/.well-known/microsoft-identity-association.json`
+   containing
+
+   ```json
+   { "associatedApplications": [ { "applicationId": "<MICROSOFT_CLIENT_ID>" } ] }
+   ```
+
+   then in the app registration, **Branding & properties → Publisher domain →
+   Update → Verify a new domain**.
+3. **Branding & properties → Publisher verification → Add Partner ID**.
+
+The consent screen then shows a blue verified badge and most companies' default
+settings let staff connect without IT.
+
+### When the app's own credentials are refused
+
+Secrets expire. When Microsoft (or Google) refuses the **app** rather than a
+builder (`invalid_client`, `unauthorized_client`, or `AADSTS7000215`,
+`7000222`, `700016`, `7000218`, `700027`, `50012`):
+
+* no builder's connection is touched and nobody is asked to reconnect;
+* the email is not sent (`reason: SEND_FAILED`) and the builder is told it is
+  a problem on our side and to share the link themselves for now;
+* the admin (`ADMIN_EMAIL`) gets one email, at most every six hours per
+  provider, with what Microsoft said and how to fix it;
+* a connect attempt comes back with `?email=unavailable`.
+
+Put a new secret's Value into `MICROSOFT_CLIENT_SECRET`, redeploy, and every
+existing connection works again.
+
+### Sign-in results on the Branding page
+
+The callback returns to `/branding?email=<result>&provider=microsoft`:
+
+| Result | Meaning |
+|---|---|
+| `connected` | Saved; the mailbox is shown |
+| `denied` | The builder pressed Cancel |
+| `admin_approval` | Their company needs IT to approve the app (`AADSTS90094`, `90095`, `90099`, `65001`) |
+| `unavailable` | Our app registration or secret was refused; the admin has been emailed |
+| `scope_missing` | They unticked "send email" |
+| `badstate` | Expired or replayed sign-in, or a different browser |
+| `failed` | Anything else; the reason is in the server log |
+
+Microsoft limits one email (with attachments, as MIME) to about 4 MB.
 
 ## Environment variables
 
@@ -179,7 +255,8 @@ set `GMAIL_CLIENT_ID` / `GMAIL_CLIENT_SECRET` instead.
 |---|---|---|
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Gmail | Already set for Google sign-in |
 | `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET` | Gmail (optional) | A separate Google client just for mail |
-| `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` | Outlook | From the Entra app registration |
+| `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` | Outlook | From the Entra app registration; the secret's *Value*, not its ID |
+| `ADMIN_EMAIL` | Alerts | Where "sending is down" alerts go |
 | `EMAIL_TOKEN_KEY` | Both (recommended) | 32+ random characters. Falls back to `JWT_SECRET` |
 | `PORTAL_BASE_URL` | Both | Already set; the redirect URIs are built from it |
 

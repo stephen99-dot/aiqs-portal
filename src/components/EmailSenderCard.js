@@ -33,7 +33,9 @@ import { MailIcon } from './Icons';
 
 const RESULT_MESSAGES = {
   connected: (label) => ['success', label + ' connected. Your emails now go out from your own email address.'],
-  denied: (label) => ['danger', 'The ' + label + ' connection was cancelled. Nothing was changed.'],
+  denied: (label) => ['danger', 'The ' + label + ' connection was cancelled. Nothing was changed.' + (label === 'Outlook' ? ' If Microsoft said your organisation needs an admin to approve it, ask your IT admin to approve "The AI QS" — it can only send email, never read it.' : '')],
+  admin_approval: (label) => ['warning', 'Your company\'s ' + (label === 'Outlook' ? 'Microsoft 365' : 'Google Workspace') + ' needs your IT admin to approve The AI QS before you can connect. Ask them to approve it — it can only send email for you, never read your inbox — or connect a different address.'],
+  unavailable: (label) => ['danger', label + ' sign-in isn\'t working on our side just now — we\'ve been told and are fixing it. Please try again later, or connect a different address.'],
   scope_missing: () => ['danger', 'Please tick the box that lets AI QS send email for you. Without it, emails cannot go out from your address.'],
   badstate: () => ['danger', 'That connection link expired or was opened in a different browser. Please start again.'],
   failed: (label) => ['danger', 'Something went wrong connecting ' + label + '. Please try again.'],
@@ -312,7 +314,7 @@ export default function EmailSenderCard({ returnTo = '/branding', bare = false, 
     <>
       {notice && (
         <Banner tone={notice.tone} style={{ marginBottom: 12 }}>
-          <span style={{ fontSize: '0.8rem', color: notice.tone === 'success' ? 'var(--success)' : 'var(--danger)', fontWeight: 600 }}>
+          <span style={{ fontSize: '0.8rem', color: notice.tone === 'success' ? 'var(--success)' : notice.tone === 'warning' ? 'var(--text)' : 'var(--danger)', fontWeight: 600 }}>
             {notice.text}
           </span>
         </Banner>
