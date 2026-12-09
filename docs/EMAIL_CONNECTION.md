@@ -202,16 +202,23 @@ To remove that step for everyone, complete **publisher verification**:
 1. Join the **Microsoft AI Cloud Partner Program** (free) in Partner Center
    with an address on the business domain, and get the account verified. Note
    the **Partner ID** (formerly MPN ID).
-2. Prove the domain: on the website, serve
-   `https://theaiqs.co.uk/.well-known/microsoft-identity-association.json`
-   containing
+2. Prove the domain. It must be the domain of the contact email used in
+   Partner Center (ours: `theaiqs.com`, the Google Workspace domain), and the
+   domain document uploaded there must be for the same one.
+   * **DNS (used here):** Entra → **Domain names → Add custom domain**, add
+     the TXT record it shows at the domain's DNS host (TXT only: leave the MX
+     records alone, mail stays with Google), **Verify**. Then in the app
+     registration, **Branding & properties → Publisher domain → Update →
+     Select a verified domain**.
+   * **Or a file on the website:** serve
+     `https://<domain>/.well-known/microsoft-identity-association.json`
+     containing
 
-   ```json
-   { "associatedApplications": [ { "applicationId": "<MICROSOFT_CLIENT_ID>" } ] }
-   ```
+     ```json
+     { "associatedApplications": [ { "applicationId": "<MICROSOFT_CLIENT_ID>" } ] }
+     ```
 
-   then in the app registration, **Branding & properties → Publisher domain →
-   Update → Verify a new domain**.
+     then **Publisher domain → Update → Verify a new domain**.
 3. **Branding & properties → Publisher verification → Add Partner ID**.
 
 The consent screen then shows a blue verified badge and most companies' default
