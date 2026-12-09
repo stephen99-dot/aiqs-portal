@@ -296,6 +296,13 @@ test('the materials search and status routes', async () => {
   const b = await req('GET', '/max/materials/search?live=1', tokenA);
   assert.ok(Array.isArray(b.body.categories));
   assert.ok(b.body.results.every((p) => p.live_prices > 0));
+  // "All" is a spread across the categories, not one merchant batch (it was
+  // every tin of paint, the category checked last).
+  const liveCats = b.body.categories.filter((c) => c.live > 0).length;
+  const seen = new Set(b.body.results.map((p) => p.category));
+  assert.equal(seen.size, Math.min(liveCats, b.body.results.length), 'every category with live prices appears');
+  const all = await req('GET', '/max/materials/search', tokenA);
+  assert.ok(all.body.results.some((p) => !p.live_prices) || all.body.categories.every((c) => c.live === c.count), 'unticking "live only" shows guide-priced products too');
   const p = await req('GET', '/max/materials/product/m_mot', tokenA);
   assert.equal(p.status, 200);
   assert.equal(p.body.product.offers.length, 3);

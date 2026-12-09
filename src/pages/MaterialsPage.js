@@ -118,17 +118,18 @@ export default function MaterialsPage() {
   const [status, setStatus] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [limit, setLimit] = useState(36);
   const openId = params.get('product');
   const timer = useRef(null);
   const allowed = !!user && (user.maxEnabled || user.role === 'admin');
 
-  const run = useCallback((query, cat, live) => {
+  const run = useCallback((query, cat, live, lim) => {
     setLoading(true);
     const p = new URLSearchParams();
     if (query.trim()) p.set('q', query.trim());
     if (cat) p.set('category', cat);
     if (live) p.set('live', '1');
-    p.set('limit', query.trim() ? '30' : '36');
+    p.set('limit', query.trim() ? '30' : String(lim || 36));
     return apiFetch('/max/materials/search?' + p.toString())
       .then((r) => {
         setResults(r.results || []);
@@ -143,9 +144,12 @@ export default function MaterialsPage() {
   useEffect(() => {
     if (!allowed) return undefined;
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => run(q, category, liveOnly), q ? 250 : 0);
+    timer.current = setTimeout(() => run(q, category, liveOnly, limit), q ? 250 : 0);
     return () => clearTimeout(timer.current);
-  }, [q, category, liveOnly, run, allowed]);
+  }, [q, category, liveOnly, limit, run, allowed]);
+
+  // A new search, category or toggle starts from the first page again.
+  useEffect(() => { setLimit(36); }, [q, category, liveOnly]);
 
   useEffect(() => { try { localStorage.setItem(LIVE_KEY, liveOnly ? '1' : '0'); } catch (e) { /* fine */ } }, [liveOnly]);
 
@@ -183,7 +187,7 @@ export default function MaterialsPage() {
         <label className="mat-toggle"><input type="checkbox" checked={liveOnly} onChange={(e) => setLiveOnly(e.target.checked)} /> <span>Live prices only</span></label>
         <div className="mat-chips" role="group" aria-label="Categories">
           <button type="button" className={'mat-chip' + (!category ? ' mat-chip--on' : '')} onClick={() => setCategory('')}>All</button>
-          {liveCats.slice(0, isMobile ? 10 : 24).map((c) => (
+          {liveCats.map((c) => (
             <button key={c.name} type="button" className={'mat-chip' + (category === c.name ? ' mat-chip--on' : '')} onClick={() => setCategory(category === c.name ? '' : c.name)}>
               {c.name}<span>{liveOnly ? c.live : c.count}</span>
             </button>
@@ -198,10 +202,15 @@ export default function MaterialsPage() {
       )}
       {results && results.length > 0 && (
         <>
-          <div className="mat-count">{q.trim() ? results.length + ' match' + (results.length === 1 ? '' : 'es') : (category || (liveOnly ? 'Recently checked' : 'All materials'))}{loading ? ' · updating…' : ''}</div>
+          <div className="mat-count">{q.trim() ? results.length + ' match' + (results.length === 1 ? '' : 'es') : (category || (liveOnly ? 'Live prices from every category' : 'Every category'))}{loading ? ' · updating…' : ''}</div>
           <div className={'mat-grid' + (loading ? ' mat-grid--busy' : '')}>
             {results.map((p) => <ProductTile key={p.id} p={p} onOpen={openProduct} />)}
           </div>
+          {!q.trim() && results.length >= limit && limit < 120 && (
+            <div style={{ display: 'flex', justifyContent: 'center', marginTop: 14 }}>
+              <Button variant="secondary" onClick={() => setLimit((n) => Math.min(120, n + 36))} disabled={loading}>{loading ? 'Loading…' : 'Show more'}</Button>
+            </div>
+          )}
         </>
       )}
 

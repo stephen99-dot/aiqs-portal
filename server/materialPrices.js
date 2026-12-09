@@ -516,10 +516,39 @@ function categories() {
   return [...counts.values()].sort((a, b) => b.live - a.live || a.name.localeCompare(b.name));
 }
 
+// One category: its products, live and most recently checked first.
+// "All" (no category): a spread across every category, taking turns, so the
+// page shows the whole range. Sorting everything by "last checked" let one
+// merchant batch fill the page — the price checker works through a category
+// at a time, so "All" was 36 tins of paint.
 function browse({ category = null, limit = 24, live = true } = {}) {
+  const lim = Math.max(1, Math.min(120, limit));
   const list = catalogue().filter((m) => (!category || m.category === category) && (!live || m.live_prices));
-  list.sort((a, b) => String(b.live_checked_at || '').localeCompare(String(a.live_checked_at || '')) || a.name.localeCompare(b.name));
-  return list.slice(0, Math.max(1, Math.min(120, limit))).map((m) => productCard(m));
+  const byRecent = (a, b) => (b.live_prices ? 1 : 0) - (a.live_prices ? 1 : 0)
+    || String(b.live_checked_at || '').localeCompare(String(a.live_checked_at || ''))
+    || a.name.localeCompare(b.name);
+  if (category) return list.sort(byRecent).slice(0, lim).map((m) => productCard(m));
+  const groups = new Map();
+  for (const m of list) {
+    if (!groups.has(m.category)) groups.set(m.category, []);
+    groups.get(m.category).push(m);
+  }
+  const liveCount = (g) => g.filter((m) => m.live_prices).length;
+  const order = [...groups.entries()].sort((a, b) => liveCount(b[1]) - liveCount(a[1]) || a[0].localeCompare(b[0])).map(([, g]) => g.sort(byRecent));
+  const out = [];
+  for (let i = 0; out.length < lim; i++) {
+    let any = false;
+    for (const g of order) {
+      if (!g[i]) continue;
+      any = true;
+      out.push(g[i]);
+      if (out.length >= lim) break;
+    }
+    if (!any) break;
+  }
+  // Live prices ahead of guide-only ones, keeping the spread within each.
+  out.sort((a, b) => (b.live_prices ? 1 : 0) - (a.live_prices ? 1 : 0));
+  return out.map((m) => productCard(m));
 }
 
 // How current the live prices are, overall and per merchant.

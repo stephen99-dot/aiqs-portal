@@ -352,8 +352,8 @@ router.get('/materials/search', (req, res) => {
     const q = String(req.query.q || '').slice(0, 120);
     const category = req.query.category ? String(req.query.category).slice(0, 80) : null;
     const live = req.query.live === '1' || req.query.live === 'true';
-    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 24, 1), 60);
-    const results = q.trim() ? mp.search(q, { limit, category, live }) : mp.browse({ category, limit, live: live || !category });
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 24, 1), q.trim() ? 60 : 120);
+    const results = q.trim() ? mp.search(q, { limit, category, live }) : mp.browse({ category, limit, live });
     res.json({ query: q, results, categories: q.trim() ? undefined : mp.categories(), status: mp.status() });
   } catch (err) {
     console.error('[max] materials search failed:', err);
