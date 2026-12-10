@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Link, useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch, resolveUrl } from '../utils/api';
 import useDataChanged from '../hooks/useDataChanged';
@@ -28,7 +28,11 @@ export default function SurveyPage() {
   const toast = useToast();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
-  const [adding, setAdding] = useState(false);
+  // ?add=1 (from MAX or the estimate) opens Add a room straight away;
+  // &step=photos opens the new room on Photos.
+  const query = new URLSearchParams(useLocation().search);
+  const [adding, setAdding] = useState(query.get('add') === '1');
+  const addStep = query.get('step') || '';
   const [confirmDel, setConfirmDel] = useState(false);
   const [head, setHead] = useState(null);
   const saveTimer = useRef(null);
@@ -169,7 +173,7 @@ export default function SurveyPage() {
         </Field>
       </div>
 
-      {adding && <AddRoomModal surveyId={id} onClose={() => setAdding(false)} taken={rooms.map((r) => r.name)} />}
+      {adding && <AddRoomModal surveyId={id} step={addStep} onClose={() => setAdding(false)} taken={rooms.map((r) => r.name)} />}
       {confirmDel && (
         <Modal title="Delete this job?" onClose={() => setConfirmDel(false)} footer={<><Button variant="secondary" onClick={() => setConfirmDel(false)}>Keep it</Button><Button variant="danger" onClick={del} busyLabel="Deleting…">Delete job</Button></>}>
           <p style={{ margin: 0, color: 'var(--text-secondary)', lineHeight: 1.5 }}>Every room, photo and note under <strong>{survey.title}</strong> goes with it. Estimates MAX has already made are kept.</p>

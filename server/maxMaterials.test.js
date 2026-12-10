@@ -125,7 +125,7 @@ const patio = {
 };
 
 async function priceIt(user, api) {
-  script = [reply([use('price_small_job', { description: 'Price a 20 square metre patio', location: 'Manchester M1 1AA' })]), forced('submit_takeoff', patio), reply([say('Done.')])];
+  script = [reply([use('price_small_job', { description: 'Price a 20 square metre patio', location: 'Manchester M1 1AA', price_now: true })]), forced('submit_takeoff', patio), reply([say('Done.')])];
   const c = collect();
   const out = await engine.runTurn({ user, text: 'price a 20 m² patio', messages: [], context: { path: '/dashboard', threadId: 't' + (++seq) }, api, emit: c.emit });
   const card = c.of('cards')[0].items[0];

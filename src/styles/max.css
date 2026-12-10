@@ -115,6 +115,20 @@
 .max-estimate__warn svg { color: var(--warning); flex-shrink: 0; margin-top: 1px; }
 .max-estimate__actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
 .max-estimate__actions .ui-btn { min-height: 42px; flex: 1 1 auto; }
+/* A job MAX set up: the rooms to measure, photos, or price it now */
+.max-jobstart { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-glow); }
+.max-jobstart__brief { font-size: 13px; color: var(--text-muted); line-height: 1.45; border-left: 3px solid var(--border-light); padding-left: 9px; }
+.max-jobstart__q { font-size: 13.5px; font-weight: 600; color: var(--text-primary); line-height: 1.45; }
+.max-jobstart__rooms { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.max-jobstart__k { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); margin-right: 2px; }
+.max-jobstart__rooms .max-chip { min-height: 34px; padding: 5px 12px; font-size: 12.5px; }
+.max-chip--on, .max-chip--on:hover { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.max-jobstart__actions { display: flex; flex-direction: column; gap: 8px; }
+.max-jobstart__actions .ui-btn { min-height: 44px; width: 100%; justify-content: center; }
+.max-jobstart__open { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; padding: 4px 0; background: none; border: 0; cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 700; color: var(--accent); }
+.max-jobstart .jf-result { margin: 0; }
+.max-jobnext { border-top: 1px dashed var(--border-light); padding-top: 9px; display: flex; flex-direction: column; gap: 8px; }
+.max-jobnext__text { font-size: 12.5px; color: var(--text-secondary, var(--text-muted)); line-height: 1.45; }
 .max-overlimit { border-color: var(--danger); box-shadow: 0 0 0 4px var(--danger-bg); }
 .max-overlimit .max-estimate__eyebrow { color: var(--danger); }
 .max-overlimit__big { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-weight: 800; font-size: 22px; color: var(--text-primary); }
@@ -207,6 +221,9 @@
 .est-verdict { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: 12px; margin-bottom: 16px; border: 1px solid var(--warning); background: var(--warning-bg); color: var(--text-primary); font-size: 0.9rem; line-height: 1.5; flex-wrap: wrap; }
 .est-verdict--over { border-color: var(--danger); background: var(--danger-bg); }
 .est-verdict--locked { border-color: var(--success); background: var(--success-bg); }
+.est-rooms { border-color: var(--accent); background: var(--accent-glow); }
+.est-rooms__actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+@media (max-width: 640px) { .est-rooms__actions { width: 100%; } .est-rooms__actions .ui-btn { flex: 1 1 140px; justify-content: center; min-height: 42px; } }
 .est-verdict__text { flex: 1 1 260px; min-width: 0; }
 .est-verdict__text strong { display: block; margin-bottom: 2px; }
 .est-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }

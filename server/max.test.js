@@ -129,7 +129,7 @@ test.after(() => server.close());
 
 test('a small job is measured by the model, priced by the house pricer from the builder\'s own rates, and drafted as an estimate', async () => {
   script = [
-    reply([use('price_small_job', { description: 'Price a 20 square metre patio using my usual rates, including taking up the old slabs', location: 'Manchester M1 1AA' })]),
+    reply([use('price_small_job', { description: 'Price a 20 square metre patio using my usual rates, including taking up the old slabs', location: 'Manchester M1 1AA', price_now: true })]),
     takeoff(patioTakeoff(20)),
     reply([say('Done — the patio comes to £4,310.80 ex VAT.')]),
   ];
@@ -188,10 +188,66 @@ test('the other builder cannot see that estimate, through the API or the model\'
   assert.ok(/No estimate matches/.test(result.error), result.error);
 });
 
+test('a new job from the chat is set up first, not priced: the builder is offered the rooms to scan or measure, photos, or price it now', async () => {
+  const quotesBefore = db.prepare("SELECT COUNT(*) AS n FROM quotes WHERE user_id = 'a'").get().n;
+  const jobsBefore = db.prepare("SELECT COUNT(*) AS n FROM room_surveys WHERE user_id = 'a'").get().n;
+  const callsBefore = modelCalls.length;
+  const ask = { description: 'Re-tile the bathroom floor and walls, and paint both bedrooms and the landing', location: 'Leeds LS1 4AP', client_name: 'Mrs Patel' };
+  script = [reply([use('price_small_job', ask)]), reply([say('The job is set up. Scan the rooms, or price it now?')])];
+  let c = collect();
+  let out = await engine.runTurn({ user: userA(), text: 'price a bathroom re-tile and paint both bedrooms and the landing for Mrs Patel, Leeds LS1 4AP', messages: [], context: {}, api: apiA, emit: c.emit });
+  assert.equal(modelCalls.slice(callsBefore).filter((m) => m.action === 'max_takeoff').length, 0, 'nothing was measured or priced');
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM quotes WHERE user_id = 'a'").get().n, quotesBefore, 'no estimate yet');
+  const result = lastToolResult(out.messages);
+  assert.equal(result.estimate_created, false);
+  assert.equal(result.job_set_up, true);
+  assert.ok(/NOT priced/.test(result.instruction) && result.instruction.includes(result.job_id), 'MAX is told to ask, and which job to price');
+  const job = db.prepare('SELECT * FROM room_surveys WHERE id = ?').get(result.job_id);
+  assert.equal(job.user_id, 'a');
+  assert.equal(job.address, 'Leeds LS1 4AP');
+  assert.equal(job.customer_name, 'Mrs Patel');
+  assert.ok(/bathroom/i.test(job.brief));
+  assert.equal(job.estimate_id, null);
+  const card = c.of('cards')[0].items[0];
+  assert.equal(card.type, 'job_start');
+  assert.equal(card.job_id, job.id);
+  assert.deepEqual(card.rooms, ['Bathroom', 'Bedroom', 'Bedroom 2', 'Landing'], 'the rooms the builder named, to measure first');
+  assert.equal(c.of('navigate').length, 0, 'the builder stays in the chat with the card');
+  assert.ok(c.of('refresh').some((e) => e.scopes.includes('surveys')));
+
+  // Asked again, the same job comes back rather than a second one.
+  script = [reply([use('price_small_job', ask)]), reply([say('Same job.')])];
+  out = await engine.runTurn({ user: userA(), text: 'price it', messages: [], context: {}, api: apiA, emit: collect().emit });
+  assert.equal(lastToolResult(out.messages).job_id, job.id);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM room_surveys WHERE user_id = 'a'").get().n, jobsBefore + 1);
+
+  // "Price it now": the job is priced, and its estimate card offers its rooms.
+  script = [reply([use('price_small_job', { survey_id: job.id })]), takeoff({ ...patioTakeoff(10), project_name: 'Bathroom and bedrooms' }), reply([say('Priced.')])];
+  c = collect();
+  out = await engine.runTurn({ user: userA(), text: 'price it now', messages: [], context: {}, api: apiA, emit: c.emit });
+  const priced = lastToolResult(out.messages);
+  assert.equal(priced.estimate_created, true);
+  assert.equal(priced.job_id, job.id);
+  assert.equal(db.prepare('SELECT estimate_id FROM room_surveys WHERE id = ?').get(job.id).estimate_id, priced.estimate_id);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM room_surveys WHERE user_id = 'a'").get().n, jobsBefore + 1, 'still the one job');
+  const est = c.of('cards')[0].items[0];
+  assert.equal(est.type, 'estimate');
+  assert.equal(est.job_id, job.id);
+  assert.deepEqual(est.job_rooms, [], 'no rooms measured yet, so the card offers to measure them');
+});
+
+test('the rooms a description names are the rooms to measure first', () => {
+  const rooms = require('./maxTools')._internals.roomsInBrief;
+  assert.deepEqual(rooms('New kitchen-diner and a downstairs WC'), ['Kitchen-diner', 'WC']);
+  assert.deepEqual(rooms('Paint the lounge, hall, stairs and landing'), ['Living room', 'Hallway', 'Landing']);
+  assert.deepEqual(rooms('Rewire 3 bedrooms and the en-suite'), ['Bedroom', 'Bedroom 2', 'Bedroom 3', 'En-suite']);
+  assert.deepEqual(rooms('A 20 m² patio, taking up the old slabs'), []);
+});
+
 test('at or above the limit MAX makes no estimate and hands the job to the AI QS team', async () => {
   const before = db.prepare("SELECT COUNT(*) AS n FROM quotes WHERE user_id = 'a'").get().n;
   script = [
-    reply([use('price_small_job', { description: 'Price a 1,500 square metre commercial car park with slabs', location: 'Manchester' })]),
+    reply([use('price_small_job', { description: 'Price a 1,500 square metre commercial car park with slabs', location: 'Manchester', price_now: true })]),
     takeoff(patioTakeoff(1500)),
     reply([say('That one is too big for me.')]),
   ];
@@ -243,7 +299,7 @@ test('a tool call cut off part-way is never run on an empty input; MAX is told t
 test('an empty description falls back to the builder\'s own message rather than asking them again', async () => {
   let pricedDescription = null;
   script = [
-    reply([use('price_small_job', { location: 'Glasgow' })]),
+    reply([use('price_small_job', { location: 'Glasgow', price_now: true })]),
     async (opts) => { pricedDescription = opts.messages[0].content; return takeoff({ ...patioTakeoff(20), project_name: 'Sandstone patio' })(opts); },
     reply([say('Done.')]),
   ];
@@ -257,7 +313,7 @@ test('a take-off cut off by its length keeps every finished line and says the re
   const full = JSON.stringify({ ...patioTakeoff(20), project_name: 'Cut-off patio' });
   const partial = full.slice(0, full.indexOf('"Lay slabs"') + 30);   // part-way through the 4th line
   script = [
-    reply([use('price_small_job', { description: 'Price a 20 square metre patio, taking up the old slabs' })]),
+    reply([use('price_small_job', { description: 'Price a 20 square metre patio, taking up the old slabs', price_now: true })]),
     async (opts) => { modelCalls.push(opts); return { ok: true, json: {}, text: '', blocks: [], toolUse: [{ name: 'submit_takeoff', input: {}, truncated: true, partialJson: partial }], usage: { tokensIn: 10, tokensOut: 16000 }, stopReason: 'max_tokens' }; },
     reply([say('Done.')]),
   ];
@@ -275,7 +331,7 @@ test('a take-off cut off by its length keeps every finished line and says the re
 
 test('a take-off cut off before any line finished says the job was too long, not that it is too big', async () => {
   script = [
-    reply([use('price_small_job', { description: 'Price a whole new build house, 110 m2' })]),
+    reply([use('price_small_job', { description: 'Price a whole new build house, 110 m2', price_now: true })]),
     async (opts) => ({ ok: true, json: {}, text: '', blocks: [], toolUse: [{ name: 'submit_takeoff', input: {}, truncated: true, partialJson: '{"project_name": "House", "items": [{"section": "Subst' }], usage: { tokensIn: 10, tokensOut: 16000 }, stopReason: 'max_tokens' }),
     reply([say('That did not work.')]),
   ];
@@ -308,7 +364,7 @@ test('MAX is told only the pricing tool decides a job\'s size, and to pass a lon
 
 test('between the notice level and the limit the estimate is drafted with a notice', async () => {
   settings.update({ notice_gbp: 4000, limit_gbp: 100000 }, 'adm');
-  script = [reply([use('price_small_job', { description: 'Price a 20 m² patio, remove old slabs' })]), takeoff(patioTakeoff(20)), reply([say('Drafted — worth a full take-off.')])];
+  script = [reply([use('price_small_job', { description: 'Price a 20 m² patio, remove old slabs', price_now: true })]), takeoff(patioTakeoff(20)), reply([say('Drafted — worth a full take-off.')])];
   const c = collect();
   const out = await engine.runTurn({ user: userA(), text: 'patio again', messages: [], context: {}, api: apiA, emit: c.emit });
   const card = c.of('cards')[0].items[0];

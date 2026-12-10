@@ -12,9 +12,11 @@ import { isNative } from '../../native/platform';
 import MaxCharacter from './MaxCharacter';
 import { PriceBasis, Thumb, MerchantLink, ageLabel } from './MaterialBits';
 import { useToast } from '../../ui';
+import { lidarStatus } from '../../native/roomScan';
+import { usePriceJob } from '../jobs/JobFlow';
 import {
   XIcon, ArrowRightIcon, CheckIcon, AlertTriangleIcon, RefreshIcon, ChevronRightIcon, MicIcon, MicOffIcon,
-  SparklesIcon, BrainIcon, ShieldCheckIcon, UploadIcon,
+  SparklesIcon, BrainIcon, ShieldCheckIcon, UploadIcon, ScanIcon, MeasureIcon, CameraIcon, PoundIcon, PlusIcon,
 } from '../Icons';
 
 // ═══ MAX — the AI estimator and assistant, on every signed-in screen ════════
@@ -150,6 +152,101 @@ function EstimateCard({ item, onOpen, onNavigate }) {
         <button type="button" className="ui-btn ui-btn--primary ui-btn--md" onClick={() => onOpen(item.open_path)}>Open estimate <ArrowRightIcon size={14} /></button>
         {v.status === 'notice' && <button type="button" className="ui-btn ui-btn--secondary ui-btn--md" onClick={() => onNavigate('/submit-drawings?from=max&estimate=' + encodeURIComponent(item.id))}><UploadIcon size={14} /> Send to the AI QS team</button>}
       </div>
+      {item.job_id && status === 'draft' && <JobRoomsNext item={item} onGo={onNavigate} />}
+    </div>
+  );
+}
+
+// Under a priced job: its rooms still to measure, and the way to do it — the
+// same next step the estimate page shows.
+function JobRoomsNext({ item, onGo }) {
+  const rooms = Array.isArray(item.job_rooms) ? item.job_rooms : [];
+  const measured = rooms.filter((r) => r.measured).length;
+  const next = rooms.find((r) => !r.measured) || rooms[0];
+  const job = '/surveys/' + item.job_id;
+  const allDone = rooms.length > 0 && measured === rooms.length;
+  return (
+    <div className="max-jobnext">
+      <div className="max-jobnext__text">
+        {measured === 0 ? 'Priced from the description only. Scan or measure the rooms and add photos, then price it again for a tighter figure.'
+          : allDone ? measured + ' room' + (measured === 1 ? '' : 's') + ' measured. Add another, or add photos, and price it again.'
+          : measured + ' of ' + rooms.length + ' rooms measured. Measure the rest, then price it again.'}
+      </div>
+      <div className="max-estimate__actions">
+        <button type="button" className="ui-btn ui-btn--secondary ui-btn--md" onClick={() => onGo(next && !allDone ? job + '/rooms/' + next.id : job + '?add=1')}>
+          {allDone ? <><PlusIcon size={14} /> Add a room</> : <><MeasureIcon size={14} /> Measure the rooms</>}
+        </button>
+        <button type="button" className="ui-btn ui-btn--secondary ui-btn--md" onClick={() => onGo(next ? job + '/rooms/' + next.id + '?step=photos' : job + '?add=1&step=photos')}><CameraIcon size={14} /> Add photos</button>
+      </div>
+    </div>
+  );
+}
+
+// ── A job MAX has set up but not priced: measure it, add photos, or price it ─
+// The chat runs the same flow as Price a job: the job first, then the rooms
+// (a LiDAR scan where the phone has it, or the sizes typed in) and photos,
+// then the whole job priced once.
+const roomTypeOf = (name) => String(name || '').replace(/\s+\d+$/, '');
+function JobStartCard({ item, onGo, onPriced }) {
+  const toast = useToast();
+  const pj = usePriceJob();
+  const rooms = Array.isArray(item.rooms) ? item.rooms : [];
+  const [room, setRoom] = useState(rooms[0] || '');
+  const [lidar, setLidar] = useState(null);
+  const [working, setWorking] = useState('');
+  useEffect(() => { let live = true; lidarStatus().then((l) => { if (live) setLidar(l); }).catch(() => {}); return () => { live = false; }; }, []);
+  const canScan = !!(lidar && lidar.available);
+  const job = '/surveys/' + item.job_id;
+
+  // Open the chosen room at the step asked for, adding it to the job the first
+  // time (picked again, the same room opens rather than a second one).
+  const openRoom = async (step) => {
+    if (!room) { onGo(job + '?add=1' + (step === 'photos' ? '&step=photos' : '')); return; }
+    setWorking(step);
+    try {
+      const d = await apiFetch(job);
+      let r = (d.rooms || []).find((x) => x.name === room);
+      if (!r) r = (await apiFetch(job + '/rooms', { method: 'POST', body: JSON.stringify({ name: room, room_type: roomTypeOf(room) }) })).room;
+      onGo(job + '/rooms/' + r.id + (step === 'photos' ? '?step=photos' : ''));
+    } catch (e) {
+      toast.error(e.message || 'Could not open that room.');
+    }
+    setWorking('');
+  };
+  const priceNow = async () => {
+    const res = await pj.price(item.job_id, {});
+    if (res && onPriced) onPriced(res);
+  };
+
+  return (
+    <div className="max-estimate max-jobstart" role="group" aria-label={'Job set up: ' + (item.title || 'new job')}>
+      <div className="max-estimate__eyebrow">Job set up · not priced yet</div>
+      <div className="max-estimate__title">{item.title || 'New job'}</div>
+      {(item.address || item.customer) && <div className="max-estimate__sub">{[item.customer, item.address && item.address !== item.title ? item.address : null].filter(Boolean).join(' · ')}</div>}
+      {item.brief && <div className="max-jobstart__brief">{item.brief.length > 140 ? item.brief.slice(0, 140).replace(/\s+\S*$/, '') + '…' : item.brief}</div>}
+      <div className="max-jobstart__q">For an accurate price, measure the rooms and add photos first.</div>
+      {rooms.length > 0 && (
+        <div className="max-jobstart__rooms" role="group" aria-label="Room to start with">
+          <span className="max-jobstart__k">Start with</span>
+          {rooms.map((r) => <button key={r} type="button" className={'max-chip' + (room === r ? ' max-chip--on' : '')} aria-pressed={room === r} onClick={() => setRoom(r)}>{r}</button>)}
+          <button type="button" className="max-chip" onClick={() => onGo(job + '?add=1')}><PlusIcon size={12} /> Another room</button>
+        </div>
+      )}
+      <div className="max-jobstart__actions">
+        <button type="button" className="ui-btn ui-btn--primary ui-btn--md" disabled={!!working || pj.pricing} onClick={() => openRoom('size')}>
+          {canScan ? <ScanIcon size={15} /> : <MeasureIcon size={15} />}
+          {working === 'size' ? 'Opening…' : (canScan ? 'Scan ' : 'Measure ') + (room ? 'the ' + room.toLowerCase() : 'a room') + (canScan ? ' with LiDAR' : '')}
+        </button>
+        <button type="button" className="ui-btn ui-btn--secondary ui-btn--md" disabled={!!working || pj.pricing} onClick={() => openRoom('photos')}>
+          <CameraIcon size={15} /> {working === 'photos' ? 'Opening…' : 'Add photos' + (room ? ' of the ' + room.toLowerCase() : '')}
+        </button>
+        <button type="button" className="ui-btn ui-btn--ghost ui-btn--md" disabled={!!working || pj.pricing} onClick={priceNow}>
+          <PoundIcon size={15} /> {pj.pricing ? 'Pricing…' : 'Price it now from the description'}
+        </button>
+      </div>
+      <button type="button" className="max-jobstart__open" onClick={() => onGo(job)}>Open the job <ChevronRightIcon size={13} /></button>
+      {pj.card({ showJob: true, onRetry: priceNow })}
+      {pj.overlay}
     </div>
   );
 }
@@ -320,6 +417,13 @@ export default function MaxPanel() {
       return next;
     });
   }, []);
+  // A job priced from its card: its estimate card joins the thread, and the
+  // estimate page opens (usePriceJob has navigated there).
+  const jobPriced = useCallback((res) => {
+    if (res && res.estimate_card) update((prev) => [...prev, { kind: 'cards', id: Date.now() + Math.random(), items: [res.estimate_card] }]);
+    announceDataChanged(['estimates', 'surveys']);
+    if (isPhone()) setOpen(false);
+  }, [update]);
 
   const appendText = useCallback((delta) => {
     update((prev) => {
@@ -341,6 +445,9 @@ export default function MaxPanel() {
     navigate(path);
     if (isPhone()) setOpen(false);
   }, [navigate]);
+  // Into the job flow (a room to measure, photos to add): the page takes over,
+  // so the panel closes on every screen size.
+  const goFlow = useCallback((path) => { navigate(path); setOpen(false); }, [navigate]);
 
   const handleEvent = useCallback((evt) => {
     switch (evt.type) {
@@ -615,6 +722,7 @@ export default function MaxPanel() {
                     {it.items.map((c, i) => {
                       if (c.type === 'estimate') return <EstimateCard key={'e' + c.id + i} item={c} onOpen={openPath} onNavigate={openPath} />;
                       if (c.type === 'over_limit') return <OverLimitCard key={'o' + i} item={c} onNavigate={openPath} />;
+                      if (c.type === 'job_start') return <JobStartCard key={'j' + c.job_id + i} item={c} onGo={goFlow} onPriced={jobPriced} />;
                       if (c.type === 'material') return <MaterialPriceCard key={'m' + c.id + i} item={c} onOpen={openPath} />;
                       if (c.type === 'materials') return <MaterialsCard key={'s' + c.id + i} item={c} onOpen={openPath} />;
                       return <ResultCard key={c.type + c.id + i} item={c} onOpen={openItem} />;

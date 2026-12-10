@@ -29,7 +29,7 @@ export const RELEASE = 'max-2026-12b';
 const ITEMS = [
   {
     key: 'job', icon: ScanIcon, title: 'One way to price a job', fresh: true,
-    text: 'Price a job: say where it is and what needs done, measure the rooms (a LiDAR scan on a phone that has it, or the sizes), then add another room or price the job. MAX prices the whole job once and the estimate opens, ready to send, with the contract after.',
+    text: 'Price a job: say where it is and what needs done, measure the rooms (a LiDAR scan on a phone that has it, or the sizes), then add another room or price the job. MAX prices the whole job once and the estimate opens, ready to send, with the contract after. Ask MAX in the chat and it sets the job up the same way: scan or measure the rooms, add photos, or price it now.',
     action: { label: 'Price a job', go: '/jobs/new' },
   },
   {

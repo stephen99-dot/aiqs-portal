@@ -58,7 +58,7 @@ export function usePriceJob() {
         setBusy(null);
         toast.success('Priced at ' + fmtMoney2(res.price_ex_vat) + ' ex VAT. Check the lines, then send it.');
         navigate('/estimates/' + res.estimate_id, opts.replace ? { replace: true } : undefined);
-        return res;
+        return { ...res, estimate_card: (r.cards || []).find((c) => c && c.type === 'estimate') || null };
       }
       setResult({ ...res, card: (r.cards && r.cards[0]) || null, surveyId });
     } catch (e) {
@@ -108,7 +108,7 @@ function PriceResultCard({ result, onDismiss, onRetry, showJob }) {
 
 // Add a room to a job and open it. The same sheet from the job page and from
 // the end of each room.
-export function AddRoomModal({ surveyId, onClose, taken = [] }) {
+export function AddRoomModal({ surveyId, onClose, taken = [], step = '' }) {
   const navigate = useNavigate();
   const toast = useToast();
   const [name, setName] = useState('');
@@ -121,7 +121,7 @@ export function AddRoomModal({ surveyId, onClose, taken = [] }) {
     try {
       const r = await apiFetch('/surveys/' + surveyId + '/rooms', { method: 'POST', body: JSON.stringify({ name: n || undefined, room_type: type, floor_level: floor }) });
       onClose();
-      navigate('/surveys/' + surveyId + '/rooms/' + r.room.id);
+      navigate('/surveys/' + surveyId + '/rooms/' + r.room.id + (step ? '?step=' + encodeURIComponent(step) : ''));
     } catch (e) { toast.error(e.message || 'Could not add the room.'); }
   };
   return (
