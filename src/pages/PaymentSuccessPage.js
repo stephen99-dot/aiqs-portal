@@ -143,22 +143,22 @@ export default function PaymentSuccessPage() {
             </h2>
             <p style={{ fontSize: 14, color: t.textMuted, marginBottom: 8, lineHeight: 1.7 }}>
               {plan
-                ? 'MAX, Scan a room and LiDAR scanning are switched on for your account' + (/Visualiser/.test(plan) ? ', and so is the Visualiser' : '') + '. Ask MAX to price a job, or scan your first room.'
+                ? 'MAX, Scan a room and LiDAR scanning are switched on for your account' + (/Visualiser/.test(plan) ? ', and so is the Visualiser' : '') + '. Price your first job: measure the rooms with LiDAR or type the sizes, and MAX prices it from your rates.'
                 : 'Thanks — your payment went through. Your plan switches on within a minute or two; if the menu has not changed by then, sign out and back in, or email us.'}
             </p>
             <div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 24, flexWrap: 'wrap' }}>
-              <Link to="/dashboard" style={{
+              <Link to="/jobs/new" style={{
                 padding: '12px 24px', borderRadius: 10,
                 background: 'linear-gradient(135deg, #F59E0B, #D97706)',
                 color: '#0A0F1C', fontSize: 14, fontWeight: 700, textDecoration: 'none',
               }}>
-                Ask MAX
+                Price your first job
               </Link>
-              <Link to="/jobs/new" style={{
+              <Link to="/dashboard" style={{
                 padding: '12px 24px', borderRadius: 10, border: `1px solid ${t.border}`,
                 color: t.text, fontSize: 14, fontWeight: 700, textDecoration: 'none',
               }}>
-                Start a job
+                Dashboard
               </Link>
             </div>
           </>

@@ -314,7 +314,9 @@ router.get('/rooms/:roomId', (req, res) => {
     if (r.estimate_id) { try { estimate = db.prepare('SELECT id, quote_number, status, grand_total, net_total FROM quotes WHERE id = ? AND user_id = ?').get(r.estimate_id, req.user.id) || null; } catch (e) { estimate = null; } }
     let renders = null;
     try { if (rollout.isEnabledFor(req.user)) renders = require('./maxRoutes')._internals.renderAllowance(req.user); } catch (e) { renders = null; }
-    res.json({ room, survey: s ? { id: s.id, title: s.title, address: s.address, customer_name: s.customer_name, customer_email: s.customer_email, project_id: s.project_id, brief: s.brief || null, visualise: !!s.visualise } : null, pricing_brief: brief, estimate, photo_token: token, max_enabled: rollout.isEnabledFor(req.user), visualiser: !!(renders && renders.enabled), render_allowance: renders });
+    // The rest of the job, for "add another room or price the job".
+    const jobRooms = s ? surveyRooms(s.id).map((x) => ({ id: x.id, name: x.name, measured: !!G.quantities(x).complete })) : [];
+    res.json({ room, survey: s ? { id: s.id, title: s.title, address: s.address, customer_name: s.customer_name, customer_email: s.customer_email, project_id: s.project_id, brief: s.brief || null, visualise: !!s.visualise } : null, job_rooms: jobRooms, job_estimate: s ? estimateOf(s, req.user.id) : null, pricing_brief: brief, estimate, photo_token: token, max_enabled: rollout.isEnabledFor(req.user), visualiser: !!(renders && renders.enabled), render_allowance: renders });
   } catch (err) { console.error('[Surveys] room get error:', err); res.status(500).json({ error: 'Could not open that room.' }); }
 });
 
@@ -517,9 +519,13 @@ async function performRender(req, progress) {
   if (!r) throw Object.assign(new Error('Room not found.'), { status: 404 });
   const IR = require('./imageRender');
   if (!IR.isConfigured()) throw Object.assign(new Error('Finished-room renders are not switched on for this portal yet.'), { status: 503, code: 'RENDERS_UNAVAILABLE' });
-  const scope = clean(req.body && req.body.work_wanted, 1000) || r.work_wanted;
+  // The room's own work, or else the job's description of what needs done.
+  const asked = clean(req.body && req.body.work_wanted, 1000);
+  let jobBrief = '';
+  try { const s = db.prepare('SELECT brief FROM room_surveys WHERE id = ?').get(r.survey_id); jobBrief = (s && s.brief) || ''; } catch (e) { jobBrief = ''; }
+  const scope = asked || r.work_wanted || clean(jobBrief, 1000);
   if (!scope) throw Object.assign(new Error('Say what work is wanted in this room first — that is what gets painted in.'), { status: 400 });
-  if (scope !== r.work_wanted) saveRoom(r, { work_wanted: scope });
+  if (asked && asked !== r.work_wanted) saveRoom(r, { work_wanted: asked });
   const extra = clean(req.body && req.body.instructions, 400) || '';
   const photoId = req.body && req.body.photo_id ? String(req.body.photo_id) : null;
   const all = roomPhotos(r.id);

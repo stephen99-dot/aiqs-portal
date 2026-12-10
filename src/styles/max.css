@@ -192,8 +192,9 @@
 .askmax__chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .askmax__limit { font-size: 0.76rem; color: var(--text-muted); }
 @media (max-width: 640px) {
-  .askmax__btn--go span { display: none; }
-  .askmax__btn--go { min-width: 48px; padding: 0; }
+  .askmax__row { flex-wrap: wrap; }
+  .askmax__input { flex: 1 1 100%; }
+  .askmax__btn--go { flex: 1 1 100%; }
 }
 
 /* ═══ Estimate page ═══════════════════════════════════════════════════════ */

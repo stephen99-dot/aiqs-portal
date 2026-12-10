@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useTheme } from '../context/ThemeContext';
@@ -271,6 +271,7 @@ function FileCard({ f, c, dark }) {
 }
 
 export default function ChatPage() {
+  const navigate = useNavigate();
   const { mode, t } = useTheme();
   const { user } = useAuth();
   const blackFriday = useBlackFriday(user);
@@ -1108,8 +1109,8 @@ export default function ChatPage() {
             {!isUser && msg.maxUpsell && (
               (msg.maxEnabled || (user && user.maxEnabled)) ? (
                 <div style={{ marginTop: 12, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                  <button type="button" className="ui-btn ui-btn--primary ui-btn--sm" onClick={() => { const prev = messages[idx - 1]; const t = prev && prev.role === 'user' && typeof prev.content === 'string' ? prev.content : ''; openMax(t ? { prompt: t } : { open: true, keyboard: true }); }}>
-                    Ask MAX to price it
+                  <button type="button" className="ui-btn ui-btn--primary ui-btn--sm" onClick={() => { const prev = messages[idx - 1]; const t = prev && prev.role === 'user' && typeof prev.content === 'string' ? prev.content : ''; navigate('/jobs/new' + (t ? '?brief=' + encodeURIComponent(t.slice(0, 2000)) : '')); }}>
+                    Price it as a job
                   </button>
                   <Link to="/submit-drawings" style={{ fontSize: 12.5, fontWeight: 600, color: c.textMuted, textDecoration: 'none' }}>or Submit Drawings for a full BOQ</Link>
                 </div>

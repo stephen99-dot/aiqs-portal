@@ -315,6 +315,29 @@ test('a job: the brief is kept, MAX prices the whole job from it and the measure
   await req('DELETE', '/surveys/' + sid, tokenA);
 });
 
+test('a first room that repeats the job\'s description is priced once, and the estimate and its rooms know the job', async () => {
+  const brief = 'Bathroom refit, tile the floor and walls, new suite';
+  let r = await req('POST', '/surveys', tokenA, { address: '9 Tile Row, Leeds', brief });
+  const sid = r.body.id;
+  const bath = await req('POST', '/surveys/' + sid + '/rooms', tokenA, { name: 'Bathroom', length_m: 2.5, width_m: 2, height_m: 2.4, work_wanted: brief });
+  await req('POST', '/surveys/' + sid + '/rooms', tokenA, { name: 'Landing', length_m: 3, width_m: 1, height_m: 2.4, work_wanted: 'Paint the landing walls' });
+  script = [forced({ project_name: 'Bathroom refit', project_type: 'Bathroom', confidence: 'high', items: [{ section: 'Finishes', item: 'Wall tiling', description: 'Tile the walls', unit: 'm2', qty: 18, working: 'from survey', key: null, assumed_rate: 45 }], assumptions: [], exclusions: [], missing_info: [] })];
+  r = await req('POST', '/surveys/' + sid + '/price', tokenA, {});
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const msg = JSON.stringify(calls.at(-1).messages);
+  assert.equal(msg.split('Bathroom refit, tile the floor').length - 1, 1, 'the description is given once, not again under the first room');
+  assert.ok(!/WORK TO PRICE/.test(msg), 'no room is priced on its own inside a job');
+  assert.ok(/Work in this room \(part of the job above[^)]*\): Paint the landing walls/.test(msg), 'a room\'s own extra work is labelled as part of the job');
+  const eid = r.body.result.estimate_id;
+  r = await req('GET', '/estimator/quotes/' + eid, tokenA);
+  assert.equal(r.body.job && r.body.job.id, sid, 'the estimate knows its job');
+  r = await req('GET', '/surveys/rooms/' + bath.body.room.id, tokenA);
+  assert.deepEqual(r.body.job_rooms.map((x) => [x.name, x.measured]), [['Bathroom', true], ['Landing', true]]);
+  assert.equal(r.body.job_estimate.id, eid, 'each room can open the job\'s estimate');
+  assert.equal((await req('GET', '/estimator/quotes/' + eid, tokenB)).status, 404);
+  await req('DELETE', '/surveys/' + sid, tokenA);
+});
+
 test('a room without a size or work wanted is refused for pricing with a plain reason', async () => {
   const r0 = await req('POST', '/surveys/' + test.surveyId + '/rooms', tokenA, { name: 'Box room' });
   let r = await req('POST', '/surveys/rooms/' + r0.body.room.id + '/price', tokenA, {});

@@ -169,7 +169,7 @@ export function sceneOf(room) {
   };
 }
 
-export const SOURCE_LABEL = { measured: 'Measured', stated: 'Stated', estimated: 'Estimated from photos', unknown: 'No size yet' };
+export const SOURCE_LABEL = { measured: 'LiDAR measured', stated: 'Sizes typed in', estimated: 'Estimated from photos', unknown: 'No size yet' };
 export const SOURCE_TONE = { measured: 'success', stated: 'info', estimated: 'warning', unknown: 'neutral' };
 export const ROOM_TYPES = ['Living room', 'Kitchen', 'Kitchen-diner', 'Dining room', 'Bedroom', 'Double bedroom', 'Bathroom', 'En-suite', 'WC', 'Hallway', 'Landing', 'Utility', 'Office', 'Conservatory', 'Garage', 'Loft', 'Other'];
 export const FLOOR_LEVELS = ['Basement', 'Ground', 'First', 'Second', 'Loft', 'Outbuilding'];

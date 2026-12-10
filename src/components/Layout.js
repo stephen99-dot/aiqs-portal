@@ -143,6 +143,7 @@ export default function Layout() {
   const navItems = [
     // MAX leads for accounts it is switched on for: ask, and it prices the
     // job from their rates. Big jobs still go through Submit Drawings.
+    { path: '/jobs/new', label: 'Price a job', Icon: PoundIcon, maxOnly: true, tour: 'price-job-nav' },
     { action: 'max', label: 'Ask MAX', Icon: MicIcon, maxOnly: true, tour: 'max-nav' },
     // Submit Drawings leads: the QS-team route is the primary path while the
     // chatbot is in its testing phase.
@@ -153,7 +154,7 @@ export default function Layout() {
     { path: '/contracts', label: 'Contracts', Icon: FilePenIcon, maxOnly: true },
     // Live merchant prices: what MAX costs every estimate's materials at.
     { path: '/materials', label: 'Material prices', Icon: PackageIcon, maxOnly: true, badge: 'Live' },
-    // Jobs: the New job flow, the rooms scanned on site and the price from MAX.
+    // Jobs: every job priced through Price a job, with its rooms and estimate.
     { path: '/surveys', label: 'Jobs', Icon: CameraIcon, badge: 'New' },
     { path: '/chat', label: 'AI Chat', Icon: ChatIcon },
     // Short videos of the portal doing each thing, ticked off as they go.

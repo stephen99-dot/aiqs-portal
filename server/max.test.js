@@ -68,6 +68,7 @@ app.use('/api', require('./deliverableRoutes'));
 app.use('/api', require('./activityRoutes').router);
 app.use('/api/credits', authMiddleware, require('./creditRoutes'));
 app.use('/api/estimator', require('./estimatorRoutes'));
+app.use('/api/surveys', require('./roomSurveyRoutes'));
 app.use('/api/max', require('./maxRoutes'));
 app.use('/api/transcribe', require('./transcribeRoutes'));
 const server = app.listen(0);
@@ -166,6 +167,14 @@ test('a small job is measured by the model, priced by the house pricer from the 
   assert.equal(result.rates_used.estimated_rates, 1);
   assert.deepEqual(result.estimated_rate_lines, ['Pointing']);
   assert.ok(auditRows('max_action').some((r) => r.user_id === 'a' && /Drafted estimate/.test(r.title)));
+  // Every price lives in a job: one priced in the chat is filed under Jobs.
+  const job = db.prepare('SELECT * FROM room_surveys WHERE estimate_id = ?').get(card.id);
+  assert.ok(job, 'a job holds the estimate');
+  assert.equal(job.user_id, 'a');
+  assert.equal(job.address, 'Manchester M1 1AA');
+  assert.ok(/patio/i.test(job.brief), 'the job keeps what was priced');
+  assert.equal(result.job_id, job.id);
+  assert.ok(c.of('refresh').some((e) => e.scopes.includes('surveys')), 'the jobs list refreshes too');
   test.estimateId = card.id;
 });
 

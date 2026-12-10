@@ -78,7 +78,7 @@ export default function SurveysPage() {
   return (
     <div className="page">
       <PageHeader title="Jobs" subtitle="Every job you've started on site: what needs done, the rooms, the plans and the price from your rates."
-        actions={<><WatchHow video="job" /><Button to="/jobs/new" data-tour="survey-new"><PlusIcon size={15} color="currentColor" /> New job</Button></>} />
+        actions={<><WatchHow video="job" /><Button to="/jobs/new" data-tour="survey-new"><PlusIcon size={15} color="currentColor" /> Price a job</Button></>} />
 
       {!loading && surveys.length === 0 && !error && (
         <Hero title="Your first job" sub={'Say where it is and what needs done. Draw up the rooms if you want the quantities measured, then MAX prices it from your rates' + (user && user.maxLimits ? ' — up to £' + Math.round(user.maxLimits.limitGbp).toLocaleString('en-GB') + ' ex VAT' : '') + '.'} />

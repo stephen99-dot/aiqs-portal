@@ -5,7 +5,7 @@ import { apiFetch } from '../utils/api';
 import { openMax } from '../utils/max';
 import { canBuy } from '../utils/purchases';
 import { Button, IconButton } from '../ui';
-import { CoinsIcon, SearchIcon, PackageIcon, SparklesIcon, FilePenIcon, LinkIcon, ArrowRightIcon } from './Icons';
+import { CoinsIcon, SearchIcon, PackageIcon, SparklesIcon, FilePenIcon, LinkIcon, ArrowRightIcon, ScanIcon } from './Icons';
 import '../styles/whatsnew.css';
 
 // ═══ What's new in MAX ══════════════════════════════════════════════════════
@@ -23,10 +23,15 @@ export function openWhatsNew() {
   try { window.dispatchEvent(new CustomEvent(WHATS_NEW_OPEN_EVENT)); } catch (e) { /* old browser */ }
 }
 
-export const RELEASE = 'max-2026-12';
+export const RELEASE = 'max-2026-12b';
 
 // Each item: what it is, in a line, and where to see it (MAX accounts).
 const ITEMS = [
+  {
+    key: 'job', icon: ScanIcon, title: 'One way to price a job', fresh: true,
+    text: 'Price a job: say where it is and what needs done, measure the rooms (a LiDAR scan on a phone that has it, or the sizes), then add another room or price the job. MAX prices the whole job once and the estimate opens, ready to send, with the contract after.',
+    action: { label: 'Price a job', go: '/jobs/new' },
+  },
   {
     key: 'live', icon: CoinsIcon, title: 'Live material prices',
     text: 'MAX now costs materials at today\'s prices from Wickes, Screwfix, Toolstation and B&Q, read from their own product pages, so your estimates keep up with the merchants.',
@@ -47,12 +52,12 @@ const ITEMS = [
     action: { label: 'Your estimates', go: '/estimates' },
   },
   {
-    key: 'contracts', icon: FilePenIcon, title: 'Contracts your client signs online', fresh: true,
+    key: 'contracts', icon: FilePenIcon, title: 'Contracts your client signs online',
     text: 'Turn an estimate into a building contract written to UK law (consumer rights and the 14-day cancellation for homeowners, Construction Act payment terms for businesses). Sign it, send it, and your client signs on their phone. Both of you get the signed PDF.',
     action: { label: 'Make a contract', go: '/estimates' },
   },
   {
-    key: 'aitp', icon: LinkIcon, title: 'Straight into AI Trades Pilot', fresh: true,
+    key: 'aitp', icon: LinkIcon, title: 'Straight into AI Trades Pilot',
     text: 'Use AI Trades Pilot? Once your client signs, the job appears there by itself, with the quote, the payment stages and the signed contract.',
   },
 ];

@@ -9,6 +9,7 @@ import useDataChanged from '../hooks/useDataChanged';
 import { openMax, fmtMoney2, fmtMoney0 } from '../utils/max';
 import EstimateMaterials from '../components/max/EstimateMaterials';
 import EstimateContractCard, { ContractNextStep, contractStage } from '../components/contracts/EstimateContractCard';
+import { JobFlowSteps } from '../components/jobs/JobFlow';
 import AddressFinder from '../components/AddressFinder';
 import { Button, Card, Badge, PageHeader, Field, Input, Textarea, Modal, SkeletonRows, useToast } from '../ui';
 import { AlertTriangleIcon, UploadIcon, DownloadIcon, FileSpreadsheetIcon, SendIcon, SparklesIcon, CopyIcon, TrashIcon, PlusIcon, CheckCircleIcon, LinkIcon } from '../components/Icons';
@@ -63,12 +64,14 @@ export default function EstimatePage() {
   const [sending, setSending] = useState(false);
   const [shareUrl, setShareUrl] = useState('');
   const [contract, setContract] = useState(null);
+  const [job, setJob] = useState(null);           // the job this estimate prices, if any
 
   const load = useCallback(() => {
     return apiFetch('/estimator/quotes/' + id)
       .then((r) => {
         const q = r.quote;
         setQuote(q);
+        setJob(r.job || null);
         setLines((r.lines || []).map((l) => ({ ...l })));
         setHeader({ project_name: q.project_name || '', client_name: q.client_name || '', client_email: q.client_email || '', location: q.location || '', notes: q.notes || '', ohp_pct: num(q.ohp_pct), contingency_pct: num(q.contingency_pct), vat_pct: num(q.vat_pct) });
         let m = null; try { m = q.max_meta ? JSON.parse(q.max_meta) : null; } catch (e) { m = null; }
@@ -199,8 +202,11 @@ export default function EstimatePage() {
 
   return (
     <div className="page page--wide" style={{ paddingBottom: 90 }}>
+      {job && (stage === 'signed'
+        ? <JobFlowSteps done={{ job: true, rooms: true, price: true, send: true, sign: true }} links={{ job: '/surveys/' + job.id, rooms: '/surveys/' + job.id }} />
+        : <JobFlowSteps at={quote.status !== 'draft' || stage ? 'sign' : 'send'} done={{ rooms: true }} links={{ job: '/surveys/' + job.id, rooms: '/surveys/' + job.id }} />)}
       <PageHeader
-        back={{ to: '/estimates', label: 'Estimates' }}
+        back={job ? { to: '/surveys/' + job.id, label: job.title || 'The job' } : { to: '/estimates', label: 'Estimates' }}
         kicker={quote.quote_number + (quote.source === 'max' ? ' · Priced by MAX' : '')}
         title={header.project_name || 'Estimate'}
         titleExtra={<Badge tone={stage === 'signed' ? 'success' : STATUS_TONE[quote.status] || 'neutral'} style={{ marginLeft: 10, verticalAlign: 'middle' }}>{stage === 'signed' ? 'contract signed' : quote.status === 'won' ? 'accepted' : quote.status}</Badge>}

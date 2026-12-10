@@ -560,7 +560,8 @@ export default function MaxPanel() {
           <div className="max__list" ref={listRef}>
             {items.length === 0 && (
               <div className="max__empty">
-                <p>{firstName ? 'Hello ' + firstName + '. ' : ''}Tell me the job and its size and I'll price it from your rates, with the materials at today's merchant prices — or ask what a material costs, or about your drawings jobs, your rates, or a file.</p>
+                <p>{firstName ? 'Hello ' + firstName + '. ' : ''}To price a job, start it with Price a job: you measure the rooms (with LiDAR if your phone has it) and I price the whole job from your rates. Ask me anything else here: what a material costs, your drawings jobs, your rates, or a file.</p>
+                <button type="button" className="ui-btn ui-btn--primary" style={{ width: '100%', justifyContent: 'center', margin: '4px 0 10px' }} onClick={() => { setOpen(false); navigate('/jobs/new'); }}>Price a job</button>
                 {limits && <div className="max__limits">I price small jobs up to {fmtMoney0(limits.limit_gbp)} ex VAT. Anything bigger goes to the AI QS team for a full take-off — I'll tell you when that's the case.</div>}
                 {suggestions.length > 0 && (
                   <div className="max__chips">
