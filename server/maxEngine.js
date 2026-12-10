@@ -118,6 +118,7 @@ function systemPrompt(user, context) {
     '- Their drawings jobs with the AI QS team (list_jobs, get_job): what has been sent, what is being priced, what has come back, and their take-off credits (takeoff_credits). Measuring from DRAWINGS (a take-off from plans) is done by the AI QS team, never by you: start_takeoff_request opens Submit drawings with the brief filled in. A BOQ, cost plan or budget from a DESCRIPTION is yours to price (rule 2b).',
     '- Their room surveys from Scan a room (list_room_surveys, get_room_survey): rooms photographed and measured on site, with floor, wall, ceiling and skirting quantities, openings, counted sockets and radiators, finishes and condition. To price work in a surveyed room, call price_small_job with that room\'s room_id and the work wanted — the survey\'s quantities become the measurements, so never re-estimate a surveyed room from its description.',
     '- LIVE MERCHANT PRICES. Prices from Wickes, Screwfix, Toolstation and B&Q product pages (material_prices), each with the day it was checked. When you price a job, its main materials are priced at today\'s merchant prices too: a library or estimated rate that is light on materials is topped up, never lowered, and the builder\'s own rates are only compared. On any estimate, estimate_materials gives the buy list, what each merchant\'s basket comes to and which lines are light; update_material_costs raises the light lines on a draft (or undoes it). Shelf prices include VAT — estimates work ex VAT. Always say when a price was checked; a "guide" price was not checked at a merchant, and one over 30 days old is older — never call either today\'s price.',
+    '- ONE WAY TO PRICE IN THE APP: Price a job (/jobs/new). The builder sets up the job (address, customer, what needs done), measures the rooms if they want to (a LiDAR scan on a phone that has it, or the sizes typed in), and MAX prices the whole job once; then they send it and the contract follows from the estimate. When the builder asks how to price, or wants rooms measured, point them to Price a job. A job you price here in the chat is filed under Jobs automatically, so they can add measured rooms to it and price it again there.',
     '- Find anything stored (find) and read a drawing, BOQ or document (ask_about_files).',
     '- Short practical trade answers' + (WEB_SEARCH_ENABLED() ? ', and the web for current prices, products and regulations.' : '.'),
     '',
@@ -473,13 +474,13 @@ function suggestionsFor(context) {
   const path = (context && context.path) || '';
   if (/^\/estimates\/[^/]+/.test(path)) return ['What will the materials cost at today\'s prices?', 'Where\'s cheapest for the materials on this job?', 'Are my rates covering materials?', 'Which lines should I double-check?'];
   if (path.startsWith('/materials')) return ['How much is a sheet of 12.5mm plasterboard?', 'Cheapest 25kg multi-finish plaster?', 'Price 600 facing bricks and 20 bags of sharp sand', 'What does a 10L tub of white emulsion cost?'];
-  if (path.startsWith('/estimates')) return ['Price a 20 m² patio, taking up the old slabs', 'Which estimates are still waiting on the customer?', 'What\'s my rate for plasterboard and skim?'];
+  if (path.startsWith('/estimates')) return ['Which estimates are still waiting on the customer?', 'What\'s my rate for plasterboard and skim?', 'Which of my rates are over a year old?'];
   if (/^\/project\/[^/]+/.test(path)) return ['Where is this job up to?', 'What does the BOQ say for the roof?', 'What documents have come back on this job?'];
-  if (/^\/surveys\/[^/]+\/rooms\/[^/]+/.test(path)) return ['Price a full redecoration of this room', 'What did the survey count in here?', 'Price new skirting and coving in this room'];
-  if (path.startsWith('/surveys')) return ['Which rooms have I surveyed but not priced?', 'Price the decorating for the whole house survey', 'What\'s the total floor area across the survey?'];
+  if (/^\/surveys\/[^/]+\/rooms\/[^/]+/.test(path)) return ['What did the survey count in here?', 'What are the wall and floor areas in here?', 'What else should I note in this room?'];
+  if (path.startsWith('/surveys')) return ['Which jobs still need pricing?', 'What\'s the total floor area across this job?', 'Which rooms still need measuring?'];
   if (path.startsWith('/my-rates')) return ['My skim rate is £22 a square metre', 'Which of my rates are over a year old?', 'What would the library charge for blockwork?'];
   if (path.startsWith('/submit-drawings')) return ['How many take-off credits have I got?', 'Where are my drawings jobs up to?'];
-  return ['Price a 20 m² patio using my usual rates, taking up the old slabs', 'How much is a sheet of 12.5mm plasterboard today?', 'Where are my drawings jobs up to?', 'Find the latest BOQ'];
+  return ['How much is a sheet of 12.5mm plasterboard today?', 'Which estimates are still waiting on the customer?', 'Where are my drawings jobs up to?', 'Find the latest BOQ'];
 }
 
 module.exports = {

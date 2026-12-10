@@ -3,9 +3,9 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch } from '../utils/api';
 import useDataChanged from '../hooks/useDataChanged';
-import { openMax, fmtMoney2 } from '../utils/max';
+import { fmtMoney2 } from '../utils/max';
 import { Button, Card, Badge, PageHeader, EmptyState, SkeletonRows } from '../ui';
-import { PoundIcon, MicIcon, SparklesIcon } from '../components/Icons';
+import { PoundIcon, SparklesIcon } from '../components/Icons';
 
 // ═══ Estimates — everything MAX has priced for the builder (and any quote
 // made by hand), with status and totals. Open one to edit, export or send.
@@ -50,8 +50,8 @@ export default function EstimatesPage() {
         title="Estimates"
         subtitle={limits ? `Small jobs MAX has priced from your rates — up to ${'£' + Math.round(limits.limitGbp).toLocaleString('en-GB')} ex VAT. Open one to check the lines, edit, download or send it.` : 'Open an estimate to check the lines, edit, download or send it.'}
         actions={(
-          <Button onClick={() => openMax({ prompt: 'Price a job: ', keyboard: true })} data-tour="estimates-ask">
-            <MicIcon size={15} color="currentColor" /> Price a job with MAX
+          <Button to="/jobs/new" data-tour="estimates-ask">
+            <PoundIcon size={15} color="currentColor" /> Price a job
           </Button>
         )}
       />
@@ -73,8 +73,8 @@ export default function EstimatesPage() {
           <EmptyState icon={PoundIcon} title="Could not load estimates" body={error} action={<Button onClick={load}>Try again</Button>} />
         ) : shown.length === 0 ? (
           <EmptyState icon={SparklesIcon} title={quotes.length ? 'Nothing here' : 'No estimates yet'}
-            body={quotes.length ? 'No estimates match that filter.' : 'Describe a small job to MAX — "a 20 m² patio, taking up the old slabs" — and the priced estimate appears here, built from your own rates.'}
-            action={<Button onClick={() => openMax({ prompt: 'Price a job: ', keyboard: true })}><MicIcon size={14} color="currentColor" /> Ask MAX to price a job</Button>} />
+            body={quotes.length ? 'No estimates match that filter.' : 'Price a job: say where it is and what needs done, measure the rooms if you want to (LiDAR on a phone that has it), and MAX prices it from your own rates. The estimate appears here.'}
+            action={<Button to="/jobs/new"><PoundIcon size={14} color="currentColor" /> Price a job</Button>} />
         ) : (
           <div>
             {shown.map((q) => (

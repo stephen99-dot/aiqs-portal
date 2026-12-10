@@ -663,7 +663,10 @@ router.get('/quotes/:id', (req, res) => {
     const q = db.prepare('SELECT * FROM quotes WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
     if (!q) return res.status(404).json({ error: 'Quote not found.' });
     const lines = db.prepare('SELECT * FROM quote_lines WHERE quote_id = ? ORDER BY sort_order ASC, rowid ASC').all(q.id);
-    res.json({ quote: q, lines });
+    // The job this estimate prices, if it came from one (the newest wins).
+    let job = null;
+    try { job = db.prepare('SELECT id, title, address FROM room_surveys WHERE estimate_id = ? AND user_id = ? ORDER BY updated_at DESC LIMIT 1').get(q.id, req.user.id) || null; } catch (e) { job = null; }
+    res.json({ quote: q, lines, job });
   } catch (err) {
     console.error('[Estimator] get error:', err);
     res.status(500).json({ error: 'Failed to load quote.' });

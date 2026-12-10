@@ -249,21 +249,29 @@ the same name to replace one. Tests: `server/learn.test.js`.
 
 ## Jobs and room surveys — "Scan a room"
 
-**New job** (`/jobs/new`; the **Jobs** menu entry, the dashboard chip, and where the old
-`/surveys?new=1` links land) is three questions, one a screen: *where is it* (address, customer),
-*what needs done* (typed or spoken; MAX prices this), and *draw up the floor plans?* The last
-offers what the package allows — draw up the rooms, or draw them up **and show the finished
-room** with the Visualiser (MAX + Visualiser only; a MAX-only account sees a one-line pointer to
-the package on the website, nothing inside the iOS app), or no plans at all. Nothing is saved
-until that answer. Plans: the job (a survey) and its first room are created, the brief goes in
-as the room's *work wanted*, and the capture flow opens. No plans: `POST /api/surveys/:id/price`
-has MAX price the job from the brief alone and the flow lands on the estimate, or on the
-over-limit card. A job keeps its `brief`, whether the Visualiser was asked for (`visualise`),
-and the estimate MAX made for the whole job (`estimate_id`). The job page shows the brief and a
-**Price with MAX** button (the brief plus every measured room's quantities —
-`describeJobForPricing` in `server/surveyGeometry.js`; MAX's `price_small_job` takes a
-`survey_id` the same way, and `get_room_survey` returns the brief), and the survey report opens
-with "What needs done".
+**Price a job** (`/jobs/new`) is the one way to price with MAX. Every way in leads there: the
+**Price a job** menu entry, the dashboard box (what is typed there arrives as `?brief=`), the
+Estimates and Jobs pages, the MAX panel's opening screen, and the AI Chat's "Price it as a job".
+It is three questions, one a screen: *where is it* (address with postcode autofill, customer,
+customer's email), *what needs done* (typed or spoken; MAX prices this), and *measure the
+rooms?* — scan them with LiDAR (offered first, and only, on a phone that has it), type the
+sizes, or price from the description. With the Visualiser package, measuring can also show the
+customer the finished room (`visualise`). Nothing is saved until that answer.
+
+Measuring: the job and its first room are created and the room opens on its **Measure** step
+(the LiDAR scan button at the top where the phone has one). Each room ends with one question —
+**add another room, or price the job** — and rooms are never priced on their own. Pricing is
+always the whole job, once: `POST /api/surveys/:id/price` (the job's description plus every
+measured room's quantities, `describeJobForPricing` in `server/surveyGeometry.js`), shared by
+the New job page, the job page and every room through `usePriceJob` in
+`src/components/jobs/JobFlow.js`. A priced job opens its estimate; over the limit, or a failure,
+leaves a card with what to do next. A room's own *work wanted* is optional and is labelled as
+part of the job when priced; one that only repeats the job's description is left out, so
+nothing is priced twice. A strip of steps — Job, Rooms, Price, Send, Contract — sits on the New
+job page, the job page, each room, and an estimate that came from a job (`GET
+/api/estimator/quotes/:id` returns its `job`). A job MAX prices in the chat is filed under Jobs
+too, so every estimate MAX makes belongs to a job. The estimate is named after the work and the
+street when the job is named after its address.
 
 **Scan a room** (`/surveys`, the Jobs list) is the site visit, kept. A survey is one
 property; each room under it keeps everything the builder captured, for as long as the account

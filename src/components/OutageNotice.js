@@ -6,7 +6,7 @@ import './outage.css';
 // ═══ December 2026 scheduled maintenance ═════════════════════════════════════
 // Shown to customers as scheduled maintenance (calm blue, not an alarm): the
 // system has been down since Friday 4 December; we expect it back on
-// Tuesday 8 or Wednesday 9 December. Drawings sent through it meanwhile may not
+// Friday 11 December. Drawings sent through it meanwhile may not
 // reach the office. Every signed-in account gets a prominent popup (once
 // per device, until "Got it") asking them to email those jobs to SUBMISSIONS,
 // listing their own submissions from those days with a ready-made email for
@@ -17,8 +17,8 @@ import './outage.css';
 
 export const SUBMISSIONS_EMAIL = 'submissions@theaiqs.com';
 const FROM = Date.parse('2026-12-04T00:00:00Z');   // Fri 4 Dec (UK is on GMT)
-const BACK = Date.parse('2026-12-10T00:00:00Z');   // after Wed 9 Dec, the latest we expect to be back
-const SHOW_UNTIL = Date.parse('2026-12-16T00:00:00Z');
+const BACK = Date.parse('2026-12-12T00:00:00Z');   // after Fri 11 Dec, when we expect to be back
+const SHOW_UNTIL = Date.parse('2026-12-18T00:00:00Z');
 const SEEN_KEY = 'aiqs_outage_2026_12_seen_';
 export const OUTAGE_OPEN_EVENT = 'aiqs:outage-open';
 
@@ -160,7 +160,7 @@ export default function OutageNotice({ user, onClose }) {
             <>
               <p className="outage__lead">
                 We're carrying out <strong>scheduled maintenance</strong> on our system, and expect to be back up and running
-                on <strong>Tuesday 8 or Wednesday 9 December</strong>. While the work is under way, drawings sent through the portal may not reach us.
+                on <strong>Friday 11 December</strong>. While the work is under way, drawings sent through the portal may not reach us.
               </p>
               <p className="outage__lead">
                 If you've sent us a job since <strong>Friday 4 December</strong>, or need to send one before we're finished, <strong>please email the drawings straight to us</strong>:
@@ -217,8 +217,8 @@ export function OutageBanner({ user, page }) {
   const text = !down
     ? <>Our scheduled maintenance is finished. <strong>If you sent us a job while it was under way (from Friday 4 December), please email it to {SUBMISSIONS_EMAIL}</strong>.</>
     : page === 'submit'
-      ? <>We're carrying out scheduled maintenance until Tuesday 8 or Wednesday 9 December. <strong>Until then, please email your drawings to {SUBMISSIONS_EMAIL}</strong> instead of using this form.</>
-      : <>Scheduled maintenance: we expect to be back up and running on Tuesday 8 or Wednesday 9 December. <strong>Until then, please email your drawings to {SUBMISSIONS_EMAIL}</strong>, including any jobs sent since Friday 4 December.</>;
+      ? <>We're carrying out scheduled maintenance until Friday 11 December. <strong>Until then, please email your drawings to {SUBMISSIONS_EMAIL}</strong> instead of using this form.</>
+      : <>Scheduled maintenance: we expect to be back up and running on Friday 11 December. <strong>Until then, please email your drawings to {SUBMISSIONS_EMAIL}</strong>, including any jobs sent since Friday 4 December.</>;
   return (
     <div className="outage-banner" role="status">
       <span className="outage-banner__icon"><WrenchIcon size={18} color="currentColor" /></span>

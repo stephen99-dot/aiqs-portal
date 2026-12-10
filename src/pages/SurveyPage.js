@@ -3,38 +3,22 @@ import { Link, useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch, resolveUrl } from '../utils/api';
 import useDataChanged from '../hooks/useDataChanged';
-import { openMax, fmtMoney2 } from '../utils/max';
+import { fmtMoney2 } from '../utils/max';
 import downloadFile from '../utils/downloadFile';
-import { Button, Badge, EmptyState, SkeletonCard, Modal, Field, Input, useToast } from '../ui';
-import { CameraIcon, PlusIcon, TrashIcon, FileTextIcon, FileSpreadsheetIcon, LayersIcon, PoundIcon, UploadIcon, ArrowLeftIcon, MicIcon, ImageIcon, SparklesIcon, ExternalLinkIcon } from '../components/Icons';
+import { Button, Badge, EmptyState, SkeletonCard, Modal, Field, useToast } from '../ui';
+import { CameraIcon, PlusIcon, TrashIcon, FileTextIcon, FileSpreadsheetIcon, LayersIcon, PoundIcon, UploadIcon, ArrowLeftIcon, ImageIcon, ExternalLinkIcon, CheckIcon } from '../components/Icons';
 import RoomPlanSketch from '../components/survey/RoomPlanSketch';
-import { ROOM_TYPES, FLOOR_LEVELS } from '../utils/surveyGeometry';
+import { JobFlowSteps, usePriceJob, AddRoomModal } from '../components/jobs/JobFlow';
 
-// ═══ One job: what needs done, its rooms, the totals, the price, the exports ═
+// ═══ One job: what needs done, its rooms, then the one next step ═══════════
+// Measure another room, or price the job. MAX prices the whole job once, from
+// here or from the end of any room, and the estimate opens.
 
-const STATUS = { draft: ['neutral', 'Capturing'], surveyed: ['info', 'Surveyed'], priced: ['success', 'Priced'] };
-const PRICING_LINES = ['Reading what needs done…', 'Taking off the quantities…', 'Pricing every line from your rates…', 'Adding your margins and VAT…'];
+const STATUS = { draft: ['neutral', 'To measure'], surveyed: ['info', 'Measured'], priced: ['success', 'Priced'] };
 
 async function download(path, filename, toast) {
   try { await downloadFile(path, filename); }
   catch (e) { toast.error(e.message || 'Could not download.'); }
-}
-
-function AddRoomModal({ onClose, onAdd }) {
-  const [name, setName] = useState('');
-  const [type, setType] = useState('');
-  const [floor, setFloor] = useState('Ground');
-  return (
-    <Modal title="Add a room" onClose={onClose} footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={() => onAdd({ name: name.trim() || type || undefined, room_type: type, floor_level: floor })} busyLabel="Adding…"><PlusIcon size={14} color="currentColor" /> Add room</Button></>}>
-      <div className="sr-chips" style={{ marginBottom: 12 }}>
-        {ROOM_TYPES.map((t) => <button key={t} type="button" className={'sr-chip' + (type === t ? ' sr-chip--on' : '')} onClick={() => { setType(t); if (!name) setName(''); }}>{t}</button>)}
-      </div>
-      <div className="sr-fields">
-        <Field label="Name" hint="e.g. Back bedroom"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder={type || 'Room'} /></Field>
-        <Field label="Floor"><select className="ui-select" value={floor} onChange={(e) => setFloor(e.target.value)}>{FLOOR_LEVELS.map((f) => <option key={f}>{f}</option>)}</select></Field>
-      </div>
-    </Modal>
-  );
 }
 
 export default function SurveyPage() {
@@ -47,9 +31,8 @@ export default function SurveyPage() {
   const [adding, setAdding] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
   const [head, setHead] = useState(null);
-  const [busy, setBusy] = useState(null);           // { title, line } while MAX prices
-  const [priceResult, setPriceResult] = useState(null);
   const saveTimer = useRef(null);
+  const pj = usePriceJob();
 
   const load = useCallback(() => apiFetch('/surveys/' + id)
     .then((r) => { setData(r); setHead((h) => h || { title: r.survey.title || '', address: r.survey.address || '', customer_name: r.survey.customer_name || '', customer_email: r.survey.customer_email || '', notes: r.survey.notes || '', brief: r.survey.brief || '' }); setError(''); })
@@ -65,38 +48,21 @@ export default function SurveyPage() {
     }, 600);
   };
 
-  const addRoom = async (body) => {
-    try {
-      const r = await apiFetch('/surveys/' + id + '/rooms', { method: 'POST', body: JSON.stringify(body) });
-      setAdding(false);
-      navigate('/surveys/' + id + '/rooms/' + r.room.id);
-    } catch (e) { toast.error(e.message || 'Could not add the room.'); }
-  };
   const del = async () => {
     try { await apiFetch('/surveys/' + id, { method: 'DELETE' }); toast.success('Job deleted'); navigate('/surveys'); }
     catch (e) { toast.error(e.message || 'Could not delete.'); }
   };
   // MAX prices the whole job: the brief plus every measured room. The brief
   // goes with the request so a just-typed change is priced, not the saved one.
-  const price = async () => {
-    clearTimeout(saveTimer.current);
-    let n = 0;
-    setBusy({ title: 'MAX is pricing the job', line: PRICING_LINES[0] });
-    const tick = setInterval(() => { n = (n + 1) % PRICING_LINES.length; setBusy((b) => (b ? { ...b, line: PRICING_LINES[n] } : b)); }, 2600);
-    try {
-      const r = await apiFetch('/surveys/' + id + '/price', { method: 'POST', body: JSON.stringify({ brief: head.brief || '' }) });
-      setPriceResult({ ...(r.result || {}), card: (r.cards && r.cards[0]) || null });
-      load();
-    } catch (e) { toast.error(e.message || 'Could not price the job.'); }
-    finally { clearInterval(tick); setBusy(null); }
-  };
+  const price = () => { clearTimeout(saveTimer.current); return pj.price(id, { brief: head.brief || '' }); };
 
   if (error) return <div className="page"><EmptyState icon={ImageIcon} title="Survey not found" body={error} action={<Button to="/surveys">All surveys</Button>} /></div>;
   if (!data || !head) return <div className="page"><SkeletonCard height={90} /><div style={{ height: 14 }} /><div className="sp-rooms"><SkeletonCard height={230} /><SkeletonCard height={230} /></div></div>;
 
   const { survey, rooms, totals, estimate } = data;
   const anyCapture = rooms.some((r) => r.has_capture);
-  const priced = rooms.filter((r) => r.estimate_id);
+  const measuredCount = rooms.filter((r) => (r.quantities || {}).complete).length;
+  const canPrice = !!((head.brief || '').trim() || rooms.some((r) => r.work_wanted));
   const brief = () => {
     const lines = rooms.map((r) => {
       const q = r.quantities || {};
@@ -108,6 +74,7 @@ export default function SurveyPage() {
 
   return (
     <div className="page">
+      <JobFlowSteps at={estimate ? 'send' : 'rooms'} links={estimate ? { price: '/estimates/' + estimate.id, send: '/estimates/' + estimate.id, sign: '/estimates/' + estimate.id } : {}} done={{ rooms: estimate ? true : undefined }} />
       <div className="sr-head">
         <div className="sr-head__left">
           <div className="sr-head__kicker"><Link to="/surveys"><ArrowLeftIcon size={13} /> Jobs</Link>{!!survey.visualise && <span>· Visualiser</span>}</div>
@@ -119,7 +86,7 @@ export default function SurveyPage() {
           </div>
         </div>
         <div className="sp-actions">
-          <Button onClick={() => setAdding(true)}><PlusIcon size={14} color="currentColor" /> Add room</Button>
+          <Button variant="secondary" onClick={() => setAdding(true)}><PlusIcon size={14} color="currentColor" /> Add room</Button>
           <Button variant="secondary" onClick={() => download('/api/surveys/' + id + '/report.pdf', (survey.title || 'survey').replace(/[^\w-]+/g, '_') + '.pdf', toast)} busyLabel="Making PDF…" disabled={!rooms.length}><FileTextIcon size={14} color="currentColor" /> Report PDF</Button>
           <Button variant="secondary" onClick={() => download('/api/surveys/' + id + '/schedule.xlsx', (survey.title || 'survey').replace(/[^\w-]+/g, '_') + '.xlsx', toast)} busyLabel="Making Excel…" disabled={!rooms.length}><FileSpreadsheetIcon size={14} color="currentColor" /> Schedule Excel</Button>
           {anyCapture && <Button variant="secondary" onClick={() => download('/api/surveys/' + id + '/plan.pdf', (survey.title || 'survey').replace(/[^\w-]+/g, '_') + '_plans.pdf', toast)} busyLabel="Drawing…"><LayersIcon size={14} color="currentColor" /> Floor plans</Button>}
@@ -128,7 +95,7 @@ export default function SurveyPage() {
       </div>
 
       <div style={{ margin: '0 0 16px' }}>
-        <Field label="What needs done" hint="The job in your words — this is what MAX prices, with the rooms' quantities once they are measured">
+        <Field label="What needs done" hint="The job in your words. MAX prices this, with the sizes of every room you measure">
           <textarea className="ui-textarea" rows={3} value={head.brief} onChange={(e) => editHead('brief', e.target.value)} placeholder="Strip the bathroom back, new suite, tile the floor and walls, two coats to the ceiling." />
         </Field>
       </div>
@@ -166,44 +133,35 @@ export default function SurveyPage() {
             </Link>
           );
         })}
-        <button type="button" className="sp-room sp-room--add" onClick={() => setAdding(true)}><PlusIcon /> Add another room</button>
+        <button type="button" className="sp-room sp-room--add" onClick={() => setAdding(true)}><PlusIcon /> {rooms.length ? 'Add another room' : 'Measure a room'}</button>
       </div>
 
-      {user && user.maxEnabled && (
-        <div className="sp-send">
-          <div>
-            <div className="sp-send__title">{estimate ? 'Priced by MAX' : 'Price this job'}</div>
-            <div className="sp-send__sub">{estimate
-              ? 'Estimate ' + estimate.quote_number + ' at ' + fmtMoney2(estimate.grand_total) + ' inc VAT. Open it to edit and send, or price it again after a change.'
-              : (priced.length ? priced.length + ' of ' + rooms.length + ' rooms priced by MAX on their own pages. ' : '') + 'MAX prices the whole job from what needs done' + (rooms.some((r) => (r.quantities || {}).complete) ? ' and the measured rooms' : '') + ', using your rates. Bigger jobs go to the AI QS team with this as the brief.'}</div>
-          </div>
-          <div className="sp-actions">
-            <Button onClick={price} disabled={!(head.brief || '').trim() && !rooms.some((r) => r.work_wanted)} title={!(head.brief || '').trim() && !rooms.some((r) => r.work_wanted) ? 'Say what needs done first' : undefined}><PoundIcon size={14} color="currentColor" /> {estimate ? 'Price it again' : 'Price with MAX'}</Button>
-            {estimate && <Button variant="secondary" to={'/estimates/' + estimate.id}><ExternalLinkIcon size={14} color="currentColor" /> Open estimate</Button>}
-            <Button variant="secondary" onClick={() => openMax({ prompt: 'Look at my job "' + survey.title + '" and tell me what is still missing before it can be priced.', send: true })}><MicIcon size={14} color="currentColor" /> Ask MAX</Button>
-            <Button variant="secondary" to={'/submit-drawings?' + sendParams.toString()}><UploadIcon size={14} color="currentColor" /> Send to AI QS team</Button>
-          </div>
+      <div className={'jf-next' + (estimate ? ' jf-next--done' : '')}>
+        <span className="jf-next__ic">{estimate ? <CheckIcon size={24} /> : <PoundIcon size={24} />}</span>
+        <div>
+          <div className="jf-next__kicker">{estimate ? 'Priced by MAX' : 'Next'}</div>
+          <h2 className="jf-next__title">{estimate ? 'Estimate ' + estimate.quote_number + ' · ' + fmtMoney2(estimate.grand_total) + ' inc VAT' : rooms.length ? 'Add another room, or price the job' : 'Measure the rooms, or price it now'}</h2>
+          <p className="jf-next__sub">{estimate
+            ? 'Open it to check the lines and send it to the customer. The contract follows from there. Changed the job? Price it again and MAX makes a new estimate (the old one is kept).'
+            : (rooms.length ? measuredCount + ' of ' + rooms.length + ' room' + (rooms.length === 1 ? '' : 's') + ' measured. ' : 'Measuring the rooms (a LiDAR scan or the sizes) gives the best price. ') + 'MAX prices the whole job in one go from your rates.'}</p>
         </div>
-      )}
-      {priceResult && (
-        <div className={'sr-price' + (priceResult.over_limit || priceResult.error ? ' sr-price--warn' : '')} style={{ marginTop: 12 }}>
-          {priceResult.over_limit ? (
+        <div className="jf-next__actions">
+          {estimate ? (
             <>
-              <div className="sr-price__eyebrow">Over the small-job limit</div>
-              <div className="sr-price__big">{fmtMoney2(priceResult.rough_price_ex_vat)}<small>rough, ex VAT</small></div>
-              <div className="sr-price__text">MAX prices jobs up to {fmtMoney2(priceResult.limit_gbp)}. Send this one to the AI QS team for a full take-off from drawings.</div>
-              <div className="sr-price__row">{priceResult.card && priceResult.card.submit_path && <Button size="sm" to={priceResult.card.submit_path}><UploadIcon size={13} color="currentColor" /> Send to the AI QS team</Button>}<Button size="sm" variant="ghost" onClick={() => setPriceResult(null)}>Dismiss</Button></div>
+              <Button to={'/estimates/' + estimate.id}><ExternalLinkIcon size={14} color="currentColor" /> Open the estimate</Button>
+              {user && user.maxEnabled && <Button variant="secondary" onClick={price} disabled={!canPrice || pj.pricing}><PoundIcon size={14} color="currentColor" /> Price it again</Button>}
+              <Button variant="secondary" onClick={() => setAdding(true)}><PlusIcon size={14} color="currentColor" /> Add a room</Button>
             </>
           ) : (
             <>
-              <div className="sr-price__eyebrow">Priced by MAX{priceResult.quote_number ? ' · ' + priceResult.quote_number : ''}</div>
-              <div className="sr-price__big">{fmtMoney2(priceResult.price_ex_vat)}<small>ex VAT · {fmtMoney2(priceResult.grand_total_inc_vat)} inc</small></div>
-              <div className="sr-price__text">{priceResult.lines} lines from {priceResult.rates_used && priceResult.rates_used.own_rates ? 'your rates' : 'the rate library'}{priceResult.rates_used && priceResult.rates_used.estimated_rates ? ', ' + priceResult.rates_used.estimated_rates + ' on an estimated rate to check' : ''}.{priceResult.verdict_note ? ' ' + priceResult.verdict_note : ''}</div>
-              <div className="sr-price__row">{priceResult.estimate_id && <Button size="sm" to={'/estimates/' + priceResult.estimate_id}><PoundIcon size={13} color="currentColor" /> Open estimate</Button>}<Button size="sm" variant="ghost" onClick={() => setPriceResult(null)}>Dismiss</Button></div>
+              <Button variant="secondary" onClick={() => setAdding(true)}><CameraIcon size={14} color="currentColor" /> {rooms.length ? 'Add another room' : 'Measure a room'}</Button>
+              {user && user.maxEnabled && <Button onClick={price} disabled={!canPrice || pj.pricing} title={!canPrice ? 'Say what needs done first' : undefined}><PoundIcon size={14} color="currentColor" /> Price the job</Button>}
             </>
           )}
         </div>
-      )}
+        {pj.result && <div style={{ gridColumn: '1 / -1' }}>{pj.card({ onRetry: price })}</div>}
+        <div className="jf-next__more"><Link to={'/submit-drawings?' + sendParams.toString()}><UploadIcon size={12} /> Got drawings, or a big job? Send it to the AI QS team</Link></div>
+      </div>
 
       <div style={{ marginTop: 16 }}>
         <Field label="Notes about the property" hint="Access, parking, the customer's priorities — anything that applies to every room">
@@ -211,17 +169,13 @@ export default function SurveyPage() {
         </Field>
       </div>
 
-      {rooms.length === 0 && (
-        <div style={{ marginTop: 14 }}><EmptyState icon={SparklesIcon} title="No rooms drawn up" body="MAX can price the job from what needs done. Add a room to measure it — a LiDAR scan, or the sizes — and the quantities come off the plan." action={<Button onClick={() => setAdding(true)}><CameraIcon size={14} color="currentColor" /> Add a room</Button>} /></div>
-      )}
-
-      {adding && <AddRoomModal onClose={() => setAdding(false)} onAdd={addRoom} />}
+      {adding && <AddRoomModal surveyId={id} onClose={() => setAdding(false)} taken={rooms.map((r) => r.name)} />}
       {confirmDel && (
         <Modal title="Delete this job?" onClose={() => setConfirmDel(false)} footer={<><Button variant="secondary" onClick={() => setConfirmDel(false)}>Keep it</Button><Button variant="danger" onClick={del} busyLabel="Deleting…">Delete job</Button></>}>
           <p style={{ margin: 0, color: 'var(--text-secondary)', lineHeight: 1.5 }}>Every room, photo and note under <strong>{survey.title}</strong> goes with it. Estimates MAX has already made are kept.</p>
         </Modal>
       )}
-      {busy && <div className="sr-busy" role="status" aria-live="polite"><div className="sr-busy__card"><div className="sr-busy__ring" /><div className="sr-busy__title">{busy.title}</div><div className="sr-busy__sub">{busy.line}</div></div></div>}
+      {pj.overlay}
     </div>
   );
 }

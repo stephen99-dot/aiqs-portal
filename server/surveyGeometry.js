@@ -383,7 +383,12 @@ function sceneOf(room) {
 
 // A short, factual description of a room for the pricing take-off: the
 // quantities are stated as ground truth so the model measures nothing twice.
-function describeForPricing(room, q, survey) {
+// inJob: the room is one of several in a job whose own description is
+// priced too, so the room's work is labelled as the part of that job done in
+// this room (priced once), and a room note that only repeats the job's
+// description is left out.
+function describeForPricing(room, q, survey, opts) {
+  const inJob = !!(opts && opts.inJob);
   const src = { measured: 'measured by LiDAR scan', stated: 'dimensions given by the builder', estimated: 'estimated by AI from photos' }[room.dims_source] || 'dimensions not yet confirmed';
   const lines = [];
   lines.push('ROOM SURVEY: ' + (room.name || 'Room') + (room.room_type && room.room_type !== room.name ? ' (' + room.room_type + ')' : '') + (room.floor_level ? ', ' + room.floor_level + ' floor' : '') + (survey && survey.address ? ', at ' + survey.address : '') + '.');
@@ -409,7 +414,10 @@ function describeForPricing(room, q, survey) {
   if (room.condition_notes) lines.push('Condition: ' + String(room.condition_notes).slice(0, 600));
   const notes = parseJson(room.notes, []);
   if (Array.isArray(notes) && notes.length) lines.push('Builder\'s notes: ' + notes.slice(-6).map((n) => n.text).join(' | ').slice(0, 800));
-  if (room.work_wanted) lines.push('WORK TO PRICE (price only this): ' + String(room.work_wanted).slice(0, 800));
+  const work = String(room.work_wanted || '').trim();
+  const brief = String((opts && opts.brief) || '').trim();
+  const repeatsBrief = inJob && brief && (work === brief || brief.includes(work));
+  if (work && !repeatsBrief) lines.push((inJob ? 'Work in this room (part of the job above — price each item once, not again from the job description): ' : 'WORK TO PRICE (price only this): ') + work.slice(0, 800));
   return lines.join('\n');
 }
 
@@ -428,9 +436,11 @@ function describeJobForPricing(survey, rooms) {
   if (measured.length) {
     lines.push('');
     lines.push('ROOMS SURVEYED (' + measured.length + ') — use these quantities exactly for any area or length based item; do not re-measure:');
-    for (const r of measured) { lines.push(''); lines.push(describeForPricing(r, quantities(r), null)); }
+    for (const r of measured) { lines.push(''); lines.push(describeForPricing(r, quantities(r), null, { inJob: true, brief: survey.brief })); }
   }
-  if (unmeasured.length) lines.push('Rooms not measured yet: ' + unmeasured.map((r) => (r.name || 'Room') + (r.work_wanted ? ' (' + String(r.work_wanted).slice(0, 200) + ')' : '')).join('; ') + '. Price their work from the description and state the sizes assumed.');
+  const brief = String(survey.brief || '').trim();
+  const ownWork = (r) => { const w = String(r.work_wanted || '').trim(); return w && !(brief && (w === brief || brief.includes(w))) ? w : ''; };
+  if (unmeasured.length) lines.push('Rooms not measured yet: ' + unmeasured.map((r) => (r.name || 'Room') + (ownWork(r) ? ' (' + ownWork(r).slice(0, 200) + ')' : '')).join('; ') + '. Price their work from the description and state the sizes assumed.');
   return lines.join('\n');
 }
 

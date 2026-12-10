@@ -393,7 +393,9 @@ const TOOLS = [
         const extra = description ? '\nThe builder adds: ' + description : '';
         description = require('./surveyGeometry').describeJobForPricing(d.survey, d.rooms || []) + extra;
         if (!location && d.survey.address) location = d.survey.address;
-        if (!projectName) projectName = d.survey.title;
+        // A job named after its address: the estimate is named after the work
+        // (from the take-off, below) with the street after it.
+        if (!projectName && d.survey.title && d.survey.title !== d.survey.address) projectName = d.survey.title;
         if (!clientName && d.survey.customer_name) clientName = d.survey.customer_name;
         if (!clientEmail && d.survey.customer_email) clientEmail = d.survey.customer_email;
       }
@@ -430,6 +432,10 @@ const TOOLS = [
       if (surveyId) out.meta.survey_id = surveyId;
       input = { ...input, location, project_name: projectName, client_name: clientName, client_email: clientEmail };
       const { takeoff, priced, meta } = out;
+      if (surveyId && !input.project_name && takeoff.project_name) {
+        const street = String(input.location || '').split(',')[0].trim();
+        input.project_name = takeoff.project_name + (street && !takeoff.project_name.includes(street) ? ', ' + street : '');
+      }
       const verdict = priced.verdict;
       const lim = { notice: verdict.notice_gbp, limit: verdict.limit_gbp };
       if (verdict.status === 'over_limit') {
@@ -473,13 +479,22 @@ const TOOLS = [
       const { id, quote_number } = await api.post('/estimator/quotes', body);
       if (roomId) { try { await api.patch('/surveys/rooms/' + encodeURIComponent(roomId), { estimate_id: id }); } catch (e) { /* the estimate stands; the link is a nicety */ } }
       if (surveyId) { try { await api.patch('/surveys/' + encodeURIComponent(surveyId), { estimate_id: id }); } catch (e) { /* as above */ } }
+      // Every price lives in a job: a job priced from the chat gets one too,
+      // so it sits in Jobs with the rest and rooms can be added to it later.
+      let jobId = surveyId;
+      if (!roomId && !surveyId) {
+        try {
+          const job = await api.post('/surveys', { title: input.project_name || takeoff.project_name || '', address: input.location || takeoff.location || '', customer_name: input.client_name || '', customer_email: input.client_email || '', brief: description.slice(0, 2000) });
+          if (job && job.id) { await api.patch('/surveys/' + encodeURIComponent(job.id), { estimate_id: id }); jobId = job.id; }
+        } catch (e) { /* the estimate stands without a job */ }
+      }
       const saved = await api.get('/estimator/quotes/' + id);
       const q = saved.quote || { id, quote_number, ...body, net_total: priced.totals.net_total, ohp_amount: priced.totals.ohp_amount, contingency_amount: priced.totals.contingency_amount, grand_total: priced.totals.grand_total };
       const card = estimateCard(q, saved.lines || priced.lines, meta, { fresh: true });
       const estimatedNames = priced.lines.filter((l) => l.est_rate).map((l) => l.item).slice(0, 8);
       return {
         result: {
-          estimate_created: true, estimate_id: id, quote_number, project_name: q.project_name,
+          estimate_created: true, estimate_id: id, quote_number, project_name: q.project_name, job_id: jobId || undefined,
           price_ex_vat: priced.price_ex_vat, grand_total_inc_vat: num(q.grand_total), vat_pct: priced.header.vat_pct, ohp_pct: priced.header.ohp_pct, contingency_pct: priced.header.contingency_pct, currency: priced.header.currency,
           region: priced.location.label || null, lines: priced.lines.length,
           rates_used: { own_rates: priced.flags.own_rate_lines, library_rates: priced.flags.library_lines, estimated_rates: priced.flags.estimated_lines, estimated_value: priced.flags.estimated_value },
@@ -490,7 +505,7 @@ const TOOLS = [
           instruction: 'The estimate is on screen with every line. Reply with the price ex VAT and inc VAT, where the rates came from (own / library / estimated), the assumptions in a line or two, the lines to check (estimated rates), and any open question. If materials were priced, say in one line what they come to at today\'s merchant prices and when the prices were checked; if lines were topped up, say which and by how much; if any of the builder\'s own rates look light on materials, say so as a check, not a change. Do not list every line.',
         },
         cards: [card], summary: 'Drafted estimate ' + quote_number + ' at ' + fmtMoney2(priced.price_ex_vat) + ' ex VAT (' + priced.lines.length + ' lines)',
-        path: '/estimates/' + id, changed: roomId || surveyId ? ['estimates', 'surveys'] : ['estimates'],
+        path: '/estimates/' + id, changed: roomId || jobId ? ['estimates', 'surveys'] : ['estimates'],
       };
     },
   },

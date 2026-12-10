@@ -15,6 +15,7 @@ const db = require('./database');
 const { authMiddleware } = require('./auth');
 
 const RELEASES = [
+  { id: 'max-2026-12b', published: '2026-12-10' },
   { id: 'max-2026-12', published: '2026-12-08' },
 ];
 const CURRENT = RELEASES[0];
