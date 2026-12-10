@@ -48,7 +48,8 @@ export default function NewJobPage() {
   const [job, setJob] = useState(null);           // made once, so a retry does not make another
   const [lidar, setLidar] = useState({ available: false, reason: '' });
   const briefRef = useRef(null);
-  const voice = useMaxVoice({ onFinal: (t) => setBrief((b) => (b.trim() ? b.trim() + ' ' + t : t)), onError: (m) => toast.error(m) });
+  // Dictating a description: pauses to think are fine; it stops after 8 seconds' quiet, or a tap.
+  const voice = useMaxVoice({ silenceMs: 8000, onFinal: (t) => setBrief((b) => (b.trim() ? b.trim() + ' ' + t : t)), onError: (m) => toast.error(m) });
   const pj = usePriceJob();
 
   useEffect(() => { lidarStatus().then(setLidar).catch(() => {}); }, []);
@@ -130,7 +131,7 @@ export default function NewJobPage() {
             <textarea ref={briefRef} className="ui-textarea nj__brief" rows={5} value={brief} onChange={(e) => setBrief(e.target.value)} placeholder="Strip the bathroom back, new suite, tile the floor and walls to the ceiling, two coats to the ceiling." />
             {voice.supported && <button type="button" className={'sr-mic' + (voice.listening ? ' sr-mic--on' : '') + (voice.transcribing ? ' sr-mic--busy' : '')} onClick={() => (voice.listening ? voice.stopListening() : voice.startListening())} aria-label="Say what needs done" title="Say it">{voice.listening ? <MicOffIcon size={18} /> : <MicIcon size={18} />}</button>}
           </div>
-          {voice.listening && <div className="sr-interim">{voice.interim || 'Listening…'}</div>}
+          {voice.listening && <div className="sr-interim">{voice.interim || 'Listening… take your time, tap the mic when you\'re done.'}</div>}
           {voice.transcribing && <div className="sr-interim">Writing that down…</div>}
           {!brief.trim() && (
             <div className="nj__ideas">

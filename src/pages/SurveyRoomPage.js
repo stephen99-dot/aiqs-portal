@@ -154,7 +154,10 @@ export default function SurveyRoomPage() {
       setNoteText('');
     } catch (e) { toast.error(e.message || 'Could not save the note.'); }
   }, [roomId, toast]);
+  // Dictating the work or a note: pauses to think are fine; it stops after
+  // 8 seconds' quiet, or a tap.
   const voice = useMaxVoice({
+    silenceMs: 8000,
     onFinal: (text) => {
       if (voiceTarget.current === 'work') { const cur = roomRef.current ? roomRef.current.work_wanted || '' : ''; update({ work_wanted: (cur ? cur.trim() + ' ' : '') + text }); }
       else addNote(text, 'voice');
