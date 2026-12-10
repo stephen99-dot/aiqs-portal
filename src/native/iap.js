@@ -115,6 +115,31 @@ export async function diagnoseStore() {
     say(true, 'All ' + ids.length + ' products found. Prices show next time the screen opens.');
     storePromise = null;
   }
+
+  // Which App Store the phone buys from, and the currency Apple quoted in.
+  let country = '';
+  try { const sf = await NativePurchases.getStorefront(); country = (sf && sf.countryCode) || ''; } catch (e) { /* plugin too old to say */ }
+  const currency = (products.find((p) => p.currencyCode) || {}).currencyCode || '';
+  if (country || currency) say(true, 'App Store country ' + (country || 'not known') + (currency ? ', prices quoted in ' + currency : ''));
+  if (currency === 'USD' && country && country !== 'USA') {
+    say(true, 'Test builds (TestFlight) often quote US dollars whatever the country. Apple\'s payment sheet and the App Store version charge in the phone\'s own currency.');
+  }
+
+  // Purchases Apple has made that the server has not confirmed yet: send
+  // each one now and show the server's answer.
+  let waiting = null;
+  try { const res = await NativePurchases.getUnfinishedTransactions(); waiting = (res && res.transactions) || []; } catch (e) { waiting = null; }
+  if (waiting && !waiting.length) say(true, 'No purchases waiting to be added');
+  for (const tx of waiting || []) {
+    const name = short(String(tx.productIdentifier || 'purchase')) + (tx.environment === 'Sandbox' ? ' (test purchase)' : '');
+    try {
+      const r = await deliver(tx);
+      say(true, 'Waiting purchase ' + name + ' sent: ' + (r && r.state === 'granted' ? r.credits + ' credit' + (r.credits === 1 ? '' : 's') + ' added' : (r && r.state) || 'done'));
+      storePromise = null;
+    } catch (e) {
+      say(false, 'Waiting purchase ' + name + ' not added: ' + ((e && e.message) || 'no answer') + (e && e.status ? ' (' + e.status + ')' : ''));
+    }
+  }
   return out;
 }
 
@@ -144,8 +169,34 @@ async function deliver(tx) {
 }
 
 // ── Buying ───────────────────────────────────────────────────────────────────
+// StoreKit answers "cancelled" for a real Cancel, and also when signing in to
+// the App Store (typing the Apple ID password) breaks into the purchase, which
+// TestFlight builds do often. Say so either way, so a tap never ends in silence.
+export const NOT_BOUGHT = 'No purchase made, so you have not been charged. If you had just typed your Apple ID password, tap the price again to finish.';
+
+// A purchase StoreKit called cancelled can still have gone through when a
+// sign-in broke into it: hand the server one for this product if StoreKit
+// holds it. Null when there is none.
+async function pickUpLate(productId) {
+  const find = async () => {
+    const res = await NativePurchases.getUnfinishedTransactions();
+    return ((res && res.transactions) || []).find((t) => t && t.productIdentifier === productId && t.jwsRepresentation);
+  };
+  let tx;
+  try {
+    tx = await find();
+    // StoreKit can take a moment to settle a purchase the sign-in interrupted.
+    if (!tx) { await new Promise((r) => setTimeout(r, 2000)); tx = await find(); }
+  } catch (e) { return null; }
+  if (!tx) return null;
+  const out = await deliver(tx);
+  storePromise = null;
+  // Already added (the transactionUpdated listener got there first): it says so.
+  return out && out.state === 'already' ? { cancelled: true, message: '' } : out;
+}
+
 // Resolves to the server's reply ({ state, credits, current, … }), or
-// { cancelled: true } / { pending: true }. Throws with a message to show.
+// { cancelled: true, message } / { pending: true }. Throws with a message to show.
 export async function buy(productId) {
   const store = await loadStore();
   const token = store && store.server && store.server.app_account_token;
@@ -154,7 +205,7 @@ export async function buy(productId) {
     tx = await NativePurchases.purchaseProduct({ productIdentifier: productId, quantity: 1, ...(token ? { appAccountToken: token } : {}) });
   } catch (e) {
     const msg = String((e && (e.message || e.errorMessage)) || e || '');
-    if (/cancel/i.test(msg)) return { cancelled: true };
+    if (/cancel/i.test(msg)) return (await pickUpLate(productId)) || { cancelled: true, message: NOT_BOUGHT };
     if (/pending/i.test(msg)) return { pending: true };
     throw new Error(msg && !/unknown error/i.test(msg) ? msg : 'The App Store could not complete the purchase. You have not been charged.');
   }

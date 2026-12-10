@@ -102,7 +102,7 @@ export default function UpgradePage() {
     setBusy(product.id);
     try {
       const r = await appleBuyProduct(product.id);
-      if (r && r.cancelled) return;
+      if (r && r.cancelled) { if (r.message) toast.show(r.message); return; }
       if (r && r.pending) { toast.show('Waiting for approval — your plan switches on as soon as the purchase is approved.'); return; }
       await load();
       await refreshUser();
