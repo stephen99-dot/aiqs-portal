@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo, Suspense } from 'react';
-import { Link, useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams, useNavigate, useLocation } from 'react-router-dom';
 import { apiFetch, apiUpload, resolveUrl, API_BASE, getToken } from '../utils/api';
 import compressImage from '../utils/compressImage';
 import downloadFile from '../utils/downloadFile';
@@ -106,8 +106,14 @@ export default function SurveyRoomPage() {
     .then((r) => { setData({ survey: r.survey, estimate: r.estimate, job_rooms: r.job_rooms || [], job_estimate: r.job_estimate || null, pricing_brief: r.pricing_brief, max_enabled: r.max_enabled, visualiser: r.visualiser, render_allowance: r.render_allowance }); setRoom(r.room); setError(''); })
     .catch((e) => setError(e.message || 'Could not open that room.')), [roomId]);
   useEffect(() => { load(); }, [load]);
-  // A room added from the end of this one opens here too: start it on Measure.
-  useEffect(() => { setStep('size'); setAdding(false); window.scrollTo(0, 0); }, [roomId]);
+  // A room added from the end of this one opens here too: start it on Measure,
+  // or on the step asked for (?step=photos from MAX's "Add photos").
+  const location = useLocation();
+  const askedStep = new URLSearchParams(location.search).get('step');
+  useEffect(() => {
+    setStep(STEPS.some((st) => st.key === askedStep) ? askedStep : 'size');
+    setAdding(false); window.scrollTo(0, 0);
+  }, [roomId, askedStep]);
   useEffect(() => { lidarStatus().then(setLidar).catch(() => {}); }, []);
   // On a phone the capture flow has its own pinned bar and microphone; the
   // support bubble would sit on top of the form (styles.css hides it for this class).

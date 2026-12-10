@@ -666,6 +666,17 @@ router.get('/quotes/:id', (req, res) => {
     // The job this estimate prices, if it came from one (the newest wins).
     let job = null;
     try { job = db.prepare('SELECT id, title, address FROM room_surveys WHERE estimate_id = ? AND user_id = ? ORDER BY updated_at DESC LIMIT 1').get(q.id, req.user.id) || null; } catch (e) { job = null; }
+    // Its rooms, and which are measured: a job priced from its description
+    // alone is offered the measuring and photos that tighten the price.
+    if (job) {
+      try {
+        const G = require('./surveyGeometry');
+        job.rooms = db.prepare('SELECT * FROM survey_rooms WHERE survey_id = ? ORDER BY sort_order ASC, created_at ASC').all(job.id).map((r) => {
+          const photos = db.prepare('SELECT COUNT(*) AS c FROM survey_photos WHERE room_id = ?').get(r.id).c;
+          return { id: r.id, name: r.name, measured: !!G.quantities(r).complete, photos };
+        });
+      } catch (e) { job.rooms = []; }
+    }
     res.json({ quote: q, lines, job });
   } catch (err) {
     console.error('[Estimator] get error:', err);

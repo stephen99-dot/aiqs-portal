@@ -12,7 +12,7 @@ import EstimateContractCard, { ContractNextStep, contractStage } from '../compon
 import { JobFlowSteps } from '../components/jobs/JobFlow';
 import AddressFinder from '../components/AddressFinder';
 import { Button, Card, Badge, PageHeader, Field, Input, Textarea, Modal, SkeletonRows, useToast } from '../ui';
-import { AlertTriangleIcon, UploadIcon, DownloadIcon, FileSpreadsheetIcon, SendIcon, SparklesIcon, CopyIcon, TrashIcon, PlusIcon, CheckCircleIcon, LinkIcon } from '../components/Icons';
+import { AlertTriangleIcon, UploadIcon, DownloadIcon, FileSpreadsheetIcon, SendIcon, SparklesIcon, CopyIcon, TrashIcon, PlusIcon, CheckCircleIcon, LinkIcon, MeasureIcon, CameraIcon } from '../components/Icons';
 
 // ═══ One estimate — MAX's draft, editable line by line ══════════════════════
 // Every quantity, rate and assumption MAX used is on this page. The builder
@@ -204,7 +204,7 @@ export default function EstimatePage() {
     <div className="page page--wide" style={{ paddingBottom: 90 }}>
       {job && (stage === 'signed'
         ? <JobFlowSteps done={{ job: true, rooms: true, price: true, send: true, sign: true }} links={{ job: '/surveys/' + job.id, rooms: '/surveys/' + job.id }} />
-        : <JobFlowSteps at={quote.status !== 'draft' || stage ? 'sign' : 'send'} done={{ rooms: true }} links={{ job: '/surveys/' + job.id, rooms: '/surveys/' + job.id }} />)}
+        : <JobFlowSteps at={quote.status !== 'draft' || stage ? 'sign' : 'send'} done={{ rooms: quote.status !== 'draft' || (job.rooms || []).some((r) => r.measured) }} links={{ job: '/surveys/' + job.id, rooms: '/surveys/' + job.id }} />)}
       <PageHeader
         back={job ? { to: '/surveys/' + job.id, label: job.title || 'The job' } : { to: '/estimates', label: 'Estimates' }}
         kicker={quote.quote_number + (quote.source === 'max' ? ' · Priced by MAX' : '')}
@@ -220,6 +220,7 @@ export default function EstimatePage() {
         )}
       />
 
+      {job && quote.status === 'draft' && !stage && <JobRoomsStep job={job} />}
       <ContractNextStep estimateId={id} quote={quote} contract={contract} dirty={dirty} onBlocked={() => toast.error('Save your changes first.')} onDuplicate={duplicate} />
       {!locked && verdict === 'over_limit' && (
         <div className="est-verdict est-verdict--over">
@@ -402,6 +403,33 @@ export default function EstimatePage() {
           {quote.status !== 'draft' && <div style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: '0.82rem', color: 'var(--text-muted)' }}><CheckCircleIcon size={13} color="var(--success)" /> Already sent{quote.sent_at ? ' on ' + new Date(quote.sent_at).toLocaleDateString('en-GB') : ''} — this resends the same link.</div>}
         </Modal>
       )}
+    </div>
+  );
+}
+
+// ── Before it goes out: measure the rooms and add photos ────────────────────
+// A job priced from its description alone (or with rooms still to measure)
+// says so, and opens the next room to scan or measure, or its photos. Once
+// every room is measured this step is done and the card goes.
+function JobRoomsStep({ job }) {
+  const rooms = job.rooms || [];
+  const measured = rooms.filter((r) => r.measured).length;
+  if (rooms.length && measured === rooms.length) return null;
+  const next = rooms.find((r) => !r.measured);
+  const base = '/surveys/' + job.id;
+  return (
+    <div className="est-verdict est-rooms">
+      <MeasureIcon size={18} color="var(--accent)" />
+      <div className="est-verdict__text">
+        <strong>{measured === 0 ? 'Priced from the description only.' : measured + ' of ' + rooms.length + ' rooms measured.'}</strong>
+        {measured === 0
+          ? 'For a tighter price before it goes to your customer, scan or measure the rooms (LiDAR on an iPhone or iPad Pro, or type the sizes) and add photos, then price the job again.'
+          : 'Measure the rest and add photos, then price the job again.'}
+      </div>
+      <div className="est-rooms__actions">
+        <Button size="sm" to={next ? base + '/rooms/' + next.id : base + '?add=1'}><MeasureIcon size={13} color="currentColor" /> {next ? 'Measure the ' + next.name.toLowerCase() : 'Measure the rooms'}</Button>
+        <Button size="sm" variant="secondary" to={next ? base + '/rooms/' + next.id + '?step=photos' : base + '?add=1&step=photos'}><CameraIcon size={13} color="currentColor" /> Add photos</Button>
+      </div>
     </div>
   );
 }

@@ -331,6 +331,7 @@ test('a first room that repeats the job\'s description is priced once, and the e
   const eid = r.body.result.estimate_id;
   r = await req('GET', '/estimator/quotes/' + eid, tokenA);
   assert.equal(r.body.job && r.body.job.id, sid, 'the estimate knows its job');
+  assert.deepEqual(r.body.job.rooms.map((x) => [x.name, x.measured]), [['Bathroom', true], ['Landing', true]], 'and which of its rooms are measured');
   r = await req('GET', '/surveys/rooms/' + bath.body.room.id, tokenA);
   assert.deepEqual(r.body.job_rooms.map((x) => [x.name, x.measured]), [['Bathroom', true], ['Landing', true]]);
   assert.equal(r.body.job_estimate.id, eid, 'each room can open the job\'s estimate');

@@ -269,9 +269,19 @@ leaves a card with what to do next. A room's own *work wanted* is optional and i
 part of the job when priced; one that only repeats the job's description is left out, so
 nothing is priced twice. A strip of steps — Job, Rooms, Price, Send, Contract — sits on the New
 job page, the job page, each room, and an estimate that came from a job (`GET
-/api/estimator/quotes/:id` returns its `job`). A job MAX prices in the chat is filed under Jobs
-too, so every estimate MAX makes belongs to a job. The estimate is named after the work and the
-street when the job is named after its address.
+/api/estimator/quotes/:id` returns its `job`, with its rooms and which are measured). The
+estimate is named after the work and the street when the job is named after its address.
+
+**In the MAX chat** the flow is the same. `price_small_job` on a new job sets the job up and
+does NOT price it: it returns a `job_start` card (the rooms the description names, from
+`roomsInBrief`) with *Scan the kitchen with LiDAR* (or *Measure the kitchen*), *Add photos of
+the kitchen* (the room opens on `?step=photos`), *Another room* (the job page with `?add=1`) and
+*Price it now from the description*; MAX asks which. The tool prices straight away only with the
+job's `survey_id` (or a room's `room_id`), `price_now: true` (the builder said "just price it"),
+or `from_message` (a pasted spec) — and then still files the estimate under a job, reusing a job
+set up from the same description in the last few hours rather than making a second. An estimate
+card in the chat, and the estimate page while it is a draft, say when the job was priced from
+the description only and offer to measure the rooms and add photos, then price it again.
 
 **Scan a room** (`/surveys`, the Jobs list) is the site visit, kept. A survey is one
 property; each room under it keeps everything the builder captured, for as long as the account
