@@ -505,7 +505,7 @@ const TOOLS = [
         return {
           result: {
             job_id: job.id, job_set_up: true, estimate_created: false, rooms_named: rooms,
-            instruction: 'The job is saved under Jobs but NOT priced yet, so give no figure. In one or two short lines, ask the builder how to price it: scan the rooms with LiDAR (iPhone or iPad Pro) or type their sizes, and add photos, for an accurate price — or price it now from the description. The card on screen has a button for each. If they say price it now, call price_small_job with survey_id "' + job.id + '" — always that survey_id, never a fresh description, or a second job is made.',
+            instruction: 'The job is saved under Jobs but NOT priced yet, so give no figure. In one or two short lines, ask the builder how to price it: one room at a time, scan it with LiDAR (iPhone or iPad Pro) or type its sizes and add its photos, then the next room, for an accurate price — or price it now from the description. The card on screen has a button for each. If they say price it now, call price_small_job with survey_id "' + job.id + '" — always that survey_id, never a fresh description, or a second job is made.',
           },
           cards: [card], summary: 'Set up the job: measure the rooms, or price it now', changed: ['surveys'],
         };

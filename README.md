@@ -265,7 +265,11 @@ always the whole job, once: `POST /api/surveys/:id/price` (the job's description
 measured room's quantities, `describeJobForPricing` in `server/surveyGeometry.js`), shared by
 the New job page, the job page and every room through `usePriceJob` in
 `src/components/jobs/JobFlow.js`. A priced job opens its estimate; over the limit, or a failure,
-leaves a card with what to do next. A room's own *work wanted* is optional and is labelled as
+leaves a card with what to do next. Rooms are done **one at a time** — a scan, its own photos, then the next
+room — and every screen on the way says so: a LiDAR scan covers one room, and the Visualiser
+paints one photo of one room at a time. A render whose room has no work of its own borrows the
+job's description and is told to show only that room's part of it (`wholeJob` in
+`server/imageRender.js`). A room's own *work wanted* is optional and is labelled as
 part of the job when priced; one that only repeats the job's description is left out, so
 nothing is priced twice. A strip of steps — Job, Rooms, Price, Send, Contract — sits on the New
 job page, the job page, each room, and an estimate that came from a job (`GET

@@ -445,6 +445,13 @@ test('a tilted scan is squared up: same walls, same letters, same openings', asy
   await req('DELETE', '/surveys/rooms/' + room.id, tokenA);
 });
 
+test('a render painted from the whole job\'s description shows only this room\'s part of it', () => {
+  const IR = require('./imageRender');
+  const p = IR.promptFor({ scope: 'Re-tile the bathroom and paint both bedrooms', roomName: 'Bathroom', wholeJob: true });
+  assert.ok(/description of the whole job/.test(p) && /only the work that belongs in this bathroom/.test(p), p);
+  assert.ok(!/whole job/.test(IR.promptFor({ scope: 'Re-tile the walls', roomName: 'Bathroom' })));
+});
+
 test('a finished-room render: painted from a photo and the scope, kept with the room, counted against the month', async () => {
   const IR = require('./imageRender');
   const origRender = IR.renderRoom; const origConfigured = IR.isConfigured;
@@ -476,6 +483,7 @@ test('a finished-room render: painted from a photo and the scope, kept with the 
     assert.equal(r.body.allowance.used, 1); assert.equal(r.body.allowance.remaining, 19);
     assert.equal(seen.length, 1); assert.ok(seen[0].bytes > 100 && /image\//.test(seen[0].mime));
     assert.ok(/full redecoration|skim|coats/i.test(seen[0].prompt), 'the scope of work is what gets painted: ' + seen[0].prompt.slice(0, 120));
+    assert.ok(!/description of the whole job/.test(seen[0].prompt), 'the room has its own work, so no whole-job note');
     // The render is served like any photo, with its thumbnail, and sits in the room's photo list.
     const file = await req('GET', '/surveys/photos/' + r.body.photo.id + '/thumb?t=' + encodeURIComponent(before.body.photo_token), null);
     assert.equal(file.status, 200); assert.equal(file.headers['content-type'], 'image/jpeg');
