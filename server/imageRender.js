@@ -56,7 +56,7 @@ async function discoverModel(signal) {
 // what the room is and what is there now (so it knows what to take out),
 // the work in the builder's own words, then everything that must not change.
 //   current: { finishes: [{ part, type, condition }], hazards: [], condition: '' }
-function promptFor({ scope, extra, roomName, current }) {
+function promptFor({ scope, extra, roomName, current, wholeJob }) {
   const room = roomName ? String(roomName).toLowerCase().replace(/^the\s+/, '') : 'room';
   const cur = current || {};
   const now = [];
@@ -67,6 +67,9 @@ function promptFor({ scope, extra, roomName, current }) {
     'THE WORK TO SHOW DONE:',
     String(scope || '').trim(),
   ];
+  // A render is one photo of one room. When the work is the whole job's
+  // description, it may name other rooms too: only this room's part is shown.
+  if (wholeJob) lines.push('That is the description of the whole job, which may cover several rooms. Show only the work that belongs in this ' + room + '; leave out anything meant for other rooms.');
   if (extra && String(extra).trim()) lines.push('Specific choices for this picture: ' + String(extra).trim() + '.');
   if (now.length || (cur.hazards || []).length || cur.condition) {
     lines.push('', 'THE ROOM NOW (what the work replaces or puts right):');

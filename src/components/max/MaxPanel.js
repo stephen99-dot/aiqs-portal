@@ -224,7 +224,7 @@ function JobStartCard({ item, onGo, onPriced }) {
       <div className="max-estimate__title">{item.title || 'New job'}</div>
       {(item.address || item.customer) && <div className="max-estimate__sub">{[item.customer, item.address && item.address !== item.title ? item.address : null].filter(Boolean).join(' · ')}</div>}
       {item.brief && <div className="max-jobstart__brief">{item.brief.length > 140 ? item.brief.slice(0, 140).replace(/\s+\S*$/, '') + '…' : item.brief}</div>}
-      <div className="max-jobstart__q">For an accurate price, measure the rooms and add photos first.</div>
+      <div className="max-jobstart__q">For an accurate price, do one room at a time: {canScan ? 'scan' : 'measure'} it and add its photos, then the next.</div>
       {rooms.length > 0 && (
         <div className="max-jobstart__rooms" role="group" aria-label="Room to start with">
           <span className="max-jobstart__k">Start with</span>

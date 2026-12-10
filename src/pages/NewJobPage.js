@@ -71,7 +71,7 @@ export default function NewJobPage() {
   const measuring = pick === 'scan' || pick === 'measure';
   const stepIdx = STEPS.findIndex(([k]) => k === step);
   const options = [
-    lidar.available ? { key: 'scan', Icon: ScanIcon, badge: 'Best', title: 'Yes, scan the rooms with LiDAR', sub: 'Walk round each room with your phone. The walls, doors and windows are measured for you and the plan draws itself.' } : null,
+    lidar.available ? { key: 'scan', Icon: ScanIcon, badge: 'Best', title: 'Yes, scan the rooms with LiDAR', sub: 'One room at a time: stand in the doorway and walk round it with your phone. The walls, doors and windows are measured for you and the plan draws itself.' } : null,
     { key: 'measure', Icon: MeasureIcon, badge: lidar.available ? null : 'Best', title: lidar.available ? 'Yes, type the sizes in' : 'Yes, measure the rooms', sub: lidar.available ? 'Length, width and ceiling height for each room.' : 'Type the length, width and ceiling height of each room. On an iPhone Pro or iPad Pro the app scans them with LiDAR instead.' },
     { key: 'price', Icon: PoundIcon, title: 'No, price it from the description', sub: 'Quickest. MAX prices what you\'ve said and states the sizes it assumed. You can add rooms later and price it again.' },
   ].filter(Boolean);
@@ -164,9 +164,9 @@ export default function NewJobPage() {
               <div className="sr-chips">{FIRST_ROOMS.map((r) => <button key={r} type="button" className={'sr-chip' + (room === r ? ' sr-chip--on' : '')} onClick={() => setRoom(r)}>{r}</button>)}</div>
               <Input value={room} onChange={(e) => setRoom(e.target.value)} placeholder="Or type a name, like Back bedroom" list="nj-room-types" />
               <datalist id="nj-room-types">{ROOM_TYPES.map((t) => <option key={t} value={t} />)}</datalist>
-              <p className="nj__hint"><ScanIcon size={13} /> After each room you choose: add another room, or price the job.</p>
+              <p className="nj__hint"><ScanIcon size={13} /> <span><b>One room at a time.</b> {pick === 'scan' ? 'Scan' : 'Measure'} it, add its photos, then add the next room or price the job.</span></p>
               {visualiser && (
-                <label className="jf-toggle"><input type="checkbox" checked={showFinished} onChange={(e) => setShowFinished(e.target.checked)} /><span><b>Show the customer the finished room</b>Take a photo of each room and the Visualiser paints the new work onto it, for the report and the estimate.</span></label>
+                <label className="jf-toggle"><input type="checkbox" checked={showFinished} onChange={(e) => setShowFinished(e.target.checked)} /><span><b>Show the customer the finished room</b>Photograph each room on its own: the Visualiser paints the new work onto one room's photo at a time, for the report and the estimate.</span></label>
               )}
             </div>
           )}

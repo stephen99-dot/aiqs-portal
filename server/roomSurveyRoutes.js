@@ -538,7 +538,7 @@ async function performRender(req, progress) {
   // replaces: the finishes and defects the survey recorded.
   const fin = G.parseJson(r.finishes, null);
   const finishes = fin && typeof fin === 'object' ? ['floor', 'walls', 'ceiling', 'woodwork'].map((k) => (fin[k] && (fin[k].type || fin[k].condition) ? { part: k, type: fin[k].type || '', condition: fin[k].condition || '' } : null)).filter(Boolean) : [];
-  const prompt = IR.promptFor({ scope, extra, roomName: r.room_type || r.name, current: { finishes, hazards: G.parseJson(r.hazards, []) || [], condition: r.condition_notes || '' } });
+  const prompt = IR.promptFor({ scope, extra, roomName: r.room_type || r.name, wholeJob: !asked && !r.work_wanted, current: { finishes, hazards: G.parseJson(r.hazards, []) || [], condition: r.condition_notes || '' } });
   const sharp = getSharp();
   // Each rough pass goes to the viewer small (it is only on screen for seconds).
   const onPartial = progress ? async (buf, index) => {

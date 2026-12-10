@@ -492,10 +492,10 @@ export default function SurveyRoomPage() {
         <div className="sr__main">
           {show('photos') && (
             <div className="sr-sec">
-              <SecHead Icon={CameraIcon} title="Photos" hint={photos.length ? photos.length + ' kept with the room' : 'Two from opposite corners, then each wall'} right={photos.length > 0 && <Button size="sm" variant="secondary" onClick={() => galRef.current && galRef.current.click()}><PlusIcon size={13} color="currentColor" /> Add</Button>} />
+              <SecHead Icon={CameraIcon} title="Photos" hint={photos.length ? photos.length + ' kept with the room' : 'This room only: two from opposite corners, then each wall'} right={photos.length > 0 && <Button size="sm" variant="secondary" onClick={() => galRef.current && galRef.current.click()}><PlusIcon size={13} color="currentColor" /> Add</Button>} />
               <div className="sr-sec__body">
                 {photos.length === 0 && (
-                  <div className="sr-tip"><LightbulbIcon size={16} /><span><strong>Stand in a corner</strong> and shoot the opposite corner so two walls, the floor and the ceiling are in frame. Do the same from the corner opposite. Then one of each wall, the floor, the ceiling and anything odd — damp, cracks, a boxed-in pipe.</span></div>
+                  <div className="sr-tip"><LightbulbIcon size={16} /><span><strong>Photos of {room.name ? 'the ' + room.name.toLowerCase() : 'this room'} only.</strong> Stand in a corner and shoot the opposite corner so two walls, the floor and the ceiling are in frame. Do the same from the corner opposite. Then one of each wall, the floor, the ceiling and anything odd — damp, cracks, a boxed-in pipe. Each room gets its own photos{data.survey && data.survey.visualise ? ': the Visualiser paints one room\'s photo at a time' : ''}.</span></div>
                 )}
                 {data.survey && data.survey.visualise && canRender && photos.length > 0 && renders.length === 0 && hasScope && (
                   <div className="sr-tip"><ImageIcon size={16} /><span><strong>Show the customer the finished room.</strong> Tap the wand and the Visualiser paints in what's wanted — {scopeText.slice(0, 90)}{scopeText.length > 90 ? '…' : ''}</span></div>
@@ -530,7 +530,7 @@ export default function SurveyRoomPage() {
                 {lidar.available && (
                   <button type="button" className={'jf-scan' + (measured ? ' jf-scan--done' : '')} onClick={scanLidar}>
                     <ScanIcon />
-                    <span><b>{measured ? 'Scanned. Scan it again?' : 'Scan ' + (room.name || 'the room') + ' with LiDAR'}</b><small>{measured ? q.floor_m2 + ' m² floor, ' + q.wall_count + ' walls, ' + q.doors + (q.doors === 1 ? ' door' : ' doors') + ' and ' + q.windows + (q.windows === 1 ? ' window' : ' windows') + ' measured.' : 'Stand in the doorway and walk round slowly. The walls, doors and windows are measured for you.'}</small></span>
+                    <span><b>{measured ? 'Scanned. Scan it again?' : 'Scan ' + (room.name || 'the room') + ' with LiDAR'}</b><small>{measured ? q.floor_m2 + ' m² floor, ' + q.wall_count + ' walls, ' + q.doors + (q.doors === 1 ? ' door' : ' doors') + ' and ' + q.windows + (q.windows === 1 ? ' window' : ' windows') + ' measured.' : 'Just this room: stand in its doorway and walk round it slowly. The walls, doors and windows are measured for you. Scan the next room on its own.'}</small></span>
                   </button>
                 )}
                 {lidar.available && !measured && <div className="jf-or">or type the sizes</div>}
