@@ -108,7 +108,9 @@ function PriceResultCard({ result, onDismiss, onRetry, showJob }) {
 
 // Add a room to a job and open it. The same sheet from the job page and from
 // the end of each room.
-export function AddRoomModal({ surveyId, onClose, taken = [], step = '' }) {
+// onScanFloor: offered on phones that can scan a whole floor in one go (the
+// job page passes it; it opens FloorScanModal there).
+export function AddRoomModal({ surveyId, onClose, taken = [], step = '', onScanFloor }) {
   const navigate = useNavigate();
   const toast = useToast();
   const [name, setName] = useState('');
@@ -133,6 +135,7 @@ export function AddRoomModal({ surveyId, onClose, taken = [], step = '' }) {
         <Field label="Name" hint="e.g. Back bedroom"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder={type || 'Room'} /></Field>
         <Field label="Floor"><select className="ui-select" value={floor} onChange={(e) => setFloor(e.target.value)}>{FLOOR_LEVELS.map((f) => <option key={f}>{f}</option>)}</select></Field>
       </div>
+      {onScanFloor && <button type="button" className="sr-link" style={{ marginTop: 12 }} onClick={onScanFloor}>Or scan the whole floor in one go, room after room</button>}
     </Modal>
   );
 }

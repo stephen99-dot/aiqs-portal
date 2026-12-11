@@ -1209,6 +1209,12 @@ const migrations = [
   // as appAccountToken, so every Apple transaction names the account that
   // bought it. Set the first time the app asks for the catalogue.
   { column: 'apple_account_token', table: 'users', sql: 'ALTER TABLE users ADD COLUMN apple_account_token TEXT' },
+  // LiDAR rooms: walls the builder checked with a tape (JSON [{ label,
+  // length_m, scanned_m }], applied over the scan by surveyGeometry), and the
+  // whole-floor scan a room came from (rooms in one group share a frame, so
+  // they can be laid out on one plan).
+  { column: 'wall_fixes', table: 'survey_rooms', sql: 'ALTER TABLE survey_rooms ADD COLUMN wall_fixes TEXT' },
+  { column: 'scan_group', table: 'survey_rooms', sql: 'ALTER TABLE survey_rooms ADD COLUMN scan_group TEXT' },
 ];
 
 for (const { column, table, sql } of migrations) {

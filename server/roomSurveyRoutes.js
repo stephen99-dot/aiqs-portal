@@ -43,7 +43,7 @@ const LINK_TTL = 2 * 60 * 60;
 const KINDS = ['corner', 'wall', 'floor', 'ceiling', 'detail', 'general', 'render'];
 // 'render' is made by the server (a finished-room render of another photo), never uploaded as such.
 const UPLOAD_KINDS = KINDS.filter((k) => k !== 'render');
-const JSON_COLS = ['walls', 'openings', 'features', 'finishes', 'hazards', 'assumptions', 'notes', 'quantities', 'capture'];
+const JSON_COLS = ['walls', 'openings', 'features', 'finishes', 'hazards', 'assumptions', 'notes', 'quantities', 'capture', 'wall_fixes'];
 
 let _sharp;
 function getSharp() { if (_sharp === undefined) { try { _sharp = require('sharp'); } catch (e) { _sharp = null; } } return _sharp; }
@@ -110,8 +110,12 @@ function roomOut(row, photos, token, extra) {
   out.status = statusOf(row, q);
   out.has_capture = !!row.capture;
   // A scanned room carries its plan (walls in place, openings on them,
-  // furniture) so the sketch and the 3D view can draw the real shape.
-  out.plan = row.capture ? G.planFromCapture(G.parseJson(row.capture, null), row.name) : null;
+  // furniture, any wall taped since) so the sketch and the 3D view can draw
+  // the real shape; the scan check (what to look at again) and what the
+  // scanner saw in the room, measured, for pricing.
+  out.plan = row.capture ? G.planFromCapture(G.parseJson(row.capture, null), row.name, { fixes: row.wall_fixes }) : null;
+  out.scan_check = out.plan ? G.scanCheck(row, out.plan) : null;
+  out.fittings = out.plan ? G.fittingsOf(out.plan, row) : null;
   delete out.capture;
   out.photos = (photos || []).map((p) => photoOut(p, token));
   out.photo_count = out.photos.length;
@@ -238,8 +242,9 @@ router.get('/:id', (req, res) => {
     const s = getSurvey(req.params.id, req.user.id);
     if (!s) return res.status(404).json({ error: 'Survey not found.' });
     const token = linkFor(s.id);
-    const rooms = surveyRooms(s.id).map((r) => roomOut(r, roomPhotos(r.id), token));
-    res.json({ survey: s, rooms, totals: surveyTotals(rooms), estimate: estimateOf(s, req.user.id), photo_token: token });
+    const rows = surveyRooms(s.id);
+    const rooms = rows.map((r) => roomOut(r, roomPhotos(r.id), token));
+    res.json({ survey: s, rooms, totals: surveyTotals(rooms), estimate: estimateOf(s, req.user.id), photo_token: token, floorplans: floorPlans(rows) });
   } catch (err) { console.error('[Surveys] get error:', err); res.status(500).json({ error: 'Could not open that survey.' }); }
 });
 
@@ -324,12 +329,25 @@ router.patch('/rooms/:roomId', (req, res) => {
   try {
     const r = getRoom(req.params.roomId, req.user.id);
     if (!r) return res.status(404).json({ error: 'Room not found.' });
-    const f = roomFieldsFrom(req.body || {}, req.user.id);
+    const b = req.body || {};
+    const f = roomFieldsFrom(b, req.user.id);
     // Typing a size marks it stated unless the caller says otherwise.
     if ((f.length_m != null || f.width_m != null || f.height_m != null) && !('dims_source' in f) && r.dims_source !== 'measured') f.dims_source = 'stated';
+    // A wall of a scanned room checked with a tape: the scan stays locked and
+    // the room is re-read with the taped lengths over it.
+    if ('wall_fixes' in b) {
+      const capture = G.parseJson(r.capture, null);
+      if (!capture) return res.status(400).json({ error: 'Only a LiDAR-scanned room has walls to tape.' });
+      const fixes = G.settleWallFixes(capture, b.wall_fixes, r.wall_fixes);
+      const fresh = importRoomPlan(capture, { ...r, wall_fixes: fixes });
+      Object.assign(f, { wall_fixes: fixes, walls: fresh.walls, floor_area_override_m2: fresh.floor_area_override_m2, length_m: fresh.length_m, width_m: fresh.width_m });
+    }
     const row = saveRoom(r, f);
     res.json({ room: roomOut(row, roomPhotos(row.id), linkFor(row.survey_id)) });
-  } catch (err) { console.error('[Surveys] room patch error:', err); res.status(500).json({ error: 'Could not save the room.' }); }
+  } catch (err) {
+    if (err && err.status) return res.status(err.status).json({ error: err.message });
+    console.error('[Surveys] room patch error:', err); res.status(500).json({ error: 'Could not save the room.' });
+  }
 });
 
 router.delete('/rooms/:roomId', (req, res) => {
@@ -691,11 +709,12 @@ function importRoomPlan(raw, room) {
   // The squared-up plan (longest wall along the top, walls lettered clockwise
   // from it) is the one source for the wall list, the openings' wall letters
   // and what the sketch, the 3D view and the report draw.
+  // Any wall the builder has taped since is applied over the scan (room.wall_fixes).
   let walls = []; let floorArea = 0; let height = 0; let bounds = null; let plan = null;
   try {
-    plan = G.planFromCapture(raw, room.name || 'Room');
+    plan = G.planFromCapture(raw, room.name || 'Room', { fixes: room.wall_fixes });
     if (plan && plan.walls.length) {
-      walls = plan.walls.map((w) => ({ label: w.label, length_m: w.length_m, height_m: w.height_m }));
+      walls = plan.walls.map((w) => ({ label: w.label, length_m: w.length_m, height_m: w.height_m, ...(w.area_m2 ? { area_m2: w.area_m2, sloped: !!w.sloped } : {}), ...(w.taped ? { taped: true } : {}) }));
       floorArea = plan.floor_m2; height = plan.height_m;
       bounds = { w: plan.bounds.w, h: plan.bounds.h };
     } else plan = null;
@@ -719,14 +738,34 @@ function importRoomPlan(raw, room) {
     const placed = openings.filter((o) => o.kind === kind).length;
     for (const d of all.slice(placed)) push(kind, d[0], d[1], null);
   }
-  const counts = {};
-  for (const o of pick(['objects'])) { const cat = String((o && (o.category || o.type || o.label)) || '').replace(/([A-Z])/g, ' $1').trim().toLowerCase() || 'object'; counts[cat] = (counts[cat] || 0) + 1; }
-  const features = Object.entries(counts).map(([item, count], i) => ({ id: 'ft-m' + i, item, count, notes: 'seen by the scanner', source: 'measured' }));
+  // What the scanner saw in the room: the kitchen units as runs, the bath,
+  // the stairs with their sizes (surveyGeometry.fittingsOf); a capture with
+  // no positions is only counted.
+  const features = [];
+  const fit = plan ? G.fittingsOf(plan, room) : null;
+  const seen = (item, count, notes) => features.push({ id: 'ft-m' + features.length, item, count, notes: (notes ? notes + ' — ' : '') + 'seen by the scanner', source: 'measured' });
+  if (fit) {
+    const k = fit.kitchen;
+    if (k && k.base_units) seen('Kitchen base unit', k.base_units, 'about ' + k.base_run_m.toFixed(1) + ' m run with the appliances');
+    if (k && k.wall_units) seen('Kitchen wall unit', k.wall_units, k.wall_run_m.toFixed(1) + ' m run');
+    if (k && k.tall_units) seen('Tall unit', k.tall_units, k.tall_run_m.toFixed(1) + ' m');
+    for (const it of fit.items) seen(it.item, it.count, it.sizes.join('; ').slice(0, 110));
+    for (const f of fit.furniture) seen(f.item, f.count, '');
+  } else {
+    const counts = {};
+    for (const o of pick(['objects'])) { const cat = String((o && (o.category || o.type || o.label)) || '').replace(/([A-Z])/g, ' $1').trim().toLowerCase() || 'object'; counts[cat] = (counts[cat] || 0) + 1; }
+    for (const [item, count] of Object.entries(counts)) seen(item, count, '');
+  }
+  const notes = [];
+  if (plan && plan.floor_source === 'scanner') notes.push('The walls left a gap, so the floor area is the scanner\'s own floor reading.');
+  if (plan && plan.walls.some((w) => w.sloped)) notes.push('Walls under a sloped ceiling are measured at their real area.');
   return {
     shape: 'custom', walls, floor_area_override_m2: Math.round(floorArea * 100) / 100, height_m: Math.round(height * 100) / 100,
     length_m: bounds ? Math.round(bounds.w * 100) / 100 : null, width_m: bounds ? Math.round(bounds.h * 100) / 100 : null,
     dims_source: 'measured', openings, features, capture: raw,
-    assumptions: ['Measured by LiDAR scan (' + walls.length + ' walls' + (plan && plan.interior && plan.interior.length ? ', ' + plan.interior.length + ' more the scanner saw inside the room and left out of the outline' : '') + (plan ? ', doors and windows placed on the walls the scanner saw them in' : '') + ').'],
+    // What the scanner called the room (iOS 17), for a room with no type yet.
+    suggested_type: plan && plan.section ? G.SECTION_TYPES[plan.section] || null : null,
+    assumptions: ['Measured by LiDAR scan (' + walls.length + ' walls' + (plan && plan.interior && plan.interior.length ? ', ' + plan.interior.length + ' more the scanner saw inside the room and left out of the outline' : '') + (plan ? ', doors and windows placed on the walls the scanner saw them in' : '') + ').' + (notes.length ? ' ' + notes.join(' ') : '')],
   };
 }
 
@@ -740,10 +779,19 @@ router.post('/rooms/:roomId/roomplan', (req, res) => {
       if (req.file) { try { raw = JSON.parse(req.file.buffer.toString('utf8')); } catch (e) { raw = null; } }
       else if (req.body && typeof req.body.json === 'object') raw = req.body.json;
       else if (req.body && typeof req.body.json === 'string') { try { raw = JSON.parse(req.body.json); } catch (e) { raw = null; } }
-      const fields = importRoomPlan(raw, r);
+      // A new scan starts clean: walls taped against the old one don't apply.
+      const fields = importRoomPlan(raw, { ...r, wall_fixes: null });
       // Keep the builder's own features alongside what the scanner saw.
       const own = (G.parseJson(r.features, []) || []).filter((f) => f.source === 'user' || f.source === 'ai');
       fields.features = [...own, ...fields.features];
+      fields.wall_fixes = null;
+      // Rooms scanned one after another in one go (the whole floor) share a
+      // group, so they can be laid out together; a room scanned on its own
+      // leaves any group it was in.
+      const group = String((req.body && req.body.scan_group) || '').trim();
+      fields.scan_group = /^[\w-]{6,64}$/.test(group) ? group : null;
+      if (!r.room_type && fields.suggested_type) fields.room_type = fields.suggested_type;
+      delete fields.suggested_type;
       const row = saveRoom(r, fields);
       res.json({ room: roomOut(row, roomPhotos(row.id), linkFor(row.survey_id)) });
     } catch (e) {
@@ -753,6 +801,27 @@ router.post('/rooms/:roomId/roomplan', (req, res) => {
     }
   });
 });
+
+// ── Whole floors ─────────────────────────────────────────────────────────────
+// Rooms scanned one after another in one go share a scan_group: their scans
+// share the phone's frame, so they are laid out on one plan where they really
+// are. Only groups of two or more rooms make a floor.
+function groupsOf(rows) {
+  const groups = new Map();
+  for (const r of rows) if (r.scan_group && r.capture) { if (!groups.has(r.scan_group)) groups.set(r.scan_group, []); groups.get(r.scan_group).push(r); }
+  for (const [k, list] of groups) if (list.length < 2) groups.delete(k);
+  return groups;
+}
+function floorPlans(rows) {
+  const out = [];
+  for (const [group, list] of groupsOf(rows)) {
+    try {
+      const fp = G.floorPlanOf(list);
+      if (fp) out.push({ group, floor_level: list[0].floor_level || null, ...fp });
+    } catch (e) { /* that floor is left off; each room still has its own plan */ }
+  }
+  return out;
+}
 
 // ── Exports ──────────────────────────────────────────────────────────────────
 function brandingFor(userId) {
@@ -826,8 +895,15 @@ router.get('/:id/plan.pdf', (req, res) => {
   try {
     const s = getSurvey(req.params.id, req.user.id);
     if (!s) return res.status(404).json({ error: 'Survey not found.' });
-    const rooms = surveyRooms(s.id).filter((r) => r.capture).map((r) => ({ room: G.alignCapture(G.parseJson(r.capture, null)), label: r.name || 'Room' })).filter((r) => r.room && Array.isArray(r.room.walls) && r.room.walls.length);
+    const rows = surveyRooms(s.id).filter((r) => r.capture);
+    // Each room squared up with its taped walls applied, as on its page; a
+    // floor scanned in one go first, as one sheet with every room in place.
+    const rooms = rows.map((r) => { const p = G.prepareCapture(G.parseJson(r.capture, null), r.wall_fixes); return { room: p && p.capture, label: r.name || 'Room' }; }).filter((r) => r.room && Array.isArray(r.room.walls) && r.room.walls.length);
     if (!rooms.length) return res.status(400).json({ error: 'A measured plan needs a LiDAR-scanned room — none in this survey yet.' });
+    for (const g of [...groupsOf(rows).entries()].reverse()) {
+      const merged = G.floorCaptureOf(g[1]);
+      if (merged) rooms.unshift({ room: merged.capture, label: (g[1][0].floor_level ? g[1][0].floor_level + ' floor' : 'Floor') + ' — ' + g[1].length + ' rooms', rooms: merged.labels });
+    }
     require('./floorPlanPdf').streamFloorPlanPdf(res, rooms, { company: req.user.company, filename: String(s.title || 'floor-plan').replace(/[^a-z0-9]+/gi, '-').toLowerCase() + '-plan' });
   } catch (err) { console.error('[Surveys] plan error:', err); if (!res.headersSent) res.status(500).json({ error: 'Could not draw the plan.' }); else res.end(); }
 });
@@ -864,4 +940,4 @@ function resyncScannedRooms() {
 try { resyncScannedRooms(); } catch (e) { /* never block startup */ }
 
 module.exports = router;
-module.exports._internals = { importRoomPlan, roomFieldsFrom, statusOf, surveyTotals, photosDir, resyncScannedRooms, renderInput };
+module.exports._internals = { importRoomPlan, roomFieldsFrom, statusOf, surveyTotals, photosDir, resyncScannedRooms, renderInput, floorPlans };

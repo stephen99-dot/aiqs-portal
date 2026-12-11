@@ -99,11 +99,13 @@ async function apiFetch(endpoint, options = {}) {
   }
 
   // Retry loop for transient gateway errors during a deploy/restart window.
-  const maxRetries = isUpload(options) ? 0 : MAX_RETRY_ATTEMPTS;
+  // options.retries: fewer for a caller that keeps its own retry (pendingScans).
+  const { retries, ...fetchOptions } = options;
+  const maxRetries = isUpload(options) ? 0 : (Number.isInteger(retries) ? Math.min(retries, MAX_RETRY_ATTEMPTS) : MAX_RETRY_ATTEMPTS);
   let res;
   for (let attempt = 0; ; attempt++) {
     try {
-      res = await fetch(`${API_BASE}${endpoint}`, { ...options, headers });
+      res = await fetch(`${API_BASE}${endpoint}`, { ...fetchOptions, headers });
     } catch (networkErr) {
       // fetch rejects (TypeError) when the server is unreachable — e.g. the
       // connection is refused mid-restart. Retry the same way as a 502.

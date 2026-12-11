@@ -19,6 +19,9 @@
 //   • once signed in, hands the server any App Store / Google Play purchase it has not
 //     seen yet — one whose reply never arrived, an Ask to Buy approved
 //     later — and listens for more while the app is open (iap.js)
+//   • sends LiDAR scans kept on the phone for want of signal: once signed in,
+//     when the app comes back to the front and when the phone is back online
+//     (pendingScans.js)
 import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { App as CapApp } from '@capacitor/app';
@@ -30,6 +33,7 @@ import { openExternal, isExternalHref, opensAnotherApp } from './openExternal';
 import { confirmReady, checkForNewBundle } from './liveUpdate';
 import { listenForPush, enablePushForUser } from './push';
 import { iapAvailable, storeKind, syncUnfinished, listenForTransactions } from './iap';
+import { pendingScans, flushPendingScans } from './pendingScans';
 import { announceCreditsChanged } from '../utils/creditsEvents';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
@@ -147,6 +151,31 @@ export default function NativeBridge() {
     const stop = listenForTransactions(applied);
     const t = setTimeout(() => { syncUnfinished().then(applied).catch(() => {}); }, 2500);
     return () => { clearTimeout(t); stop(); };
+  }, [userId]);
+
+  // Scans waiting on the phone go up as soon as they can. The page the
+  // builder is on hears about it too (onPendingScans) and reloads its room.
+  useEffect(() => {
+    if (!userId) return undefined;
+    // Several triggers can share one send (it runs one at a time), so each
+    // result is told once; the room open on screen tells its own.
+    let told = null;
+    const go = () => {
+      if (!pendingScans().length) return;
+      flushPendingScans().then((r) => {
+        if (r === told) return;
+        told = r;
+        const n = r.sent.filter((x) => !window.location.pathname.includes('/rooms/' + x.roomId)).length;
+        if (n) latest.current.toast.success(n === 1 ? 'The scan kept on your phone has gone up.' : n + ' scans kept on your phone have gone up.');
+        const failed = r.failed.filter((x) => !x.roomId || !window.location.pathname.includes('/rooms/' + x.roomId));
+        if (failed.length) latest.current.toast.error('A scan kept on your phone could not be saved: ' + failed[0].error);
+      }).catch(() => {});
+    };
+    const t = setTimeout(go, 3000);
+    window.addEventListener('online', go);
+    let handle;
+    if (isNative()) CapApp.addListener('appStateChange', ({ isActive }) => { if (isActive) setTimeout(go, 1500); }).then((h) => { handle = h; });
+    return () => { clearTimeout(t); window.removeEventListener('online', go); if (handle) handle.remove(); };
   }, [userId]);
 
   // Foreground → refresh the account.

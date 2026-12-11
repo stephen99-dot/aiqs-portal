@@ -622,3 +622,85 @@ test('a render is painted from the photo the right way up, cropped to the frame 
   assert.deepEqual([input.width, input.height], [1600, 1200]);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('LiDAR: the scan check comes with the room, a wall is taped without unlocking it, and a rescan starts clean', async () => {
+  const T = (x, z, deg, y = 0) => { const a = deg * Math.PI / 180; const c = Math.cos(a); const s = Math.sin(a); return [c, 0, s, 0, 0, 1, 0, 0, -s, 0, c, 0, x, y, z, 1]; };
+  const capture = {
+    walls: [{ dimensions: [5, 2.4, 0.1], transform: T(0, -2, 0) }, { dimensions: [5, 2.4, 0.1], transform: T(0, 2, 0) }, { dimensions: [4, 2.4, 0.1], transform: T(-2.5, 0, 90), confidence: 'low' }, { dimensions: [4, 2.4, 0.1], transform: T(2.5, 0, 90) }],
+    doors: [{ dimensions: [0.9, 2.0, 0.1], transform: T(-1, 2, 0) }],
+    objects: [{ category: 'bathtub', dimensions: [1.7, 0.55, 0.75], transform: T(1, 1, 0, -0.925) }, { category: 'toilet', dimensions: [0.4, 0.8, 0.65], transform: T(-1, 1, 0, -0.8) }],
+    sections: [{ label: 'bathroom', center: [0, 0, 0], story: 0 }],
+  };
+  const job = await req('POST', '/surveys', tokenA, { title: 'Tape check' });
+  const r0 = await req('POST', '/surveys/' + job.body.id + '/rooms', tokenA, { name: 'Family bathroom' });
+  let r = await req('POST', '/surveys/rooms/' + r0.body.room.id + '/roomplan', tokenA, { json: capture });
+  assert.equal(r.status, 200);
+  let room = r.body.room;
+  assert.equal(room.room_type, 'Bathroom', 'the scanner named the room');
+  assert.equal(room.scan_check.ok, false);
+  assert.ok(room.scan_check.items.some((i) => i.code === 'confidence' && i.wall), JSON.stringify(room.scan_check));
+  assert.ok(room.fittings.lines.includes('Bath: 1.70 × 0.75 m.'));
+  assert.ok(room.features.some((f) => f.item === 'Bath' && /1\.70 × 0\.75 m/.test(f.notes)), JSON.stringify(room.features));
+  const unsure = room.scan_check.items.find((i) => i.code === 'confidence').wall;
+  // Tape it: still measured, the outline still from the scan, the floor grows.
+  r = await req('PATCH', '/surveys/rooms/' + room.id, tokenA, { wall_fixes: [{ label: unsure, length_m: 4.1 }] });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  room = r.body.room;
+  assert.equal(room.dims_source, 'measured');
+  assert.deepEqual(room.wall_fixes, [{ label: unsure, length_m: 4.1, scanned_m: 4 }]);
+  assert.equal(room.walls.find((w) => w.label === unsure).length_m, 4.1);
+  assert.equal(room.walls.find((w) => w.label === unsure).taped, true);
+  assert.equal(room.quantities.floor_m2, 20.5);
+  assert.ok(room.scan_check.items.some((i) => i.code === 'taped'));
+  // The pricing brief says so.
+  r = await req('GET', '/surveys/rooms/' + room.id, tokenA);
+  assert.ok(/checked with a tape/.test(r.body.pricing_brief) && /Bath: 1\.70 × 0\.75 m/.test(r.body.pricing_brief), r.body.pricing_brief);
+  // Nonsense is refused with a reason; a room with no scan has no walls to tape.
+  r = await req('PATCH', '/surveys/rooms/' + room.id, tokenA, { wall_fixes: [{ label: 'A', length_m: 19 }] });
+  assert.equal(r.status, 400);
+  assert.ok(/too far off/.test(r.body.error));
+  const plain = await req('POST', '/surveys/' + job.body.id + '/rooms', tokenA, { name: 'Cupboard', length_m: 1, width_m: 1 });
+  r = await req('PATCH', '/surveys/rooms/' + plain.body.room.id, tokenA, { wall_fixes: [{ label: 'A', length_m: 1.1 }] });
+  assert.equal(r.status, 400);
+  // Taking the tape off puts the scan back.
+  r = await req('PATCH', '/surveys/rooms/' + room.id, tokenA, { wall_fixes: [] });
+  assert.equal(r.body.room.quantities.floor_m2, 20);
+  // A rescan clears any tape and any whole-floor group.
+  await req('PATCH', '/surveys/rooms/' + room.id, tokenA, { wall_fixes: [{ label: 'A', length_m: 5.1 }] });
+  r = await req('POST', '/surveys/rooms/' + room.id + '/roomplan', tokenA, { json: capture });
+  assert.deepEqual(r.body.room.wall_fixes, []);
+  assert.equal(r.body.room.quantities.floor_m2, 20);
+  await req('DELETE', '/surveys/' + job.body.id, tokenA);
+});
+
+test('LiDAR: rooms scanned in one go come back as one floor plan, and the plan PDF opens with the whole floor', async () => {
+  const T = (x, z, deg) => { const a = deg * Math.PI / 180; const c = Math.cos(a); const s = Math.sin(a); return [c, 0, s, 0, 0, 1, 0, 0, -s, 0, c, 0, x, 0, z, 1]; };
+  const w = (x, z, len, deg) => ({ dimensions: [len, 2.4, 0.1], transform: T(x, z, deg) });
+  const lounge = { walls: [w(0, -2, 5, 0), w(0, 2, 5, 0), w(-2.5, 0, 4, 90), w(2.5, 0, 4, 90)], doors: [{ dimensions: [0.9, 2, 0.1], transform: T(2.5, 1, 90) }] };
+  const hall = { walls: [w(4, -2, 3, 0), w(4, 2, 3, 0), w(2.5, 0, 4, 90), w(5.5, 0, 4, 90)], doors: [{ dimensions: [0.9, 2, 0.1], transform: T(2.5, 1, 90) }] };
+  const s = await req('POST', '/surveys', tokenA, { title: 'Whole floor' });
+  const ids = [];
+  for (const [name, cap] of [['Lounge', lounge], ['Hall', hall]]) {
+    const r0 = await req('POST', '/surveys/' + s.body.id + '/rooms', tokenA, { name, floor_level: 'Ground' });
+    const r = await req('POST', '/surveys/rooms/' + r0.body.room.id + '/roomplan', tokenA, { json: cap, scan_group: 'floor-abc123' });
+    assert.equal(r.status, 200);
+    ids.push(r0.body.room.id);
+  }
+  // A third room scanned on its own is not on it.
+  const solo = await req('POST', '/surveys/' + s.body.id + '/rooms', tokenA, { name: 'Shed' });
+  await req('POST', '/surveys/rooms/' + solo.body.room.id + '/roomplan', tokenA, { json: lounge, scan_group: 'bad group!' });
+  let r = await req('GET', '/surveys/' + s.body.id, tokenA);
+  assert.equal(r.body.floorplans.length, 1);
+  const fp = r.body.floorplans[0];
+  assert.equal(fp.floor_level, 'Ground');
+  assert.deepEqual(fp.rooms.map((x) => [x.name, x.floor_m2]), [['Lounge', 20], ['Hall', 12]]);
+  assert.deepEqual(fp.bounds, { w: 8, h: 4 });
+  r = await req('GET', '/surveys/' + s.body.id + '/plan.pdf', tokenA);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers['content-type'], 'application/pdf');
+  // Rescanning one of them on its own takes it off the floor.
+  await req('POST', '/surveys/rooms/' + ids[1] + '/roomplan', tokenA, { json: hall });
+  r = await req('GET', '/surveys/' + s.body.id, tokenA);
+  assert.deepEqual(r.body.floorplans, []);
+  await req('DELETE', '/surveys/' + s.body.id, tokenA);
+});

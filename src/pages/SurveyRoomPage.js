@@ -7,6 +7,7 @@ import useIsMobile from '../utils/useIsMobile';
 import useMaxVoice from '../hooks/useMaxVoice';
 import { fmtMoney2 } from '../utils/max';
 import { lidarStatus, scanRoom } from '../native/roomScan';
+import { addPendingScan, pendingScans, flushPendingScans, discardPendingScan, onPendingScans } from '../native/pendingScans';
 import { Button, Badge, Modal, Input, Field, EmptyState, SkeletonCard, useToast } from '../ui';
 import {
   CameraIcon, ImageIcon, ScanIcon, MeasureIcon, DoorIcon, SparklesIcon, PoundIcon, MicIcon, MicOffIcon, PlusIcon, TrashIcon,
@@ -14,6 +15,7 @@ import {
   OrbitIcon, ClipboardIcon, BoltIcon, PaletteIcon, MessageIcon, ExternalLinkIcon, LightbulbIcon,
 } from '../components/Icons';
 import RoomPlanSketch from '../components/survey/RoomPlanSketch';
+import { ScanCheck, PendingScanBanner, FittingsSeen } from '../components/survey/ScanCheck';
 import PhotoLightbox from '../components/survey/PhotoLightbox';
 import BeforeAfter from '../components/survey/BeforeAfter';
 import RenderProgress from '../components/survey/RenderProgress';
@@ -91,6 +93,11 @@ export default function SurveyRoomPage() {
   const [editOpening, setEditOpening] = useState(null);
   const [confirmDel, setConfirmDel] = useState(false);
   const [lidar, setLidar] = useState({ available: false, reason: '' });
+  const [waiting, setWaiting] = useState(() => pendingScans({ roomId }));   // scans kept on the phone for want of signal
+  const [sending, setSending] = useState(false);
+  const sendingRef = useRef(false);
+  const [tape, setTape] = useState(null);        // { label, value } — a wall being checked with a tape
+  const [tapeBusy, setTapeBusy] = useState(false);
   const [featureText, setFeatureText] = useState('');
   const [hazardText, setHazardText] = useState('');
   const [noteText, setNoteText] = useState('');
@@ -115,6 +122,21 @@ export default function SurveyRoomPage() {
     setAdding(false); window.scrollTo(0, 0);
   }, [roomId, askedStep]);
   useEffect(() => { lidarStatus().then(setLidar).catch(() => {}); }, []);
+  // A scan kept on the phone for this room: show it, and reload the room the
+  // moment it goes up (from here, or by itself when the signal comes back).
+  useEffect(() => {
+    setWaiting(pendingScans({ roomId }));
+    return onPendingScans((d) => {
+      setWaiting(pendingScans({ roomId }));
+      if (d.sent && d.roomId === roomId) {
+        load();
+        // Gone up by itself (signal back): say so here — the app-wide
+        // message leaves the room that is open to its own page.
+        if (!sendingRef.current) toast.success('Your scan has gone up. Check it below.');
+      }
+      if (d.failed && d.roomId === roomId && !sendingRef.current) toast.error('Could not read the scan: ' + d.error);
+    });
+  }, [roomId, load]);
   // On a phone the capture flow has its own pinned bar and microphone; the
   // support bubble would sit on top of the form (styles.css hides it for this class).
   useEffect(() => { document.body.classList.add('sr-capturing'); return () => document.body.classList.remove('sr-capturing'); }, []);
@@ -253,9 +275,80 @@ export default function SurveyRoomPage() {
     } catch (e) { toast.error(e.message || 'Could not read the scan.'); }
     finally { setBusy(null); if (scanFileRef.current) scanFileRef.current.value = ''; }
   };
+  // A scan from the phone is kept on the phone first (with the photos taken
+  // during it), then sent: with no signal nothing is lost, and it goes up by
+  // itself later (pendingScans.js).
+  const sendWaiting = async (entryId) => {
+    // The phone knows it has no signal: don't make the builder wait on it.
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setWaiting(pendingScans({ roomId }));
+      toast.show('No signal just now. The scan is saved on this phone and goes up by itself when you\'re back online.');
+      return;
+    }
+    const triesOf = () => { const e = pendingScans({ roomId }).find((x) => x.id === entryId); return e ? (e.tries || 0) : -1; };
+    const before = triesOf();
+    sendingRef.current = true;
+    setSending(true);
+    setBusy({ title: 'Reading the scan', line: 'Walls, doors, windows and what the scanner saw in the room.' });
+    try {
+      let r = await flushPendingScans(entryId ? { id: entryId } : undefined);
+      // A send already under way (started by the app coming back to the
+      // front) may not have had this one in it: go again for it — but not
+      // after a try that failed for want of signal.
+      if (entryId && !r.sent.some((x) => x.roomId === roomId) && triesOf() === before && before >= 0) r = await flushPendingScans({ id: entryId });
+      const mine = r.sent.find((x) => x.roomId === roomId);
+      if (mine) {
+        pendingRef.current = {};
+        await load();
+        const q0 = mine.room && mine.room.quantities;
+        toast.success(q0 ? 'Measured: ' + q0.floor_m2 + ' m² over ' + q0.wall_count + ' walls. Check the scan below.' : 'Scan saved.');
+      } else if (r.failed.length) toast.error('Could not read the scan: ' + r.failed[0].error);
+      else toast.show('No signal just now. The scan is saved on this phone and goes up by itself when you\'re back online.');
+    } finally { sendingRef.current = false; setBusy(null); setSending(false); setWaiting(pendingScans({ roomId })); }
+  };
   const scanLidar = async () => {
-    try { const capture = await scanRoom(); if (capture) await applyCapture(capture); }
-    catch (e) { toast.error(e && e.message ? e.message : 'The scanner did not finish.'); }
+    let scan;
+    try { await flush(); scan = await scanRoom(); }
+    catch (e) { toast.error(e && e.message ? e.message : 'The scanner did not finish.'); return; }
+    if (!scan) return;
+    const entry = addPendingScan({ surveyId: id, roomId, capture: scan.capture, photos: scan.photos });
+    setWaiting(pendingScans({ roomId }));
+    if (!entry.onPhone) toast.show('This phone is short of space, so keep the app open until the scan has gone up.');
+    await sendWaiting(entry.id);
+  };
+  const discardWaiting = async (entryId) => {
+    if (!window.confirm('Delete the scan saved on this phone? It has not gone up yet, so it will be lost.')) return;
+    await discardPendingScan(entryId);
+    setWaiting(pendingScans({ roomId }));
+  };
+
+  // ── One wall checked with a tape ───────────────────────────────────────────
+  // The scan stays locked; the server re-reads the room with the taped length
+  // over it (the room stretches across that wall) and sends it back.
+  const saveTape = async (label, value) => {
+    const cur = (roomRef.current && roomRef.current.wall_fixes) || [];
+    let next;
+    if (value == null) next = cur.filter((f) => f.label !== label);
+    else {
+      const v = parseFloat(String(value).replace(',', '.'));
+      if (!(v > 0.1 && v < 60)) { toast.error('Type the length in metres, for example 3.42.'); return; }
+      next = cur.some((f) => f.label === label) ? cur.map((f) => (f.label === label ? { label, length_m: v } : f)) : [...cur, { label, length_m: v }];
+    }
+    setTapeBusy(true);
+    try {
+      await flush();
+      const r = await apiFetch('/surveys/rooms/' + roomId, { method: 'PATCH', body: JSON.stringify({ wall_fixes: next }) });
+      setRoom(r.room);
+      setTape(null);
+      toast.success(value == null ? 'Wall ' + label + ' back to the scan\'s length.' : 'Wall ' + label + ' set to ' + parseFloat(value).toFixed(2) + ' m. Floor ' + r.room.quantities.floor_m2 + ' m².');
+    } catch (e) { toast.error(e.message || 'Could not save that length.'); }
+    finally { setTapeBusy(false); }
+  };
+  const startTape = (label) => {
+    const w = ((roomRef.current && roomRef.current.walls) || []).find((x) => x.label === label);
+    setTape({ label, value: w ? num(w.length_m).toFixed(2) : '' });
+    if (isMobile) setStep('size');
+    setTimeout(() => { const el = document.getElementById('tape-' + label); if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.focus(); } }, 60);
   };
 
   // ── AI survey and MAX pricing ──────────────────────────────────────────────
@@ -528,14 +621,16 @@ export default function SurveyRoomPage() {
 
           {show('size') && (
             <div className="sr-sec">
-              <SecHead Icon={MeasureIcon} title={'Measure ' + (room.name || 'the room')} hint={measured ? 'Measured by LiDAR — the outline is locked' : lidar.available ? 'Scan it, or type the internal sizes in metres' : 'Internal sizes in metres'} right={measured && <Button size="sm" variant="ghost" onClick={() => update({ dims_source: 'stated' })}>Edit by hand</Button>} />
+              <SecHead Icon={MeasureIcon} title={'Measure ' + (room.name || 'the room')} hint={measured ? 'Measured by LiDAR. If one wall reads wrong, tape it below: the rest stays locked' : lidar.available ? 'Scan it, or type the internal sizes in metres' : 'Internal sizes in metres'} right={measured && <Button size="sm" variant="ghost" onClick={() => update({ dims_source: 'stated' })}>Edit by hand</Button>} />
               <div className="sr-sec__body">
+                <PendingScanBanner entries={waiting} busy={sending} onRetry={() => sendWaiting(waiting[0] && waiting[0].id)} onDiscard={discardWaiting} />
                 {lidar.available && (
                   <button type="button" className={'jf-scan' + (measured ? ' jf-scan--done' : '')} onClick={scanLidar}>
                     <ScanIcon />
                     <span><b>{measured ? 'Scanned. Scan it again?' : 'Scan ' + (room.name || 'the room') + ' with LiDAR'}</b><small>{measured ? q.floor_m2 + ' m² floor, ' + q.wall_count + ' walls, ' + q.doors + (q.doors === 1 ? ' door' : ' doors') + ' and ' + q.windows + (q.windows === 1 ? ' window' : ' windows') + ' measured.' : 'Just this room: stand in its doorway and walk round it slowly. The walls, doors and windows are measured for you. Scan the next room on its own.'}</small></span>
                   </button>
                 )}
+                {room.scan_check && <ScanCheck check={room.scan_check} hasDoor={q.doors + q.openings > 0} onTape={room.shape === 'custom' ? startTape : null} />}
                 {lidar.available && !measured && <div className="jf-or">or type the sizes</div>}
                 <div className="sr-shapes">
                   <button type="button" className={'sr-shape' + (room.shape === 'rectangular' ? ' sr-shape--on' : '')} onClick={() => update({ shape: 'rectangular' })} disabled={measured}><ShapeRect /> Rectangular</button>
@@ -550,7 +645,33 @@ export default function SurveyRoomPage() {
                   </div>
                 ) : (
                   <div className="sr-list">
-                    {(room.walls || []).map((w, i) => <div key={i} className="sr-item"><span className="sr-item__ic" style={{ fontFamily: 'var(--font-mono)', fontWeight: 800 }}>{w.label}</span><div className="sr-item__main"><div className="sr-item__title">Wall {w.label}</div><div className="sr-item__meta">{num(w.length_m).toFixed(2)} m × {num(w.height_m || room.height_m || 2.4).toFixed(2)} m high</div></div></div>)}
+                    {(room.walls || []).map((w, i) => {
+                      const fix = (room.wall_fixes || []).find((f) => f.label === w.label);
+                      const editing = tape && tape.label === w.label;
+                      return (
+                        <div key={i} className={'sr-item' + (editing ? ' sr-item--tape' : '')}>
+                          <span className="sr-item__ic" style={{ fontFamily: 'var(--font-mono)', fontWeight: 800 }}>{w.label}</span>
+                          <div className="sr-item__main">
+                            <div className="sr-item__title">Wall {w.label}{w.taped && <span className="sr-src sr-src--tape">Taped</span>}{w.sloped && <span className="sr-src">Sloped ceiling</span>}</div>
+                            <div className="sr-item__meta">{num(w.length_m).toFixed(2)} m × {num(w.height_m || room.height_m || 2.4).toFixed(2)} m high{w.area_m2 ? ' · ' + num(w.area_m2).toFixed(1) + ' m²' : ''}{fix && fix.scanned_m ? ' · scan read ' + num(fix.scanned_m).toFixed(2) + ' m' : ''}</div>
+                            {editing && (
+                              <form className="sr-tape" onSubmit={(e) => { e.preventDefault(); saveTape(w.label, tape.value); }}>
+                                <label className="ui-field sr-num"><span className="ui-field__label">Wall {w.label} by tape</span><input id={'tape-' + w.label} className="ui-input" type="number" inputMode="decimal" step="0.01" min="0.1" value={tape.value} onChange={(e) => setTape({ ...tape, value: e.target.value })} /><span className="sr-num__unit">m</span></label>
+                                <Button size="sm" type="submit" disabled={tapeBusy}>{tapeBusy ? 'Saving…' : 'Save'}</Button>
+                                <Button size="sm" variant="ghost" type="button" onClick={() => setTape(null)}>Cancel</Button>
+                                <span className="sr-tape__hint">The rest of the room stays as scanned; the wall opposite moves with it.</span>
+                              </form>
+                            )}
+                          </div>
+                          {!editing && room.has_capture && (
+                            <div className="sr-item__side">
+                              {fix && <button type="button" className="ui-icon-btn" onClick={() => saveTape(w.label, null)} aria-label={'Use the scan\'s length for wall ' + w.label} title="Use the scan's length"><XIcon size={14} /></button>}
+                              <Button size="sm" variant="secondary" onClick={() => startTape(w.label)}><MeasureIcon size={12} color="currentColor" /> Tape</Button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                     <div className="sr-fields">
                       <label className="ui-field sr-num"><span className="ui-field__label">Floor area</span><input className="ui-input" type="number" inputMode="decimal" step="0.01" min="0" value={room.floor_area_override_m2 ?? ''} onChange={(e) => setDim('floor_area_override_m2', e.target.value)} placeholder="13.0" /><span className="sr-num__unit">m²</span></label>
                       <label className="ui-field sr-num"><span className="ui-field__label">Ceiling height</span><input className="ui-input" type="number" inputMode="decimal" step="0.01" min="0" value={room.height_m ?? ''} onChange={(e) => setDim('height_m', e.target.value)} placeholder="2.40" /><span className="sr-num__unit">m</span></label>
@@ -610,6 +731,7 @@ export default function SurveyRoomPage() {
             <div className="sr-sec">
               <SecHead Icon={ClipboardIcon} title="What's in the room" hint="Fittings, finishes, condition and anything to watch" />
               <div className="sr-sec__body">
+                <FittingsSeen fittings={room.fittings} />
                 <div className="ui-field__label" style={{ display: 'flex', alignItems: 'center', gap: 6 }}><BoltIcon size={13} /> Fittings &amp; features</div>
                 <div className="sr-chips">{QUICK_FEATURES.map((f) => { const on = features.some((x) => x.item.toLowerCase() === f.toLowerCase()); return <button key={f} type="button" className={'sr-chip' + (on ? ' sr-chip--on' : '')} onClick={() => toggleFeature(f)}>{on ? <CheckIcon size={12} color="currentColor" /> : <PlusIcon size={12} color="currentColor" />} {f}</button>; })}</div>
                 {features.length > 0 && (
