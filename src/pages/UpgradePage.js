@@ -5,7 +5,7 @@ import { apiFetch } from '../utils/api';
 import { withUserRef } from '../utils/stripeLinks';
 import { canShowPurchases, purchaseChannel } from '../utils/purchases';
 import { useAppStore, AppStoreLegal, RestoreButton, AppStoreCheck } from '../components/AppStoreBuy';
-import { buy as appleBuyProduct, manageSubscriptions, freeTrialText } from '../native/iap';
+import { buy as storeBuyProduct, manageSubscriptions, freeTrialText } from '../native/iap';
 import { Button, Badge, PageHeader, Modal, useToast } from '../ui';
 import MaxCharacter from '../components/max/MaxCharacter';
 import { CheckIcon, SparklesIcon, ImageIcon, ExternalLinkIcon, AlertTriangleIcon, LockIcon } from '../components/Icons';
@@ -22,13 +22,14 @@ import { CheckIcon, SparklesIcon, ImageIcon, ExternalLinkIcon, AlertTriangleIcon
 // add or drop the Visualiser, go yearly, cancel at the period end, undo
 // that, and open Stripe's billing page for invoices and the card.
 //
-// Inside the iOS app Stripe is never offered (App Store rule 3.1.1). A build
-// with StoreKit sells the packages through Apple instead: the App Store's own
-// prices and trial, Apple's purchase sheet, Restore purchases, and Apple's
-// subscription settings for changes and cancelling (appleIap.js on the
-// server). A plan billed by Stripe (bought on the website) is shown but not
-// sold again here. A build without StoreKit shows the current plan and what
-// the packages contain, with no prices and no links out.
+// Inside the apps Stripe is never offered (App Store rule 3.1.1, Google
+// Play's payments policy). A build with the purchases plugin sells the
+// packages through its store instead: the store's own prices and trial, its
+// payment sheet, Restore purchases, and its subscription settings for
+// cancelling (appleIap.js / googlePlay.js on the server). A plan billed by
+// someone else (Stripe on the website, or the other phone's store) is shown
+// but not sold again here. A build without the plugin shows the current plan
+// and what the packages contain, with no prices and no links out.
 
 function fmtDate(iso) {
   if (!iso) return '';
@@ -36,6 +37,30 @@ function fmtDate(iso) {
   return isNaN(d) ? '' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 }
 const gbp = (n) => '£' + Number(n).toLocaleString('en-GB');
+
+// How each phone store is described where it sells MAX. Apple's wording
+// follows its subscription disclosure rules (3.1.2); Google's follows Play's
+// subscription policy (price, period, trial and how to cancel, up front).
+const STORE_WORDS = {
+  apple: {
+    name: 'the App Store', Name: 'The App Store',
+    charged: 'Charged to your Apple ID.',
+    renews: (period) => 'Renews automatically every ' + period + ' unless cancelled at least 24 hours before the period ends.',
+    pastDue: 'Apple could not take the last payment — check the payment method on your Apple ID.',
+    faqPaid: 'Payment is charged to your Apple ID when you confirm the purchase, or when the free trial ends. Each plan renews automatically for the same period at the same price unless you cancel at least 24 hours before the period ends; the renewal is charged in the 24 hours before then.',
+    cancelWhere: "your Apple ID's subscription settings (Settings → your name → Subscriptions)",
+    faqTrial: 'One per Apple ID. Any unused part of a free trial ends when you buy a plan.',
+  },
+  google: {
+    name: 'Google Play', Name: 'Google Play',
+    charged: 'Charged to your Google Play account.',
+    renews: (period) => 'Renews automatically every ' + period + ' until you cancel in Google Play.',
+    pastDue: 'Google Play could not take the last payment — check the payment method in Google Play.',
+    faqPaid: 'Payment is charged to your Google Play account when you confirm the purchase, or when the free trial ends. Each plan renews automatically for the same period at the same price until you cancel. Switching package mid-period credits the time you have left.',
+    cancelWhere: 'Google Play (Play Store app → your profile picture → Payments & subscriptions → Subscriptions)',
+    faqTrial: 'One per Google account. Cancel before it ends and you pay nothing.',
+  },
+};
 
 export default function UpgradePage() {
   const { user, refreshUser } = useAuth();
@@ -49,7 +74,9 @@ export default function UpgradePage() {
   const sell = canShowPurchases();
   const wanted = params.get('plan');
   const appStore = useAppStore();
-  const appleChannel = purchaseChannel() === 'apple';
+  const channel = purchaseChannel();
+  const storeChannel = channel === 'apple' || channel === 'google';
+  const W = channel === 'google' ? STORE_WORDS.google : STORE_WORDS.apple;
 
   const load = useCallback(() => apiFetch('/billing/max').then((d) => { setData(d); setError(''); }).catch((e) => setError(e.message || 'Could not load the plans.')), []);
   useEffect(() => { load(); }, [load]);
@@ -87,30 +114,30 @@ export default function UpgradePage() {
     if (r && r.url) window.location.assign(r.url);
   };
 
-  // ── The App Store (iOS app with StoreKit) ──
+  // ── The phone's store (App Store or Google Play) ──
   const billedBy = cur && cur.billed_by;
-  const appleSubs = (appStore.status === 'ready' && appStore.store.subscriptions) || [];
-  const appleProduct = (plan, interval) => appleSubs.find((s) => s.plan === plan && s.interval === interval) || null;
-  // Selling through Apple here: StoreKit has the products, and the plan (if
-  // any) is not one Stripe bills.
-  const appleSell = appleChannel && appleSubs.length > 0 && !(subscribed && billedBy === 'stripe');
-  const appleBilled = subscribed && billedBy === 'apple';
-  const applePrice = (plan, interval) => { const p = appleProduct(plan, interval); return p ? p.store.priceString + (interval === 'year' ? ' a year' : ' a month') : ''; };
-  const appleBuy = async (plan, interval) => {
-    const product = appleProduct(plan, interval);
+  const storeSubs = (appStore.status === 'ready' && appStore.store.subscriptions) || [];
+  const storeProduct = (plan, interval) => storeSubs.find((s) => s.plan === plan && s.interval === interval) || null;
+  // Selling through the store here: it has the products, and the plan (if
+  // any) is not one somebody else bills (Stripe, or the other phone's store).
+  const storeSell = storeChannel && storeSubs.length > 0 && !(subscribed && billedBy !== channel);
+  const storeBilled = subscribed && billedBy === channel;
+  const storePrice = (plan, interval) => { const p = storeProduct(plan, interval); return p ? p.store.priceString + (interval === 'year' ? ' a year' : ' a month') : ''; };
+  const storeBuy = async (plan, interval) => {
+    const product = storeProduct(plan, interval);
     if (!product || busy) return;
     setBusy(product.id);
     try {
-      const r = await appleBuyProduct(product.id);
+      const r = await storeBuyProduct(product.id);
       if (r && r.cancelled) { if (r.message) toast.show(r.message); return; }
       if (r && r.pending) { toast.show('Waiting for approval — your plan switches on as soon as the purchase is approved.'); return; }
       await load();
       await refreshUser();
       toast.success(planName(plan) + ' is on your account.');
-    } catch (e) { toast.error(e.message || 'The App Store could not complete that. You have not been charged.'); }
+    } catch (e) { toast.error(e.message || W.Name + ' could not complete that. You have not been charged.'); }
     finally { setBusy(''); }
   };
-  const openManage = () => { manageSubscriptions().catch(() => toast.error('Open Settings → your name → Subscriptions to manage your plan.')); };
+  const openManage = () => { manageSubscriptions().catch(() => toast.error('Manage your plan in ' + W.cancelWhere + '.')); };
 
   const intervalKey = yearly ? 'year' : 'month';
   const priceOf = (p) => (yearly ? p.yearly_gbp : p.monthly_gbp);
@@ -137,17 +164,17 @@ export default function UpgradePage() {
                       ? 'Cancelled — your free trial carries on until ' + fmtDate(cur.cancels_at) + ' and nothing is charged.'
                       : 'Cancelled — everything stays on until ' + fmtDate(cur.cancels_at) + '.')
                     : trialing
-                      ? 'Free trial' + (cur.renews_at ? ' until ' + fmtDate(cur.renews_at) : '') + '.' + (sell ? ' Then ' + planPrice(cur.plan, cur.interval) + ', taken on that day unless you cancel before.' : appleBilled && applePrice(cur.plan, cur.interval) ? ' Then ' + applePrice(cur.plan, cur.interval) + ' through the App Store, unless you cancel before.' : '')
+                      ? 'Free trial' + (cur.renews_at ? ' until ' + fmtDate(cur.renews_at) : '') + '.' + (sell ? ' Then ' + planPrice(cur.plan, cur.interval) + ', taken on that day unless you cancel before.' : storeBilled && storePrice(cur.plan, cur.interval) ? ' Then ' + storePrice(cur.plan, cur.interval) + ' through ' + W.name + ', unless you cancel before.' : '')
                       : 'Paid ' + (cur.interval === 'year' ? 'yearly' : 'monthly') + (cur.renews_at ? ', renews on ' + fmtDate(cur.renews_at) : '') + '.'}
-                  {cur.status === 'past_due' && (appleBilled ? ' Apple could not take the last payment — check the payment method on your Apple ID.' : ' The last payment did not go through — update the card from Manage billing.')}
+                  {cur.status === 'past_due' && (storeBilled ? ' ' + W.pastDue : ' The last payment did not go through — update the card from Manage billing.')}
                   {cur.renders && cur.renders.enabled && !cur.renders.unlimited && ' ' + cur.renders.remaining + ' of ' + cur.renders.monthly + ' finished-room renders left this month.'}
                 </div>
-                {appleBilled && appleChannel && (
+                {storeBilled && storeChannel && (
                   <div className="plans__current-row">
                     <Button size="sm" variant="secondary" onClick={openManage}>Manage subscription</Button>
                   </div>
                 )}
-                {sell && !appleBilled && (
+                {sell && !storeBilled && (
                   <div className="plans__current-row">
                     {cur.cancels_at
                       ? <Button size="sm" onClick={() => act('resume', null, 'Your plan carries on — nothing ends.')} busyLabel="One moment…">Keep my plan</Button>
@@ -172,7 +199,7 @@ export default function UpgradePage() {
 
       {/* Inside the app: the packages described, nothing sold. Five taps on
           it show why the App Store has nothing to sell (AppStoreCheck). */}
-      {!sell && !appleSell && !appleBilled && !(appleChannel && appStore.status === 'loading') && (
+      {!sell && !storeSell && !storeBilled && !(storeChannel && appStore.status === 'loading') && (
         <AppStoreCheck>
           <div className="plans__native">
             <LockIcon size={16} color="var(--text-muted)" />
@@ -185,7 +212,7 @@ export default function UpgradePage() {
       )}
 
       {/* The two packages */}
-      {(sell || appleSell) && (
+      {(sell || storeSell) && (
         <div className="plans__toggle" role="tablist" aria-label="Billing period">
           <button type="button" role="tab" aria-selected={!yearly} className={'plans__tab' + (!yearly ? ' plans__tab--on' : '')} onClick={() => setYearly(false)}>Monthly</button>
           <button type="button" role="tab" aria-selected={yearly} className={'plans__tab' + (yearly ? ' plans__tab--on' : '')} onClick={() => setYearly(true)}>Yearly <span className="plans__save">2 months free</span></button>
@@ -198,7 +225,7 @@ export default function UpgradePage() {
           const onItInterval = onIt && cur.interval === intervalKey;
           const link = links[p.key] && links[p.key][intervalKey];
           const featured = p.visualiser;
-          const ap = appleSell ? appleProduct(p.key, intervalKey) : null;
+          const ap = storeSell ? storeProduct(p.key, intervalKey) : null;
           const trial = ap && !subscribed ? freeTrialText(ap.store) : '';
           return (
             <div key={p.key} className={'plan' + (featured ? ' plan--featured' : '') + (onIt ? ' plan--current' : '')}>
@@ -226,7 +253,7 @@ export default function UpgradePage() {
                   {onItInterval ? (
                     <Button variant="secondary" full disabled><CheckIcon size={14} color="currentColor" /> Your plan</Button>
                   ) : (
-                    <Button variant={featured ? 'primary' : 'secondary'} full disabled={!!busy} onClick={() => appleBuy(p.key, intervalKey)}>
+                    <Button variant={featured ? 'primary' : 'secondary'} full disabled={!!busy} onClick={() => storeBuy(p.key, intervalKey)}>
                       {busy === ap.id ? 'One moment…'
                         : subscribed ? (onIt ? (yearly ? 'Switch to yearly' : 'Switch to monthly') : p.visualiser ? 'Add the Visualiser' : 'Switch to MAX')
                           : trial ? 'Start your ' + trial.replace(/^(\d+) (day|week|month|year)s?$/, '$1-$2') + ' free trial' : 'Subscribe — ' + ap.store.priceString + (yearly ? '/year' : '/month')}
@@ -237,11 +264,12 @@ export default function UpgradePage() {
                       {(trial
                         ? trial + ' free, then ' + ap.store.priceString + (yearly ? ' a year' : ' a month') + '.'
                         : ap.store.priceString + (yearly ? ' a year' : ' a month') + '.')
-                        + ' Charged to your Apple ID. Renews automatically every ' + (yearly ? 'year' : 'month') + ' unless cancelled at least 24 hours before the period ends.'}
+                        + ' ' + W.charged + ' ' + W.renews(yearly ? 'year' : 'month')}
                     </div>
                   )}
                   {/* Apple wants the Terms of Use and Privacy Policy beside every
-                      subscription it sells (rule 3.1.2), not only at the foot. */}
+                      subscription it sells (rule 3.1.2), not only at the foot;
+                      Google Play gets the Terms and Privacy Policy. */}
                   {!onItInterval && <AppStoreLegal style={{ marginTop: 6 }} />}
                 </div>
               )}
@@ -279,14 +307,14 @@ export default function UpgradePage() {
         <div className="plans__note"><AlertTriangleIcon size={14} /> Online checkout is not switched on yet — <a href="mailto:hello@theaiqs.co.uk">email us</a> and we will set your plan up.</div>
       )}
 
-      {appleChannel && (appleSell || appleBilled) && (
+      {storeChannel && (storeSell || storeBilled) && (
         <div className="plans__faq plans__faq--apple">
-          <div><strong>Paid through the App Store.</strong> Payment is charged to your Apple ID when you confirm the purchase, or when the free trial ends. Each plan renews automatically for the same period at the same price unless you cancel at least 24 hours before the period ends; the renewal is charged in the 24 hours before then.</div>
-          <div><strong>Changing or cancelling.</strong> Switch packages here, or manage and cancel in your Apple ID's subscription settings (Settings → your name → Subscriptions). After cancelling, everything stays on until the end of the period you have paid for, and your surveys and estimates are kept.</div>
-          <div><strong>Free trial.</strong> One per Apple ID. Any unused part of a free trial ends when you buy a plan.</div>
+          <div><strong>Paid through {W.name}.</strong> {W.faqPaid}</div>
+          <div><strong>Changing or cancelling.</strong> Switch packages here, or manage and cancel in {W.cancelWhere}. After cancelling, everything stays on until the end of the period you have paid for, and your surveys and estimates are kept.</div>
+          <div><strong>Free trial.</strong> {W.faqTrial}</div>
           <div className="plans__apple-row">
             <RestoreButton onRestored={() => { load(); }} variant="secondary" />
-            {appleBilled && <Button size="sm" variant="secondary" onClick={openManage}>Manage subscription</Button>}
+            {storeBilled && <Button size="sm" variant="secondary" onClick={openManage}>Manage subscription</Button>}
           </div>
           <AppStoreLegal />
         </div>

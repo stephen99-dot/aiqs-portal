@@ -1,18 +1,19 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { Button, useToast } from '../ui';
 import { useAuth } from '../context/AuthContext';
-import { loadStore, buy, restore, diagnoseStore } from '../native/iap';
-import { isNative } from '../native/platform';
+import { loadStore, buy, restore, diagnoseStore, storeKind } from '../native/iap';
+import { isNative, isAndroid } from '../native/platform';
 import { openExternal } from '../native/openExternal';
 import { announceCreditsChanged } from '../utils/creditsEvents';
 import { TERMS_URL, PRIVACY_URL } from './TermsTick';
 import { ZapIcon } from './Icons';
 
-// ═══ Buying inside the iOS app, through Apple ════════════════════════════════
-// The App Store's own prices (in the buyer's currency, from StoreKit) and
-// Apple's purchase sheet. Used where the website shows Stripe buttons: see
-// NativePurchaseNotice (BOQ packs) and UpgradePage (MAX). Nothing here ever
-// mentions or links to another way to pay — App Store rule 3.1.1.
+// ═══ Buying inside the phone apps, through the App Store or Google Play ═══════
+// The store's own prices (in the buyer's currency) and its payment sheet.
+// Used where the website shows Stripe buttons: see NativePurchaseNotice (BOQ
+// packs) and UpgradePage (MAX). Nothing here ever mentions or links to
+// another way to pay — App Store rule 3.1.1, Google Play's payments policy.
+const onGoogle = () => storeKind() === 'google';
 
 // The store, loaded once per screen. status: loading | ready | off
 export function useAppStore() {
@@ -31,13 +32,14 @@ export function useAppStore() {
 export const APPLE_EULA_URL = 'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/';
 
 // Apple wants these in the app wherever something is sold (rule 3.1.2).
+// Google Play has no licence of its own to link: the Terms and Privacy Policy.
 export function AppStoreLegal({ style }) {
   const link = (url, label) => (
     <button type="button" className="appstore-legal__link" onClick={() => openExternal(url)}>{label}</button>
   );
   return (
     <div className="appstore-legal" style={style}>
-      {link(APPLE_EULA_URL, 'Terms of Use (EULA)')} · {link(TERMS_URL, 'Terms & Conditions')} · {link(PRIVACY_URL, 'Privacy Policy')}
+      {!onGoogle() && <>{link(APPLE_EULA_URL, 'Terms of Use (EULA)')} · </>}{link(TERMS_URL, 'Terms & Conditions')} · {link(PRIVACY_URL, 'Privacy Policy')}
     </div>
   );
 }
@@ -55,7 +57,7 @@ export function AppStorePacks({ compact = false, fallback = null, onBought, styl
   const toast = useToast();
   const [busy, setBusy] = useState('');
 
-  if (status === 'loading') return <div className="appstore-packs appstore-packs--loading" style={style}>Loading prices from the App Store…</div>;
+  if (status === 'loading') return <div className="appstore-packs appstore-packs--loading" style={style}>Loading prices from {onGoogle() ? 'Google Play' : 'the App Store'}…</div>;
   if (status !== 'ready' || !store.packs.length) return fallback;
 
   const purchase = async (pack) => {
@@ -64,7 +66,7 @@ export function AppStorePacks({ compact = false, fallback = null, onBought, styl
     try {
       const r = await buy(pack.id);
       if (r && r.cancelled) { if (r.message) toast.show(r.message); return; }
-      if (r && r.pending) { toast.show('Waiting for approval — the credits arrive as soon as the purchase is approved.'); return; }
+      if (r && r.pending) { toast.show(onGoogle() ? 'Waiting for the payment to clear — the credits arrive as soon as Google Play confirms it.' : 'Waiting for approval — the credits arrive as soon as the purchase is approved.'); return; }
       const added = r && r.credits ? r.credits : pack.credits;
       const balance = r && r.current && r.current.credits != null ? r.current.credits : null;
       toast.success(added + ' BOQ credit' + (added === 1 ? '' : 's') + ' added' + (balance != null ? ' — you have ' + balance + ' now.' : '.'));
@@ -93,7 +95,7 @@ export function AppStorePacks({ compact = false, fallback = null, onBought, styl
       {/* Five taps on the fine print open the App Store check (AppStoreCheck). */}
       <AppStoreCheck>
         <div className="appstore-packs__fine">
-          Paid with your Apple ID. One credit is one BOQ; credits never expire and are added to your account straight away.
+          {onGoogle() ? 'Paid through Google Play.' : 'Paid with your Apple ID.'} One credit is one BOQ; credits never expire and are added to your account straight away.
         </div>
       </AppStoreCheck>
       {!compact && <AppStoreLegal />}
@@ -123,7 +125,7 @@ export function AppStoreCheck({ children }) {
       <div onClick={tap}>{children}</div>
       {(busy || lines) && (
         <div className="appstore-check" role="status">
-          <div className="appstore-check__title">App Store check</div>
+          <div className="appstore-check__title">{isAndroid() ? 'Google Play check' : 'App Store check'}</div>
           {busy && !lines && <div className="appstore-check__line">Checking…</div>}
           {lines && lines.map((l, i) => (
             <div key={i} className={'appstore-check__line' + (l.ok ? '' : ' appstore-check__line--bad')}>{l.ok ? '✓' : '✗'} {l.text}</div>
@@ -138,7 +140,8 @@ export function AppStoreCheck({ children }) {
   );
 }
 
-// A plain "Restore purchases" link (MAX bought with this Apple ID).
+// A plain "Restore purchases" link (MAX bought with this Apple ID or Google
+// account).
 export function RestoreButton({ onRestored, size = 'sm', variant = 'ghost' }) {
   const toast = useToast();
   const { refreshUser } = useAuth();
@@ -148,14 +151,14 @@ export function RestoreButton({ onRestored, size = 'sm', variant = 'ghost' }) {
     try {
       const r = await restore();
       if (r && r.restored) toast.success(r.message || 'Restored.');
-      else toast.show((r && r.message) || 'Nothing to restore for this Apple ID.');
+      else toast.show((r && r.message) || (onGoogle() ? 'Nothing to restore for this Google account.' : 'Nothing to restore for this Apple ID.'));
       refreshUser && refreshUser();
       if (onRestored) onRestored(r);
     } catch (e) {
-      toast.error(e.message || 'Could not reach the App Store. Try again in a moment.');
+      toast.error(e.message || (onGoogle() ? 'Could not reach Google Play. Try again in a moment.' : 'Could not reach the App Store. Try again in a moment.'));
     } finally { setBusy(false); }
   };
-  return <Button size={size} variant={variant} onClick={run} disabled={busy}>{busy ? 'Checking with Apple…' : 'Restore purchases'}</Button>;
+  return <Button size={size} variant={variant} onClick={run} disabled={busy}>{busy ? (onGoogle() ? 'Checking with Google Play…' : 'Checking with Apple…') : 'Restore purchases'}</Button>;
 }
 
 export default AppStorePacks;

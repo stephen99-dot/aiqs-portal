@@ -68,4 +68,16 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Android 13+ asks the user before an app may post notifications. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Talking to MAX: Android's web view has no built-in speech
+         recognition, so the app records a short clip and the portal turns it
+         into text (useMaxVoice "server" mode). The web view only asks for the
+         microphone when these are declared. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- Survey and job photos: "Take photo" opens the camera straight from the
+         file picker. Optional, so the app still installs on devices with no
+         camera. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
 </manifest>

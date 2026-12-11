@@ -1368,6 +1368,46 @@ try {
   console.log('apple purchase tables:', err.message);
 }
 
+// In-app purchases on Android (googlePlay.js). Every Google Play purchase
+// the server has acted on, keyed by Google's purchase token: the BOQ credits
+// it added (and took back on a refund) or the MAX subscription it is. A
+// subscription keeps its token across renewals; a plan change gives a new
+// token whose linked_purchase_token is the old one. google_notifications
+// makes Real-time developer notifications idempotent.
+try {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS google_purchases (
+      purchase_token TEXT PRIMARY KEY,
+      order_id TEXT,
+      user_id TEXT NOT NULL,
+      product_id TEXT NOT NULL,
+      kind TEXT NOT NULL,                   -- credits | subscription
+      credits INTEGER DEFAULT 0,            -- credits added (pack size x quantity)
+      plan TEXT,                            -- max | max_visualiser
+      interval TEXT,                        -- month | year
+      test INTEGER DEFAULT 0,               -- a licence-tester purchase (no money)
+      linked_purchase_token TEXT,           -- the subscription this one replaced
+      state TEXT,                           -- Google's last subscriptionState
+      expires_at TEXT,
+      revoked_at TEXT,
+      refunded_credits INTEGER DEFAULT 0,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_google_purchases_user ON google_purchases(user_id);
+    CREATE INDEX IF NOT EXISTS idx_google_purchases_linked ON google_purchases(linked_purchase_token);
+    CREATE TABLE IF NOT EXISTS google_notifications (
+      message_id TEXT PRIMARY KEY,
+      type TEXT,
+      purchase_token TEXT,
+      outcome TEXT,
+      received_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+  `);
+} catch (err) {
+  console.log('google purchase tables:', err.message);
+}
+
 // Rename projects that got the auto-generated "<type> — <date>" title even
 // though the customer supplied a site address on their submission. Customers
 // know jobs by site, so the site address is the title. Only touches titles

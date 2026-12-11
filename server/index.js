@@ -185,6 +185,10 @@ app.use('/api/billing', require('./billingRoutes'));
 // Apple, and App Store Server Notifications (renewals, refunds, expiry) at
 // /api/apple/notifications. See appleIap.js.
 app.use('/api/apple', require('./appleRoutes'));
+// In-app purchases on Android: the same packs and packages bought through
+// Google Play Billing, and Real-time developer notifications (Pub/Sub push)
+// at /api/google/notifications. See googlePlay.js.
+app.use('/api/google', require('./googleRoutes'));
 // Black Friday 2026: the deals and a Stripe Checkout stamped with the credits.
 app.use('/api/black-friday', require('./blackFriday').router);
 // …and for the website, where the visitor isn't signed in.

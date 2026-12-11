@@ -8,6 +8,11 @@ Stripe for something used in the app, so in the app it is Apple or nothing.
 This page has two halves: **what you do in App Store Connect** (once, about
 an hour), and **how it works** (for whoever changes it later).
 
+The Android app sells the same products, with the same IDs, through Google
+Play Billing: `server/googlePlay.js` is the twin of `server/appleIap.js`, and
+`src/native/iap.js` serves both. Play Console setup is in
+`docs/ANDROID_APP.md` §7.
+
 ---
 
 ## Part 1: App Store Connect, step by step

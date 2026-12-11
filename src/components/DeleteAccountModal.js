@@ -59,6 +59,12 @@ export default function DeleteAccountModal({ onClose }) {
           cancel it first on your iPhone: Settings → your name → Subscriptions → AI QS.
         </p>
       )}
+      {user && user.maxPlan && user.maxPlan.billedBy === 'google' && (
+        <p style={{ fontSize: '0.86rem', lineHeight: 1.55, color: 'var(--text-secondary)', marginBottom: 14, padding: '10px 12px', background: 'var(--surface-hover)', border: '1px solid var(--border)', borderRadius: 10 }}>
+          <strong style={{ color: 'var(--text-primary)' }}>Your MAX plan is billed by Google Play.</strong> Deleting your account does not stop Google charging you —
+          cancel it first in the Play Store app: your profile picture → Payments &amp; subscriptions → Subscriptions → AI QS.
+        </p>
+      )}
       {needsPassword ? (
         <Field label="Confirm with your password">
           <Input type="password" autoComplete="current-password" value={password}

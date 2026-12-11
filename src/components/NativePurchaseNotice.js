@@ -5,15 +5,16 @@ import { AppStorePacks, AppStoreCheck } from './AppStoreBuy';
 
 // Shown inside the app where the website shows Stripe buy buttons.
 //
-// On an iOS build with StoreKit it is the App Store packs (Apple's prices,
-// Apple's purchase sheet). Anywhere else — an older build, Android, or the App
-// Store having nothing to offer — it states a fact about the balance and
+// On an app build with the purchases plugin it is the store's packs (the App
+// Store's or Google Play's prices and payment sheet). Anywhere else — an
+// older build, or the store having nothing to offer — it states a fact about the balance and
 // nothing more: no link, no price, and no mention of buying anywhere else,
 // which Apple's reviewers reject under guideline 3.1.1.
 export default function NativePurchaseNotice({ compact = false, style, onBought }) {
   // Five taps on it show why there is nothing to buy (AppStoreCheck).
   const notice = <AppStoreCheck><BalanceNotice compact={compact} style={style} /></AppStoreCheck>;
-  if (purchaseChannel() === 'apple') return <AppStorePacks compact={compact} style={style} onBought={onBought} fallback={notice} />;
+  const channel = purchaseChannel();
+  if (channel === 'apple' || channel === 'google') return <AppStorePacks compact={compact} style={style} onBought={onBought} fallback={notice} />;
   return notice;
 }
 

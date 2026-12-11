@@ -16,7 +16,7 @@
 //   • keeps the app's screens in step with the website (liveUpdate.js)
 //   • registers for push notifications once signed in, and opens the project
 //     a tapped notification is about (push.js)
-//   • once signed in, hands the server any App Store purchase it has not
+//   • once signed in, hands the server any App Store / Google Play purchase it has not
 //     seen yet — one whose reply never arrived, an Ask to Buy approved
 //     later — and listens for more while the app is open (iap.js)
 import { useEffect, useRef } from 'react';
@@ -29,7 +29,7 @@ import { isNative, platform } from './platform';
 import { openExternal, isExternalHref, opensAnotherApp } from './openExternal';
 import { confirmReady, checkForNewBundle } from './liveUpdate';
 import { listenForPush, enablePushForUser } from './push';
-import { iapAvailable, syncUnfinished, listenForTransactions } from './iap';
+import { iapAvailable, storeKind, syncUnfinished, listenForTransactions } from './iap';
 import { announceCreditsChanged } from '../utils/creditsEvents';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
@@ -127,7 +127,7 @@ export default function NativeBridge() {
     return () => clearTimeout(t);
   }, [userId]);
 
-  // App Store purchases StoreKit still holds, and any that arrive while the
+  // Store purchases the phone still holds, and any that arrive while the
   // app is open. Only signed in: the server needs to know whose they are.
   useEffect(() => {
     if (!userId || !iapAvailable()) return undefined;
@@ -140,8 +140,9 @@ export default function NativeBridge() {
       // sign-in broke into it, an Ask to Buy approved, no signal at the
       // time): say it went through. Renewals stay quiet.
       const credits = list.reduce((n, r) => n + (r && r.state === 'granted' ? Number(r.credits) || 0 : 0), 0);
-      if (credits) latest.current.toast.success('Your App Store purchase went through: ' + credits + ' BOQ credit' + (credits === 1 ? '' : 's') + ' added.');
-      else if (list.some((r) => r && r.state === 'started')) latest.current.toast.success('Your App Store purchase went through: your plan is on.');
+      const store = storeKind() === 'google' ? 'Google Play' : 'App Store';
+      if (credits) latest.current.toast.success('Your ' + store + ' purchase went through: ' + credits + ' BOQ credit' + (credits === 1 ? '' : 's') + ' added.');
+      else if (list.some((r) => r && r.state === 'started')) latest.current.toast.success('Your ' + store + ' purchase went through: your plan is on.');
     };
     const stop = listenForTransactions(applied);
     const t = setTimeout(() => { syncUnfinished().then(applied).catch(() => {}); }, 2500);
