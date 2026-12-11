@@ -65,6 +65,12 @@ function footer(doc, text, pageNo, pageCount) {
   doc.fillColor(INK);
 }
 
+// A door's leaves: [hinge, the far side, leaf length]. One leaf hinged at the
+// start, or a pair hinged at both ends meeting in the middle.
+function doorLeaves(s, e, span, pair) {
+  return pair ? [[s, e, span / 2], [e, s, span / 2]] : [[s, e, span]];
+}
+
 // The plan sketch: the room to fit a box — walls with the openings cut out,
 // door swings, window lines, the wall letters, the overall size and the area.
 // A scanned room is drawn from its capture (every wall where the scanner saw
@@ -130,9 +136,15 @@ function drawSketch(doc, room, q, box) {
         doc.lineWidth(1.2).strokeColor(GLASS).moveTo(s.x, s.y).lineTo(e.x, e.y).stroke();
         doc.lineWidth(0.5).strokeColor(INK).moveTo(s.x + nx * 1.5, s.y + ny * 1.5).lineTo(e.x + nx * 1.5, e.y + ny * 1.5).stroke().moveTo(s.x - nx * 1.5, s.y - ny * 1.5).lineTo(e.x - nx * 1.5, e.y - ny * 1.5).stroke();
       } else if (o.kind === 'door') {
-        const ox2 = s.x + nx * span; const oy2 = s.y + ny * span;
-        doc.lineWidth(0.9).strokeColor(INK).moveTo(s.x, s.y).lineTo(ox2, oy2).stroke();
-        doc.lineWidth(0.5).strokeColor(MUTED).dash(2, { space: 2 }).moveTo(ox2, oy2).bezierCurveTo(ox2 + (e.x - s.x) * 0.5523, oy2 + (e.y - s.y) * 0.5523, e.x + nx * span * 0.5523, e.y + ny * span * 0.5523, e.x, e.y).stroke().undash();
+        // A leaf standing open and the quarter circle it sweeps; a pair has
+        // one from each side, meeting in the middle. Glazed leaves in blue.
+        for (const [h, far, r] of doorLeaves(s, e, span, o.leaves === 2)) {
+          const ux = (far.x - h.x) / (span || 1); const uy = (far.y - h.y) / (span || 1);
+          const ox2 = h.x + nx * r; const oy2 = h.y + ny * r;
+          const sx = h.x + ux * r; const sy = h.y + uy * r;
+          doc.lineWidth(0.9).strokeColor(o.glazed ? GLASS : INK).moveTo(h.x, h.y).lineTo(ox2, oy2).stroke();
+          doc.lineWidth(0.5).strokeColor(MUTED).dash(2, { space: 2 }).moveTo(ox2, oy2).bezierCurveTo(ox2 + ux * r * 0.5523, oy2 + uy * r * 0.5523, sx + nx * r * 0.5523, sy + ny * r * 0.5523, sx, sy).stroke().undash();
+        }
       } else {
         doc.lineWidth(0.5).strokeColor(INK).moveTo(s.x + nx * 2, s.y + ny * 2).lineTo(s.x - nx * 2, s.y - ny * 2).stroke().moveTo(e.x + nx * 2, e.y + ny * 2).lineTo(e.x - nx * 2, e.y - ny * 2).stroke();
       }
@@ -280,7 +292,7 @@ function streamSurveyPdf(res, { survey, rooms, branding, userInfo }) {
       section('Openings', 12 * Math.min(openings.length, 3));
       for (const o of openings) {
         ensure(12);
-        doc.font('Helvetica').fontSize(8).fillColor(INK).text(o.count + ' × ' + o.kind + ' — ' + fmt(o.width_m, 2) + ' × ' + fmt(o.height_m, 2) + ' m' + (o.wall ? ' on wall ' + o.wall : '') + (o.notes ? ' · ' + o.notes : '') + (o.source === 'ai' ? '  (AI)' : o.source === 'measured' ? '  (measured)' : ''), 48, y, { width: W - 8, height: 11, ellipsis: true });
+        doc.font('Helvetica').fontSize(8).fillColor(INK).text(o.count + ' × ' + G.lowerFirst(G.openingName(o)) + ' — ' + fmt(o.width_m, 2) + ' × ' + fmt(o.height_m, 2) + ' m' + (o.wall ? ' on wall ' + o.wall : '') + (o.notes ? ' · ' + o.notes : '') + (o.source === 'ai' ? '  (AI)' : o.source === 'measured' ? '  (measured)' : ''), 48, y, { width: W - 8, height: 11, ellipsis: true });
         y += 12;
       }
       y += 4;

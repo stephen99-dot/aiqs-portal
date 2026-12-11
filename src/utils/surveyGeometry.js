@@ -46,10 +46,38 @@ export function floorAreaOf(room) {
 }
 
 export function openingsOf(room) {
-  return (Array.isArray(room.openings) ? room.openings : []).map((o, i) => ({
-    id: o.id || 'op' + (i + 1), kind: ['door', 'window', 'opening'].includes(o.kind) ? o.kind : 'opening',
-    width_m: r2(num(o.width_m)), height_m: r2(num(o.height_m)), count: Math.max(1, Math.round(num(o.count) || 1)), wall: o.wall || null, notes: o.notes || '', source: o.source || 'user',
-  })).filter((o) => o.width_m > 0 && o.height_m > 0);
+  return (Array.isArray(room.openings) ? room.openings : []).map((o, i) => {
+    const out = {
+      id: o.id || 'op' + (i + 1), kind: ['door', 'window', 'opening'].includes(o.kind) ? o.kind : 'opening',
+      width_m: r2(num(o.width_m)), height_m: r2(num(o.height_m)), count: Math.max(1, Math.round(num(o.count) || 1)), wall: o.wall || null, notes: o.notes || '', source: o.source || 'user',
+    };
+    if (out.kind === 'door' && num(o.leaves) === 2) out.leaves = 2;
+    if (out.kind === 'door' && o.glazed === true) out.glazed = true;
+    return out;
+  }).filter((o) => o.width_m > 0 && o.height_m > 0);
+}
+
+// What an opening is, in words, and the types a builder can pick: a door can
+// be a pair and glazed (the scanner has no name for either, and often reads
+// a glazed door as a window).
+export function openingName(o) {
+  if (!o || o.kind === 'window') return 'Window';
+  if (o.kind !== 'door') return 'Opening';
+  if (num(o.leaves) === 2 && o.glazed) return num(o.width_m) >= 2.2 ? 'Glazed doors (bifold or patio)' : 'Glazed double doors';
+  if (num(o.leaves) === 2) return 'Double doors';
+  return o.glazed ? 'Glazed door' : 'Door';
+}
+export const OPENING_TYPES = [
+  ['door', 'Door', { kind: 'door', leaves: 1, glazed: false }],
+  ['double', 'Double doors', { kind: 'door', leaves: 2, glazed: false }],
+  ['glazed', 'Glazed door', { kind: 'door', leaves: 1, glazed: true }],
+  ['glazed-double', 'Glazed double doors (French or patio)', { kind: 'door', leaves: 2, glazed: true }],
+  ['window', 'Window', { kind: 'window', leaves: 1, glazed: false }],
+  ['opening', 'Opening (no door)', { kind: 'opening', leaves: 1, glazed: false }],
+];
+export function openingType(o) {
+  if (!o || o.kind !== 'door') return o && o.kind === 'window' ? 'window' : 'opening';
+  return (o.glazed ? 'glazed' : '') + (o.glazed && num(o.leaves) === 2 ? '-' : '') + (num(o.leaves) === 2 ? 'double' : '') || 'door';
 }
 
 export function quantities(room) {
@@ -161,7 +189,7 @@ export function sceneOf(room) {
     const label = walls[i] ? walls[i].label : null;
     return {
       label, a: p, b: outline.points[(i + 1) % n], height_m: walls[i] ? walls[i].height_m : (num(room.height_m) || DEFAULT_HEIGHT),
-      openings: layout.filter((l) => l.wall === label).map((l) => ({ kind: l.opening.kind, from: l.from, to: l.to, width_m: l.opening.width_m, height_m: l.opening.height_m })),
+      openings: layout.filter((l) => l.wall === label).map((l) => ({ kind: l.opening.kind, from: l.from, to: l.to, width_m: l.opening.width_m, height_m: l.opening.height_m, leaves: l.opening.leaves, glazed: l.opening.glazed })),
     };
   });
   return {
@@ -177,3 +205,55 @@ export const FLOOR_LEVELS = ['Basement', 'Ground', 'First', 'Second', 'Loft', 'O
 export const QUICK_FEATURES = ['Double socket', 'Single socket', 'Light switch', 'Ceiling light', 'Spotlights', 'Radiator', 'TV point', 'Extractor fan', 'Coving', 'Alcove', 'Chimney breast', 'Built-in cupboard'];
 export const HAZARD_PRESETS = ['Damp / staining', 'Cracking', 'Textured ceiling (possible Artex)', 'Exposed wiring', 'Rot', 'Mould', 'Uneven floor', 'Restricted access'];
 export const OPENING_DEFAULTS = { door: { width_m: 0.84, height_m: 1.98 }, window: { width_m: 1.2, height_m: 1.2 }, opening: { width_m: 0.9, height_m: 2.0 } };
+
+
+// ── Which rooms a job's description is about (mirrors the server) ─────────
+// A room the description never mentions needs its own work: nothing from the
+// description is priced or painted in it.
+const ROOM_KINDS = [
+  ['living', 'the living room', /\b(living|sitting|family|reception|front|drawing)[\s-]?rooms?\b|\blounges?\b/],
+  ['kitchen', 'the kitchen', /\bkitchens?\b/],
+  ['dining', 'the dining room', /\bdining\b|\bdiners?\b/],
+  ['bedroom', 'the bedroom', /\bbed[\s-]?rooms?\b|\bbox[\s-]?rooms?\b|\bnurser(y|ies)\b|\bguest[\s-]?rooms?\b/],
+  ['bathroom', 'the bathroom', /\bbath[\s-]?rooms?\b|\bshower[\s-]?rooms?\b|\bwet[\s-]?rooms?\b|\ben[\s-]?suites?\b/],
+  ['wc', 'the WC', /\bw\.?c\.?s?\b|\btoilets?\b|\bcloak[\s-]?rooms?\b|\bloo\b/],
+  ['hall', 'the hall', /\bhall(way)?s?\b|\bentrance\b|\bporch(es)?\b|\bvestibule\b/],
+  ['landing', 'the landing', /\blandings?\b|\bstair(s|case|way)?\b/],
+  ['utility', 'the utility room', /\butility\b/],
+  ['office', 'the office', /\boffices?\b|\bstudy\b/],
+  ['conservatory', 'the conservatory', /\bconservator(y|ies)\b|\borangery\b/],
+  ['garage', 'the garage', /\bgarages?\b/],
+  ['loft', 'the loft', /\blofts?\b|\battics?\b/],
+];
+const WHOLE_HOUSE = /\b(whole|entire|full)[\s-]+(house|property|flat|home|bungalow|ground floor|first floor|downstairs|upstairs)\b|\bthroughout the (house|property|flat|home)\b|\b(all|every)\s+(the\s+)?rooms?\b|\b(house|property)[\s-]?wide\b|\brewire\b|\b(full|complete)\s+(refurb|refurbishment|renovation)\b/;
+const andList = (xs) => (xs.length <= 1 ? xs.join('') : xs.slice(0, -1).join(', ') + ' and ' + xs[xs.length - 1]);
+export function roomKinds(text) {
+  const t = String(text || '').toLowerCase();
+  return ROOM_KINDS.filter(([, , re]) => re.test(t)).map(([k]) => k);
+}
+export function briefCoverage(brief, room) {
+  const b = String(brief || '').trim();
+  if (!b) return { covers: 'none', named: '' };
+  if (WHOLE_HOUSE.test(b.toLowerCase())) return { covers: 'all', named: '' };
+  const named = roomKinds(b);
+  if (!named.length) return { covers: 'all', named: '' };
+  const label = andList(named.map((k) => ROOM_KINDS.find((x) => x[0] === k)[1]));
+  const mine = roomKinds(((room && room.name) || '') + ' ' + ((room && room.room_type) || ''));
+  if (!mine.length) return { covers: 'unknown', named: label };
+  return { covers: mine.some((k) => named.includes(k)) ? 'this' : 'other', named: label };
+}
+
+// An example of the work, for the room it is, so it reads as an example.
+const WORK_EXAMPLES = {
+  kitchen: 'Rip out the old kitchen, fit new units and worktops, tile the splashback, new flooring, two coats to the walls and ceiling.',
+  bathroom: 'Strip out the bathroom, new suite and shower, tile the walls and floor, new extractor fan.',
+  wc: 'New toilet and basin, tile the floor, two coats to the walls.',
+  bedroom: 'Strip the paper, skim the walls, two coats throughout, new skirting and carpet.',
+  hall: 'Two coats to the walls and ceiling, gloss the skirting and doors, new flooring.',
+  landing: 'Two coats to the walls and ceiling, gloss the spindles and skirting, new stair carpet.',
+  utility: 'New base units and worktop, plumb in the washing machine, tile the floor.',
+};
+export function workExample(room) {
+  const kind = roomKinds(((room && room.name) || '') + ' ' + ((room && room.room_type) || '')).find((k) => WORK_EXAMPLES[k]);
+  return 'For example: ' + (WORK_EXAMPLES[kind] || 'Strip the paper, skim the walls and ceiling, two coats throughout, new skirting, replace the two double sockets and fit spotlights.');
+}

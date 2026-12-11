@@ -14,6 +14,7 @@ import { PendingScanBanner } from '../components/survey/ScanCheck';
 import { lidarStatus } from '../native/roomScan';
 import { pendingScans, flushPendingScans, discardPendingScan, onPendingScans } from '../native/pendingScans';
 import { JobFlowSteps, usePriceJob, AddRoomModal } from '../components/jobs/JobFlow';
+import { briefCoverage } from '../utils/surveyGeometry';
 
 // ═══ One job: what needs done, its rooms, then the one next step ═══════════
 // Measure another room, or price the job. MAX prices the whole job once, from
@@ -98,6 +99,10 @@ export default function SurveyPage() {
 
   const { survey, rooms, totals, estimate } = data;
   const anyCapture = rooms.some((r) => r.has_capture);
+  // Rooms scanned one at a time and not yet on a floor plan: offer to join them.
+  const onAPlan = new Set((data.floorplans || []).flatMap((f) => f.rooms.map((r) => r.id)));
+  const scanned = rooms.filter((r) => r.has_capture);
+  const looseScans = scanned.filter((r) => !onAPlan.has(r.id));
   const measuredCount = rooms.filter((r) => (r.quantities || {}).complete).length;
   const canPrice = !!((head.brief || '').trim() || rooms.some((r) => r.work_wanted));
   const brief = () => {
@@ -151,10 +156,24 @@ export default function SurveyPage() {
 
       {(data.floorplans || []).map((f) => (
         <div key={f.group} className="sp-floor">
-          <div className="sp-floor__head"><LayersIcon size={14} /> <b>{f.floor_level ? f.floor_level + ' floor' : 'Floor plan'}</b><span>{f.rooms.length} rooms scanned in one go · {Number(f.floor_m2).toFixed(1)} m² · tap a room to open it</span></div>
+          <div className="sp-floor__head"><LayersIcon size={14} /> <b>{f.floor_level ? f.floor_level + ' floor' : 'Floor plan'}</b><span>{f.rooms.length} rooms {f.joined ? 'joined' : 'scanned in one go'} · {Number(f.floor_m2).toFixed(1)} m² · tap a room to open it</span><Link to={'/surveys/' + id + '/floor-plan?group=' + encodeURIComponent(f.group)}>{looseScans.length ? 'Add rooms' : 'Arrange rooms'}</Link></div>
           <FloorPlanView floor={f} onRoom={(roomId) => navigate('/surveys/' + id + '/rooms/' + roomId)} />
         </div>
       ))}
+      {!(data.floorplans || []).length && scanned.length >= 2 && (
+        <div className="sp-join">
+          <LayersIcon size={16} />
+          <span>{scanned.length} rooms are scanned. Join them into one floor plan: each room goes against the room it shares a doorway with.</span>
+          <Button variant="secondary" size="sm" to={'/surveys/' + id + '/floor-plan'}>Join into a floor plan</Button>
+        </div>
+      )}
+      {!!(data.floorplans || []).length && looseScans.length >= 2 && (
+        <div className="sp-join">
+          <LayersIcon size={16} />
+          <span>{looseScans.length} more scanned rooms aren't on a floor plan. Join them into another floor (upstairs, say), or add them to the plan above.</span>
+          <Button variant="secondary" size="sm" to={'/surveys/' + id + '/floor-plan'}>Join into a floor plan</Button>
+        </div>
+      )}
 
       <div className="sp-rooms">
         {rooms.map((r) => {
@@ -175,7 +194,8 @@ export default function SurveyPage() {
                 {q.complete ? (
                   <div className="sp-room__figs"><span><b>{q.floor_m2}</b> m²</span><span><b>{q.wall_net_m2}</b> m² walls</span><span><b>{q.doors}</b>d <b>{q.windows}</b>w</span></div>
                 ) : <div className="sp-room__figs" style={{ color: 'var(--text-muted)' }}>No size yet</div>}
-                {r.work_wanted && <div className="sp-room__work">{r.work_wanted}</div>}
+                {r.work_wanted ? <div className="sp-room__work">{r.work_wanted}</div>
+                  : briefCoverage(head.brief, r).covers === 'other' && <div className="sp-room__work sp-room__work--none">No work yet: the job's description doesn't mention it</div>}
               </div>
             </Link>
           );

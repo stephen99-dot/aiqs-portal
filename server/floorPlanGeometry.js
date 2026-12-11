@@ -154,8 +154,94 @@ function assignOpenings(walls, openings, kind) {
       width: opening.width,
       height: opening.height,
       ...(opening.confidence ? { confidence: opening.confidence } : {}),
+      // Which of the scan's doors or windows it is ('d0', 'w2'…), so the
+      // builder's own correction of it can be drawn over the scan.
+      ...(opening.ref ? { ref: opening.ref } : {}),
+      ...(opening.as ? { as: opening.as } : {}),
+      // Its bottom edge, in the scan's own heights, to find its sill.
+      ...(Number.isFinite(opening.y) ? { bottom: opening.y - opening.height / 2 } : {}),
     });
   }
+}
+
+// ── Doors the scanner can't name on its own ─────────────────────────────────
+// RoomPlan has no "double door", and it often reads a glazed door as a window
+// (it sees the glass). Both are told from the size and where the opening sits:
+// glass that comes down to the floor and stands door height is a glazed door
+// (French or patio doors when wide), and a door wider than any single leaf in
+// its frame is a pair. Two doors side by side on one wall are one pair too.
+const FLOOR_SILL_M = 0.5;      // glass starting this close to the floor (a door's bottom rail or panel)…
+const DOOR_TOP_M = 1.8;        // …and reaching this high is a door, not a low window
+const DOOR_GLASS_M = 1.4;      // …with at least this much of it
+const DOUBLE_DOOR_M = 1.15;    // wider than a single leaf with its frame (a wide single is about 1.0 m)
+const LEAF_GAP_M = 0.25;       // two doors this close on one wall are one pair
+
+function readOpenings(walls) {
+  // The floor's level: the foot of the middle wall, so a stub floating in the
+  // scan doesn't decide it.
+  const feet = walls.map((w) => w.y - w.height / 2).filter(Number.isFinite).sort((p, q) => p - q);
+  const floorY = feet.length ? feet[Math.floor(feet.length / 2)] : null;
+  let turned = 0;
+  let paired = 0;
+  for (const w of walls) {
+    if (!w.openings) continue;
+    for (const o of w.openings) {
+      o.scanned = o.kind;
+      if (floorY != null && Number.isFinite(o.bottom)) o.sill = Math.max(0, o.bottom - floorY);
+      if (o.kind === 'window' && o.sill != null && o.sill <= FLOOR_SILL_M && o.sill + o.height >= DOOR_TOP_M && o.height >= DOOR_GLASS_M) {
+        o.kind = 'door';
+        o.glazed = true;
+        turned++;
+      }
+      if (o.kind === 'door' && o.width >= DOUBLE_DOOR_M) o.leaves = 2;
+    }
+    // A pair scanned as two single doors side by side (not one door seen
+    // twice, as where two rooms scanned on their own meet on a floor plan).
+    const out = [];
+    for (const o of w.openings) {
+      const prev = out[out.length - 1];
+      const gap = prev ? (o.from - prev.to) * w.width : Infinity;
+      if (prev && prev.kind === 'door' && o.kind === 'door' && !prev.leaves && !o.leaves && gap <= LEAF_GAP_M && gap >= -0.1) {
+        prev.to = Math.max(prev.to, o.to);
+        prev.width = (prev.to - prev.from) * w.width;
+        prev.height = Math.max(prev.height, o.height);
+        prev.leaves = 2;
+        if (o.glazed) prev.glazed = true;
+        if (o.confidence === 'low') prev.confidence = 'low';
+        if (prev.ref && o.ref) prev.ref = prev.ref + '+' + o.ref;
+        if (!prev.as && o.as) prev.as = o.as;
+        paired++;
+        continue;
+      }
+      out.push(o);
+    }
+    w.openings = out;
+    // What the builder has said it is, over whatever the scan read.
+    // (edited: only where that differs from the reading.)
+    for (const o of w.openings) {
+      if (!o.as) continue;
+      const read = [o.kind, o.leaves || 1, !!o.glazed].join();
+      if (['door', 'window', 'opening'].includes(o.as.kind)) o.kind = o.as.kind;
+      if (o.kind === 'door') {
+        if (o.as.leaves === 2) o.leaves = 2; else delete o.leaves;
+        if (o.as.glazed) o.glazed = true; else delete o.glazed;
+      } else { delete o.leaves; delete o.glazed; }
+      if ([o.kind, o.leaves || 1, !!o.glazed].join() !== read) o.edited = true;
+      delete o.as;
+    }
+  }
+  return { floorY, turned, paired };
+}
+
+/** Doors and windows with their place in the scan (ref) and any correction the builder made (_as). */
+function refsOf(list, prefix) {
+  return (Array.isArray(list) ? list : []).map((s, i) => {
+    const seg = segmentOf(s);
+    if (!seg) return null;
+    seg.ref = prefix + i;
+    if (s._as && typeof s._as === 'object') seg.as = s._as;
+    return seg;
+  }).filter(Boolean);
 }
 
 /**
@@ -165,9 +251,9 @@ function assignOpenings(walls, openings, kind) {
  */
 function planOf(room, label) {
   const walls = segmentsOf(room && room.walls);
-  const doors = segmentsOf(room && room.doors);
-  const windows = segmentsOf(room && room.windows);
-  const openingGaps = segmentsOf(room && room.openings);
+  const doors = refsOf(room && room.doors, 'd');
+  const windows = refsOf(room && room.windows, 'w');
+  const openingGaps = refsOf(room && room.openings, 'o');
 
   assignOpenings(walls, doors, 'door');
   assignOpenings(walls, windows, 'window');
@@ -176,6 +262,18 @@ function planOf(room, label) {
   for (const w of walls) {
     if (w.openings) w.openings.sort((p, q) => p.from - q.from);
   }
+  // Glazed doors read as windows, and pairs of doors, found and counted.
+  const reading = readOpenings(walls);
+  const onWalls = walls.flatMap((w) => w.openings || []);
+  const placed = new Set(onWalls.flatMap((o) => String(o.ref || '').split('+')));
+  const loose = (list) => list.filter((s) => !placed.has(s.ref)).length;
+  // On a whole floor, a doorway between two rooms is in both rooms' scans,
+  // one each side of the wall between them: it is one door.
+  const doorsAt = walls.flatMap((w) => (w.openings || []).filter((o) => o.kind === 'door').map((o) => {
+    const t = (o.from + o.to) / 2;
+    return { w, x: w.a.x + (w.b.x - w.a.x) * t, z: w.a.z + (w.b.z - w.a.z) * t };
+  }));
+  const twins = doorsAt.filter((d, i) => doorsAt.some((e, j) => j < i && e.w !== d.w && Math.hypot(d.x - e.x, d.z - e.z) < 0.3)).length;
 
   const xs = walls.flatMap((w) => [w.a.x, w.b.x]);
   const zs = walls.flatMap((w) => [w.a.z, w.b.z]);
@@ -201,8 +299,11 @@ function planOf(room, label) {
     height: walls.reduce((h, w) => Math.max(h, w.height), 0),
     floorArea: polygonArea(walls),
     perimeter: walls.reduce((s, w) => s + w.width, 0),
-    doorCount: doors.length,
-    windowCount: windows.length,
+    // As read: a pair counts once, a glazed door read as a window is a door,
+    // a doorway shared by two rooms counts once.
+    doorCount: doorsAt.length - twins + loose(doors),
+    windowCount: onWalls.filter((o) => o.kind === 'window').length + loose(windows),
+    floorY: reading.floorY,
   };
 }
 
@@ -425,4 +526,4 @@ function polygonArea(walls) {
   return Math.abs(sum) / 2;
 }
 
-module.exports = { planOf, segmentOf, segmentsOf, polygonArea, projectOnto, roomOutline, traceOutline, footprint, objectsOf, centroidOf, CORNER_TOLERANCE_M };
+module.exports = { planOf, segmentOf, segmentsOf, readOpenings, polygonArea, projectOnto, roomOutline, traceOutline, footprint, objectsOf, centroidOf, CORNER_TOLERANCE_M };

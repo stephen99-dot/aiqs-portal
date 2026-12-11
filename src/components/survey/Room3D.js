@@ -66,13 +66,20 @@ export default function Room3D({ room, height = 320 }) {
         for (const o of ops) {
           if (o.from > cur) box(cur, o.from, 0, wallH);
           const oh = Math.min(o.height_m || 2, wallH - 0.05);
-          const sill = o.kind === 'window' ? Math.max(0.3, Math.min(wallH - oh - 0.1, (wallH - oh) * 0.55)) : 0;
+          // A scanned window sits at its measured sill; a typed one at a usual height.
+          const sill = o.kind === 'window' ? (o.sill_m != null ? Math.max(0, Math.min(wallH - oh - 0.02, o.sill_m)) : Math.max(0.3, Math.min(wallH - oh - 0.1, (wallH - oh) * 0.55))) : 0;
           if (sill > 0) box(o.from, o.to, 0, sill);
           if (sill + oh < wallH) box(o.from, o.to, sill + oh, wallH);
-          const panel = new THREE.Mesh(new THREE.BoxGeometry((o.to - o.from) * len * 0.96, oh * 0.96, t * 0.5), new THREE.MeshStandardMaterial({ color: o.kind === 'window' ? GLASS : o.kind === 'door' ? DOOR : 0x000000, transparent: o.kind !== 'door', opacity: o.kind === 'window' ? 0.55 : o.kind === 'opening' ? 0.08 : 1, roughness: 0.4 }));
-          const cf = (o.from + o.to) / 2;
-          panel.position.set(X({ x: a.x + dx * cf }), sill + oh / 2, Z({ y: a.y + dy * cf }));
-          panel.rotation.y = ang; group.add(panel);
+          // A pair of doors is two leaves; a glazed door is glass.
+          const glass = o.kind === 'window' || (o.kind === 'door' && o.glazed);
+          const mid = (o.from + o.to) / 2;
+          const parts = o.kind === 'door' && o.leaves === 2 ? [[o.from, mid], [mid, o.to]] : [[o.from, o.to]];
+          for (const [pf, pt] of parts) {
+            const panel = new THREE.Mesh(new THREE.BoxGeometry((pt - pf) * len * 0.96, oh * 0.96, t * 0.5), new THREE.MeshStandardMaterial({ color: glass ? GLASS : o.kind === 'door' ? DOOR : 0x000000, transparent: o.kind !== 'door' || glass, opacity: glass ? 0.55 : o.kind === 'opening' ? 0.08 : 1, roughness: 0.4 }));
+            const cf = (pf + pt) / 2;
+            panel.position.set(X({ x: a.x + dx * cf }), sill + oh / 2, Z({ y: a.y + dy * cf }));
+            panel.rotation.y = ang; group.add(panel);
+          }
           cur = Math.max(cur, o.to);
         }
         if (cur < 1) box(cur, 1, 0, wallH);

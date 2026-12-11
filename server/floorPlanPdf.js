@@ -111,7 +111,8 @@ function drawWall(doc, wall, proj) {
 }
 
 /** What sits in each hole: glass for a window, a swinging leaf for a door. */
-function drawOpenings(doc, wall, proj) {
+// towards: a point inside (the plan's centre, on the page), so doors open into the room.
+function drawOpenings(doc, wall, proj, towards) {
   const lerp = (t) => ({
     x: wall.a.x + (wall.b.x - wall.a.x) * t,
     z: wall.a.z + (wall.b.z - wall.a.z) * t,
@@ -127,8 +128,9 @@ function drawOpenings(doc, wall, proj) {
     const span = Math.hypot(dx, dy);
     if (span < 1) continue;
     // Across the wall, for the frame and for swinging the door open.
-    const nx = -dy / span;
-    const ny = dx / span;
+    let nx = -dy / span;
+    let ny = dx / span;
+    if (towards && (towards.x - (a.x + b.x) / 2) * nx + (towards.y - (a.y + b.y) / 2) * ny < 0) { nx = -nx; ny = -ny; }
     const half = Math.max((wall.thickness || 0.1) * proj.ptPerMetre, 2) / 2;
 
     doc.save();
@@ -141,24 +143,30 @@ function drawOpenings(doc, wall, proj) {
         .moveTo(a.x - nx * half, a.y - ny * half).lineTo(b.x - nx * half, b.y - ny * half).stroke();
     } else if (o.kind === 'door') {
       // The leaf, standing open at right angles, and the quarter-circle it
-      // sweeps — the way a door is always shown on a plan.
-      const hingeX = a.x;
-      const hingeY = a.y;
-      const openX = hingeX + nx * span;
-      const openY = hingeY + ny * span;
-      doc.lineWidth(1).strokeColor(INK)
-        .moveTo(hingeX, hingeY).lineTo(openX, openY).stroke();
-      doc.lineWidth(0.6).strokeColor(HAIRLINE).dash(2, { space: 2 })
-        .moveTo(openX, openY)
-        // Bezier control points at 4/3·tan(π/8)·r give a near-perfect quarter
-        // circle, which is as close as a PDF curve gets to an arc.
-        .bezierCurveTo(
-          openX + dx * 0.5523, openY + dy * 0.5523,
-          b.x + nx * span * 0.5523, b.y + ny * span * 0.5523,
-          b.x, b.y
-        )
-        .stroke()
-        .undash();
+      // sweeps — the way a door is always shown on a plan. A pair has a leaf
+      // hinged at each side, meeting in the middle; glazed leaves are blue.
+      const leaves = o.leaves === 2 ? [[a, b, span / 2], [b, a, span / 2]] : [[a, b, span]];
+      for (const [hinge, far, r] of leaves) {
+        const ux = (far.x - hinge.x) / span;
+        const uy = (far.y - hinge.y) / span;
+        const openX = hinge.x + nx * r;
+        const openY = hinge.y + ny * r;
+        const shutX = hinge.x + ux * r;
+        const shutY = hinge.y + uy * r;
+        doc.lineWidth(1).strokeColor(o.glazed ? GLASS : INK)
+          .moveTo(hinge.x, hinge.y).lineTo(openX, openY).stroke();
+        doc.lineWidth(0.6).strokeColor(HAIRLINE).dash(2, { space: 2 })
+          .moveTo(openX, openY)
+          // Bezier control points at 4/3·tan(π/8)·r give a near-perfect quarter
+          // circle, which is as close as a PDF curve gets to an arc.
+          .bezierCurveTo(
+            openX + ux * r * 0.5523, openY + uy * r * 0.5523,
+            shutX + nx * r * 0.5523, shutY + ny * r * 0.5523,
+            shutX, shutY
+          )
+          .stroke()
+          .undash();
+      }
     } else {
       // A plain opening — no door, no glass. Show the reveals only.
       doc.lineWidth(0.6).strokeColor(INK)
@@ -336,7 +344,8 @@ function streamFloorPlanPdf(res, rooms, opts = {}) {
     else drawFloor(doc, plan, proj);
     drawObjects(doc, plan, proj);
     for (const wall of plan.walls) drawWall(doc, wall, proj);
-    for (const wall of plan.walls) drawOpenings(doc, wall, proj);
+    const inside = proj.p(plan.centroid.x, plan.centroid.z);
+    for (const wall of plan.walls) drawOpenings(doc, wall, proj, inside);
     if (floorSheet) {
       drawDimensions(doc, { ...plan, walls: [] }, proj);
       for (const r of entry.rooms) {

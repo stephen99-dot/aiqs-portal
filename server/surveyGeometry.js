@@ -88,9 +88,11 @@ function floorAreaOf(room, walls) {
 }
 
 // Normalise an openings list: kind, size, count, which wall.
+// A door can be a pair (leaves: 2) and glazed; a scanned one keeps which of
+// the scan's doors or windows it is (ref) and what the scanner called it.
 function openingsOf(room) {
   const list = parseJson(room.openings, []);
-  return (Array.isArray(list) ? list : []).map((o, i) => ({
+  return (Array.isArray(list) ? list : []).map((o, i) => openingExtras(o, {
     id: o.id || 'op' + (i + 1),
     kind: ['door', 'window', 'opening'].includes(o.kind) ? o.kind : 'opening',
     width_m: r2(num(o.width_m)),
@@ -100,6 +102,42 @@ function openingsOf(room) {
     notes: o.notes || '',
     source: o.source || 'user',
   })).filter((o) => o.width_m > 0 && o.height_m > 0);
+}
+function openingExtras(o, out) {
+  if (!o || typeof o !== 'object') return out;
+  if (out.kind === 'door' && num(o.leaves) === 2) out.leaves = 2;
+  if (out.kind === 'door' && o.glazed === true) out.glazed = true;
+  if (typeof o.ref === 'string' && /^[dwo]\d{1,3}(\+[dwo]\d{1,3})?$/.test(o.ref)) out.ref = o.ref;
+  if (['door', 'window', 'opening'].includes(o.scanned) && o.scanned !== out.kind) out.scanned = o.scanned;
+  return out;
+}
+const lowerFirst = (t) => t.charAt(0).toLowerCase() + t.slice(1);
+// What an opening is, in words: "Glazed double doors", "Window"…
+function openingName(o) {
+  if (!o || o.kind === 'window') return 'Window';
+  if (o.kind !== 'door') return 'Opening';
+  if (o.leaves === 2 && o.glazed) return num(o.width_m) >= 2.2 ? 'Glazed doors (bifold or patio)' : 'Glazed double doors (French or patio)';
+  if (o.leaves === 2) return 'Double doors';
+  return o.glazed ? 'Glazed door' : 'Door';
+}
+// The builder's own corrections of the scan's doors and windows, stamped on
+// the scan (_as) so every drawing of it shows the room as the builder says.
+function withOpeningEdits(capture, openings) {
+  const flat = flatCapture(capture);
+  const list = (Array.isArray(openings) ? openings : parseJson(openings, []) || []).filter((o) => o && typeof o.ref === 'string');
+  if (!flat || !list.length) return flat;
+  const lists = { d: 'doors', w: 'windows', o: 'openings' };
+  const out = { ...flat };
+  for (const o of list) {
+    const as = { kind: ['door', 'window', 'opening'].includes(o.kind) ? o.kind : 'opening', leaves: num(o.leaves) === 2 ? 2 : 1, glazed: o.glazed === true };
+    for (const ref of o.ref.split('+')) {
+      const key = lists[ref[0]]; const i = parseInt(ref.slice(1), 10);
+      if (!key || !Array.isArray(out[key]) || !out[key][i]) continue;
+      if (out[key] === flat[key]) out[key] = flat[key].slice();
+      out[key][i] = { ...out[key][i], _as: as };
+    }
+  }
+  return out;
 }
 
 // Everything a trade prices from, from one room row (JSON columns as stored).
@@ -114,6 +152,8 @@ function quantities(room) {
   const doorWidths = openings.filter((o) => o.kind !== 'window').reduce((s, o) => s + o.width_m * o.count, 0);
   const doors = openings.filter((o) => o.kind === 'door').reduce((s, o) => s + o.count, 0);
   const windows = openings.filter((o) => o.kind === 'window').reduce((s, o) => s + o.count, 0);
+  const doubleDoors = openings.filter((o) => o.kind === 'door' && o.leaves === 2).reduce((s, o) => s + o.count, 0);
+  const glazedDoors = openings.filter((o) => o.kind === 'door' && o.glazed).reduce((s, o) => s + o.count, 0);
   const plainOpenings = openings.filter((o) => o.kind === 'opening').reduce((s, o) => s + o.count, 0);
   const windowArea = openings.filter((o) => o.kind === 'window').reduce((s, o) => s + o.width_m * o.height_m * o.count, 0);
   const complete = floor > 0 && perimeter > 0;
@@ -131,6 +171,7 @@ function quantities(room) {
     volume_m3: r2(floor * H),
     window_m2: r2(windowArea),
     doors, windows, openings: plainOpenings,
+    double_doors: doubleDoors, glazed_doors: glazedDoors,
     walls,
     wall_count: walls.length,
   };
@@ -243,11 +284,13 @@ function alignAngle(raw) {
   const phi = Math.atan2(longest.b.z - longest.a.z, longest.b.x - longest.a.x);
   // Which way up: the wall with the door at the bottom, the way a plan is
   // drawn with the way in nearest the reader; with no door, the longest wall
-  // along the top.
+  // along the top. Only a door the scanner itself saw counts (not glass read
+  // as a glazed door, nor a builder's correction), so the walls keep their
+  // letters whatever the doors are later read or corrected as.
   try {
     const plan = FP.planOf(rotateCapture(capture, phi), 'x');
     const mid = (w) => (w.a.z + w.b.z) / 2;
-    const doorWall = plan.walls.find((w) => (w.openings || []).some((o) => o.kind === 'door'));
+    const doorWall = plan.walls.find((w) => (w.openings || []).some((o) => (o.scanned || o.kind) === 'door'));
     const lw = plan.walls.reduce((best, w) => (w.width > best.width ? w : best), plan.walls[0]);
     const flip = doorWall ? mid(doorWall) < plan.centroid.z : mid(lw) > plan.centroid.z;
     if (flip) return phi + Math.PI;
@@ -463,8 +506,24 @@ function sectionOf(capture) {
 }
 
 // opts.fixes: the room's taped walls (wall_fixes), applied before drawing.
+// What the plan read an opening as, beyond door/window: a pair, glazed, the
+// scan's own name for it when that was different (a window read as glazed
+// doors), how high its sill is, and which of the scan's openings it is.
+function openingDetail(o) {
+  return {
+    ...(o.leaves === 2 ? { leaves: 2 } : {}),
+    ...(o.glazed ? { glazed: true } : {}),
+    ...(o.scanned && o.scanned !== o.kind ? { scanned: o.scanned } : {}),
+    ...(o.edited ? { edited: true } : {}),
+    ...(o.sill != null && o.kind === 'window' ? { sill_m: r2(o.sill) } : {}),
+    ...(o.ref ? { ref: o.ref } : {}),
+  };
+}
+
+// opts.openings: the room's stored openings, so a door or window the builder
+// has corrected is drawn as they say.
 function planFromCapture(raw, name, opts) {
-  const capture = flatCapture(raw);
+  const capture = opts && opts.openings ? withOpeningEdits(raw, opts.openings) : flatCapture(raw);
   if (!capture) return null;
   const FP = require('./floorPlanGeometry');
   let prepared; let plan;
@@ -485,7 +544,7 @@ function planFromCapture(raw, name, opts) {
       ...(area != null ? { area_m2: r2(area), sloped: area < w.width * height * 0.93 } : {}),
       ...(w.confidence ? { confidence: w.confidence } : {}),
       ...(label && taped.has(label) ? { taped: true } : {}),
-      openings: (w.openings || []).map((o) => ({ kind: o.kind, from: Math.round(o.from * 1000) / 1000, to: Math.round(o.to * 1000) / 1000, width_m: r2(o.width), height_m: r2(o.height), ...(o.confidence ? { confidence: o.confidence } : {}) })),
+      openings: (w.openings || []).map((o) => ({ kind: o.kind, from: Math.round(o.from * 1000) / 1000, to: Math.round(o.to * 1000) / 1000, width_m: r2(o.width), height_m: r2(o.height), ...(o.confidence ? { confidence: o.confidence } : {}), ...openingDetail(o) })),
     };
   };
   const walls = chain.outline.map(wallOut);
@@ -550,7 +609,7 @@ function planFromCapture(raw, name, opts) {
 // than two drawable rooms.
 function floorPlanOf(rooms) {
   const FP = require('./floorPlanGeometry');
-  const list = (Array.isArray(rooms) ? rooms : []).map((r) => ({ r, raw: flatCapture(parseJson(r.capture, null)) })).filter((x) => x.raw && Array.isArray(x.raw.walls) && x.raw.walls.length);
+  const list = (Array.isArray(rooms) ? rooms : []).map((r) => ({ r, raw: withOpeningEdits(parseJson(r.capture, null), r.openings) })).filter((x) => x.raw && Array.isArray(x.raw.walls) && x.raw.walls.length);
   if (list.length < 2) return null;
   let longest = null;
   for (const x of list) for (const w of FP.segmentsOf(x.raw.walls)) if (!longest || w.width > longest.width) longest = w;
@@ -576,7 +635,7 @@ function floorPlanOf(rooms) {
   const shoelace = (pts) => { let s2 = 0; for (let i = 0; i < pts.length; i++) { const p = pts[i]; const q = pts[(i + 1) % pts.length]; s2 += p.x * q.y - q.x * p.y; } return Math.abs(s2) / 2; };
   const outRooms = placed.map(({ r, plan, chain }) => {
     const outline = chain.points.map(P);
-    const wallOut = (w) => ({ a: P(w.a), b: P(w.b), thickness_m: r2(w.thickness || 0.1), openings: (w.openings || []).map((o) => ({ kind: o.kind, from: Math.round(o.from * 1000) / 1000, to: Math.round(o.to * 1000) / 1000, width_m: r2(o.width) })) });
+    const wallOut = (w) => ({ a: P(w.a), b: P(w.b), thickness_m: r2(w.thickness || 0.1), openings: (w.openings || []).map((o) => ({ kind: o.kind, from: Math.round(o.from * 1000) / 1000, to: Math.round(o.to * 1000) / 1000, width_m: r2(o.width), ...(o.leaves === 2 ? { leaves: 2 } : {}), ...(o.glazed ? { glazed: true } : {}) })) });
     return {
       id: r.id, name: r.name || 'Room', closed: chain.closed,
       outline, walls: chain.outline.map(wallOut), interior: chain.interior.map(wallOut),
@@ -590,7 +649,7 @@ function floorPlanOf(rooms) {
 // from captures): one merged capture per floor.
 function floorCaptureOf(rooms) {
   const FP = require('./floorPlanGeometry');
-  const list = (Array.isArray(rooms) ? rooms : []).map((r) => ({ r, raw: flatCapture(parseJson(r.capture, null)) })).filter((x) => x.raw && Array.isArray(x.raw.walls) && x.raw.walls.length);
+  const list = (Array.isArray(rooms) ? rooms : []).map((r) => ({ r, raw: withOpeningEdits(parseJson(r.capture, null), r.openings) })).filter((x) => x.raw && Array.isArray(x.raw.walls) && x.raw.walls.length);
   if (list.length < 2) return null;
   let longest = null;
   for (const x of list) for (const w of FP.segmentsOf(x.raw.walls)) if (!longest || w.width > longest.width) longest = w;
@@ -607,6 +666,232 @@ function floorCaptureOf(rooms) {
     } catch (e) { /* skip */ }
   }
   return { capture: merged, labels };
+}
+
+// ── Rooms scanned on their own, joined into one floor ────────────────────────
+// Each scan measures from wherever the phone was when it began, so rooms
+// scanned one at a time share nothing. A room joined onto a floor carries
+// where its own plan (squared up, its corner at 0,0, as on its own page) sits
+// on that floor: plan_place { angle, x, y }: turned by angle (the same turn as
+// rotateTransform: x' = cos·x + sin·y, y' = −sin·x + cos·y), then moved by x, y.
+// Its own plan is canonical, so a rescan or a taped wall keeps it in place.
+const WALL_GAP_M = 0.1;   // an internal wall: the two rooms' faces of it this far apart
+function turnPt(p, angle) {
+  const c = Math.cos(angle); const s = Math.sin(angle);
+  return { x: c * p.x + s * p.y, y: -s * p.x + c * p.y };
+}
+function placePt(p, pl) {
+  const q = turnPt(p, pl.angle || 0);
+  return { x: q.x + (pl.x || 0), y: q.y + (pl.y || 0) };
+}
+function normAngle(a) {
+  let t = a % (2 * Math.PI);
+  if (t <= -Math.PI) t += 2 * Math.PI;
+  if (t > Math.PI) t -= 2 * Math.PI;
+  return Math.abs(t) < 1e-9 ? 0 : t;
+}
+function placementOf(v) {
+  const o = parseJson(v, null);
+  if (!o || typeof o !== 'object') return null;
+  const angle = Number(o.angle); const x = Number(o.x); const y = Number(o.y);
+  if (![angle, x, y].every(Number.isFinite) || Math.abs(x) > 500 || Math.abs(y) > 500) return null;
+  return { angle: normAngle(angle), x, y };
+}
+function pointInPolygon(p, pts) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const a = pts[i]; const b = pts[j];
+    if ((a.y > p.y) !== (b.y > p.y) && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}
+// The doors and open doorways of a room's plan (never windows), each with its
+// middle, which way is into the room, and its width: where rooms meet.
+function doorwaysOf(plan) {
+  const out = [];
+  if (!plan || !Array.isArray(plan.walls)) return out;
+  const pts = Array.isArray(plan.outline) ? plan.outline : [];
+  const centre = plan.centroid || polygonCentroid(pts);
+  for (const w of plan.walls) {
+    const dx = w.b.x - w.a.x; const dy = w.b.y - w.a.y; const len = Math.hypot(dx, dy);
+    if (len < 0.05) continue;
+    let n = { x: -dy / len, y: dx / len };
+    const mid = { x: (w.a.x + w.b.x) / 2, y: (w.a.y + w.b.y) / 2 };
+    const inward = pts.length >= 3 ? pointInPolygon({ x: mid.x + n.x * 0.2, y: mid.y + n.y * 0.2 }, pts) : (centre.x - mid.x) * n.x + (centre.y - mid.y) * n.y > 0;
+    if (!inward) n = { x: -n.x, y: -n.y };
+    for (const o of w.openings || []) {
+      if (o.kind === 'window') continue;
+      const f = (num(o.from) + num(o.to)) / 2;
+      out.push({ wall: w.label || null, kind: o.kind, centre: { x: w.a.x + dx * f, y: w.a.y + dy * f }, normal: n, width: num(o.width_m) });
+    }
+  }
+  return out;
+}
+// How much of one room's floor lies inside the others' (0–1), by sampling it.
+function overlapOf(outline, others) {
+  if (outline.length < 3 || !others.length) return 0;
+  const xs = outline.map((p) => p.x); const ys = outline.map((p) => p.y);
+  const step = Math.max(0.2, Math.min(0.4, (Math.max(...xs) - Math.min(...xs) + Math.max(...ys) - Math.min(...ys)) / 30));
+  let mine = 0; let shared = 0;
+  for (let x = Math.min(...xs) + step / 2; x < Math.max(...xs); x += step) {
+    for (let y = Math.min(...ys) + step / 2; y < Math.max(...ys); y += step) {
+      const p = { x, y };
+      if (!pointInPolygon(p, outline)) continue;
+      mine++;
+      if (others.some((o) => o.length >= 3 && pointInPolygon(p, o))) shared++;
+    }
+  }
+  return mine ? shared / mine : 0;
+}
+// How far a room's walls run along the others' (parallel, close): rooms that
+// fit together share wall lines, front walls in line, a party wall.
+function wallsAlong(walls, others) {
+  let total = 0;
+  for (const w of walls) {
+    const dx = w.b.x - w.a.x; const dy = w.b.y - w.a.y; const len = Math.hypot(dx, dy);
+    if (len < 0.3) continue;
+    const ux = dx / len; const uy = dy / len;
+    let best = 0;
+    for (const o of others) {
+      const ox = o.b.x - o.a.x; const oy = o.b.y - o.a.y; const ol = Math.hypot(ox, oy);
+      if (ol < 0.3 || Math.abs(ux * oy - uy * ox) / ol > 0.09) continue;   // not parallel (about 5°)
+      const off = Math.abs((o.a.x - w.a.x) * -uy + (o.a.y - w.a.y) * ux);
+      if (off > 0.3) continue;
+      const t1 = (o.a.x - w.a.x) * ux + (o.a.y - w.a.y) * uy; const t2 = (o.b.x - w.a.x) * ux + (o.b.y - w.a.y) * uy;
+      const run = Math.min(len, Math.max(t1, t2)) - Math.max(0, Math.min(t1, t2));
+      if (run > best) best = run;
+    }
+    total += Math.min(best, len);
+  }
+  return total;
+}
+// Where a room could go on a floor: for each of its doorways and each doorway
+// of a room already placed (about the same width, facing the other way), the
+// place that puts the two doorways together across an internal wall, scored by
+// how little it overlaps the others and how much of its walls line up with
+// theirs. Best first. placed: [{ id, name, plan, placement }]; room: { plan }.
+function suggestPlacements(placed, room) {
+  const plan = room && room.plan;
+  if (!plan || !Array.isArray(plan.walls) || !plan.walls.length) return [];
+  const list = (Array.isArray(placed) ? placed : []).filter((p) => p && p.plan && p.placement);
+  if (!list.length) return [{ angle: 0, x: 0, y: 0, score: 0, via: null }];
+  const mine = doorwaysOf(plan);
+  const theirs = list.flatMap((p) => doorwaysOf(p.plan).map((d) => ({ ...d, room: p, centre: placePt(d.centre, p.placement), normal: turnPt(d.normal, p.placement.angle) })));
+  const outlines = list.map((p) => (p.plan.outline || []).map((q) => placePt(q, p.placement)));
+  const walls = list.flatMap((p) => p.plan.walls.map((w) => ({ a: placePt(w.a, p.placement), b: placePt(w.b, p.placement) })));
+  const area = Math.max(1, num(plan.floor_m2));
+  const out = [];
+  for (const dB of mine) {
+    for (const dA of theirs) {
+      const diff = Math.abs(dA.width - dB.width);
+      if (diff > 0.25) continue;
+      let angle = Math.atan2(dB.normal.y, dB.normal.x) - Math.atan2(-dA.normal.y, -dA.normal.x);
+      // Square with the rooms already down when it nearly is: each plan is
+      // squared up by its own longest wall, so a house of square rooms comes
+      // out square.
+      const quarter = Math.round(angle / (Math.PI / 2)) * (Math.PI / 2);
+      if (Math.abs(angle - quarter) < (4 * Math.PI) / 180) angle = quarter;
+      angle = normAngle(angle);
+      const c = turnPt(dB.centre, angle);
+      const pl = { angle, x: dA.centre.x - dA.normal.x * WALL_GAP_M - c.x, y: dA.centre.y - dA.normal.y * WALL_GAP_M - c.y };
+      const outline = (plan.outline || []).map((q) => placePt(q, pl));
+      const overlap = overlapOf(outline, outlines);
+      if (overlap > 0.35) continue;
+      const along = wallsAlong(plan.walls.map((w) => ({ a: placePt(w.a, pl), b: placePt(w.b, pl) })), walls);
+      const score = along - 6 * overlap * Math.sqrt(area) - 4 * diff;
+      out.push({ angle: Math.round(angle * 1e6) / 1e6, x: Math.round(pl.x * 1000) / 1000, y: Math.round(pl.y * 1000) / 1000, score: Math.round(score * 100) / 100, overlap: Math.round(overlap * 100) / 100, via: { room_id: dA.room.id, room_name: dA.room.name || 'Room', wall: dA.wall, my_wall: dB.wall, kind: dA.kind } });
+    }
+  }
+  out.sort((p, q) => q.score - p.score);
+  // The same place reached through two doorways is one suggestion.
+  const kept = [];
+  for (const s of out) {
+    if (kept.some((k) => Math.abs(normAngle(k.angle - s.angle)) < 0.035 && Math.hypot(k.x - s.x, k.y - s.y) < 0.2)) continue;
+    kept.push(s);
+    if (kept.length >= 8) break;
+  }
+  return kept;
+}
+
+// Rooms scanned in one go already share a frame: where each one's own plan
+// sits on that floor, as floorPlanOf lays them out (so a floor scanned in one
+// go can be added to by hand). { roomId: { angle, x, y } }.
+function naturalPlacements(rooms) {
+  const FP = require('./floorPlanGeometry');
+  const list = (Array.isArray(rooms) ? rooms : []).map((r) => ({ r, raw: withOpeningEdits(parseJson(r.capture, null), r.openings) })).filter((x) => x.raw && Array.isArray(x.raw.walls) && x.raw.walls.length);
+  if (!list.length) return {};
+  let longest = null;
+  for (const x of list) for (const w of FP.segmentsOf(x.raw.walls)) if (!longest || w.width > longest.width) longest = w;
+  if (!longest) return {};
+  const shared = Math.atan2(longest.b.z - longest.a.z, longest.b.x - longest.a.x);
+  const each = [];
+  for (const { r, raw } of list) {
+    try {
+      const prepared = prepareCapture(raw, r.wall_fixes);
+      const d = shared - prepared.angle;
+      const own = FP.planOf(prepared.capture, 'x');
+      const turned = FP.planOf(rotateCapture(prepared.capture, d), 'x');
+      if (!own.walls.length) continue;
+      each.push({ id: r.id, d, o: { x: own.bounds.minX, y: own.bounds.minZ }, b: turned.bounds });
+    } catch (e) { /* left off */ }
+  }
+  const minX = Math.min(...each.map((e) => e.b.minX)); const minY = Math.min(...each.map((e) => e.b.minZ));
+  const out = {};
+  for (const e of each) { const ro = turnPt(e.o, e.d); out[e.id] = { angle: normAngle(e.d), x: ro.x - minX, y: ro.y - minY }; }
+  return out;
+}
+
+// A floor of rooms each placed by hand (or by a doorway): the same drawing as
+// floorPlanOf. rooms: [{ id, name, plan, placement }], plan as planFromCapture.
+function placedFloorPlan(rooms) {
+  const list = (Array.isArray(rooms) ? rooms : []).filter((r) => r && r.plan && r.placement && Array.isArray(r.plan.walls) && r.plan.walls.length);
+  if (list.length < 2) return null;
+  const placed = list.map(({ id, name, plan, placement: pl }) => {
+    const P = (p) => placePt(p, pl);
+    const wallOut = (w) => ({ a: P(w.a), b: P(w.b), thickness_m: w.thickness_m, openings: (w.openings || []).map((o) => ({ kind: o.kind, from: o.from, to: o.to, width_m: o.width_m, ...(o.leaves === 2 ? { leaves: 2 } : {}), ...(o.glazed ? { glazed: true } : {}) })) });
+    return { id, name: name || 'Room', closed: !!plan.closed, outline: (plan.outline || []).map(P), walls: plan.walls.map(wallOut), interior: (plan.interior || []).map(wallOut), centroid: P(plan.centroid || polygonCentroid(plan.outline || [])), floor_m2: plan.floor_m2 };
+  });
+  const pts = placed.flatMap((r) => [...r.outline, ...r.walls.flatMap((w) => [w.a, w.b])]);
+  const minX = Math.min(...pts.map((p) => p.x)); const minY = Math.min(...pts.map((p) => p.y));
+  const maxX = Math.max(...pts.map((p) => p.x)); const maxY = Math.max(...pts.map((p) => p.y));
+  const S = (p) => ({ x: Math.round((p.x - minX) * 1000) / 1000, y: Math.round((p.y - minY) * 1000) / 1000 });
+  const shift = (w) => ({ ...w, a: S(w.a), b: S(w.b) });
+  const outRooms = placed.map((r) => ({ ...r, outline: r.outline.map(S), walls: r.walls.map(shift), interior: r.interior.map(shift), centroid: S(r.centroid) }));
+  return { rooms: outRooms, bounds: { w: r2(maxX - minX), h: r2(maxY - minY) }, floor_m2: r2(outRooms.reduce((s, x) => s + num(x.floor_m2), 0)) };
+}
+
+// Move every surface of a capture across the floor by dx, dz.
+function moveCapture(capture, dx, dz) {
+  if (!capture || (!dx && !dz)) return capture;
+  const mv = (list) => (Array.isArray(list) ? list.map((s) => {
+    if (!s || !Array.isArray(s.transform) || s.transform.length < 16) return s;
+    const m = s.transform.slice(); m[12] = num(m[12]) + dx; m[14] = num(m[14]) + dz;
+    return { ...s, transform: m };
+  }) : list);
+  return { ...capture, walls: mv(capture.walls), doors: mv(capture.doors), windows: mv(capture.windows), openings: mv(capture.openings), objects: mv(capture.objects), floors: mv(capture.floors) };
+}
+// The same floor as one capture, for the plan PDF (floorPlanPdf draws from
+// captures): each room as on its own page, then onto the floor. rooms: rows.
+function placedFloorCapture(rooms) {
+  const FP = require('./floorPlanGeometry');
+  const merged = { walls: [], doors: [], windows: [], openings: [], objects: [] };
+  const labels = [];
+  for (const r of Array.isArray(rooms) ? rooms : []) {
+    const pl = placementOf(r.plan_place);
+    if (!pl) continue;
+    try {
+      const prepared = prepareCapture(withOpeningEdits(parseJson(r.capture, null), r.openings), r.wall_fixes);
+      if (!prepared) continue;
+      const own = FP.planOf(prepared.capture, 'x');
+      if (!own.walls.length) continue;
+      let c = moveCapture(prepared.capture, -own.bounds.minX, -own.bounds.minZ);
+      c = moveCapture(rotateCapture(c, pl.angle), pl.x, pl.y);
+      for (const k of Object.keys(merged)) if (Array.isArray(c[k])) merged[k].push(...c[k]);
+      const plan = FP.planOf(c, r.name || 'Room');
+      labels.push({ name: r.name || 'Room', centroid: plan.centroid, floor_m2: plan.floorArea, outline: plan.outline });
+    } catch (e) { /* left off the sheet */ }
+  }
+  return labels.length >= 2 ? { capture: merged, labels } : null;
 }
 
 function polygonCentroid(pts) {
@@ -631,7 +916,7 @@ function polygonCentroid(pts) {
 function sceneOf(room) {
   const shape = room.shape || 'rectangular';
   if (shape === 'custom') {
-    const plan = room.plan && typeof room.plan === 'object' ? room.plan : planFromCapture(parseJson(room.capture, null), room.name, { fixes: room.wall_fixes });
+    const plan = room.plan && typeof room.plan === 'object' ? room.plan : planFromCapture(parseJson(room.capture, null), room.name, { fixes: room.wall_fixes, openings: room.openings });
     if (!plan) return null;
     return {
       kind: 'plan',
@@ -650,7 +935,7 @@ function sceneOf(room) {
     const label = walls[i] ? walls[i].label : null;
     return {
       label, a: p, b: outline.points[(i + 1) % n], height_m: walls[i] ? walls[i].height_m : (num(room.height_m) || DEFAULT_HEIGHT),
-      openings: layout.filter((l) => l.wall === label).map((l) => ({ kind: l.opening.kind, from: l.from, to: l.to, width_m: l.opening.width_m, height_m: l.opening.height_m })),
+      openings: layout.filter((l) => l.wall === label).map((l) => ({ kind: l.opening.kind, from: l.from, to: l.to, width_m: l.opening.width_m, height_m: l.opening.height_m, ...(l.opening.leaves === 2 ? { leaves: 2 } : {}), ...(l.opening.glazed ? { glazed: true } : {}) })),
     };
   });
   return {
@@ -689,6 +974,14 @@ function scanCheck(room, plan) {
   if (unsure.length) say('warn', 'confidence', 'The scanner wasn\'t sure of wall' + (unsure.length > 1 ? 's ' : ' ') + labels(unsure) + '. Tape ' + (unsure.length > 1 ? 'them' : 'it') + ' to be sure.', unsure[0].label);
   const unsureOps = walls.flatMap((w) => (w.openings || []).filter((o) => o.confidence === 'low').map((o) => 'the ' + o.kind + ' on wall ' + w.label));
   if (unsureOps.length) say('warn', 'opening_confidence', 'The scanner wasn\'t sure of ' + listOf(unsureOps) + '. Check ' + (unsureOps.length > 1 ? 'their sizes' : 'its size') + ' below.');
+  // Doors the scanner can't name on its own, read from their size and where
+  // they sit — said, so the builder can put it right if the reading is wrong.
+  const readAs = walls.flatMap((w) => (w.openings || []).filter((o) => o.kind === 'door' && !o.edited && (o.scanned === 'window' || o.leaves === 2)).map((o) => ({ o, wall: w.label })));
+  if (readAs.length) {
+    say('info', 'doors_read', readAs.map(({ o, wall }) => (o.scanned === 'window'
+      ? 'The glass on wall ' + wall + ' comes down to the floor, so it\'s down as ' + lowerFirst(openingName(o))
+      : 'The door on wall ' + wall + ' is ' + num(o.width_m).toFixed(2) + ' m wide, so it\'s down as double doors')).join('. ') + '. If that\'s wrong, change it under Doors, windows & openings.', readAs[0].wall);
+  }
   const loose = openingsOf(room).filter((o) => o.source === 'measured' && !o.wall);
   if (loose.length) say('warn', 'unplaced', loose.length + ' ' + (loose.length > 1 ? 'doors or windows weren\'t' : (loose[0].kind === 'window' ? 'window wasn\'t' : 'door or opening wasn\'t')) + ' on any wall the scanner saw. Check ' + (loose.length > 1 ? 'them' : 'it') + ' below, or delete ' + (loose.length > 1 ? 'them' : 'it') + '.');
   if (q.doors + q.openings === 0) say('warn', 'no_door', 'No door was picked up. If the room has one, add it below, or scan again starting in the doorway.');
@@ -772,11 +1065,51 @@ function planOfRoom(room) {
   if (!room) return null;
   if (room.plan && typeof room.plan === 'object') return room.plan;
   const capture = parseJson(room.capture, null);
-  return capture ? planFromCapture(capture, room.name, { fixes: room.wall_fixes }) : null;
+  return capture ? planFromCapture(capture, room.name, { fixes: room.wall_fixes, openings: room.openings }) : null;
 }
 
 // A short, factual description of a room for the pricing take-off: the
 // quantities are stated as ground truth so the model measures nothing twice.
+// ── Which rooms a job's description is about ─────────────────────────────────
+// A job starts with one description ("Alterations to a living room. Green
+// wallpaper and new flooring"). When a room is added that the description
+// never mentions (a kitchen), that work is not the kitchen's: the room needs
+// its own, and nothing is priced or painted there until it has some.
+const ROOM_KINDS = [
+  ['living', 'the living room', /\b(living|sitting|family|reception|front|drawing)[\s-]?rooms?\b|\blounges?\b/],
+  ['kitchen', 'the kitchen', /\bkitchens?\b/],
+  ['dining', 'the dining room', /\bdining\b|\bdiners?\b/],
+  ['bedroom', 'the bedroom', /\bbed[\s-]?rooms?\b|\bbox[\s-]?rooms?\b|\bnurser(y|ies)\b|\bguest[\s-]?rooms?\b/],
+  ['bathroom', 'the bathroom', /\bbath[\s-]?rooms?\b|\bshower[\s-]?rooms?\b|\bwet[\s-]?rooms?\b|\ben[\s-]?suites?\b/],
+  ['wc', 'the WC', /\bw\.?c\.?s?\b|\btoilets?\b|\bcloak[\s-]?rooms?\b|\bloo\b/],
+  ['hall', 'the hall', /\bhall(way)?s?\b|\bentrance\b|\bporch(es)?\b|\bvestibule\b/],
+  ['landing', 'the landing', /\blandings?\b|\bstair(s|case|way)?\b/],
+  ['utility', 'the utility room', /\butility\b/],
+  ['office', 'the office', /\boffices?\b|\bstudy\b/],
+  ['conservatory', 'the conservatory', /\bconservator(y|ies)\b|\borangery\b/],
+  ['garage', 'the garage', /\bgarages?\b/],
+  ['loft', 'the loft', /\blofts?\b|\battics?\b/],
+];
+const WHOLE_HOUSE = /\b(whole|entire|full)[\s-]+(house|property|flat|home|bungalow|ground floor|first floor|downstairs|upstairs)\b|\bthroughout the (house|property|flat|home)\b|\b(all|every)\s+(the\s+)?rooms?\b|\b(house|property)[\s-]?wide\b|\brewire\b|\b(full|complete)\s+(refurb|refurbishment|renovation)\b/;
+function roomKinds(text) {
+  const t = String(text || '').toLowerCase();
+  return ROOM_KINDS.filter(([, , re]) => re.test(t)).map(([k]) => k);
+}
+// { covers: 'none' (no description) | 'all' (the whole place, or no room
+// named) | 'this' (names this room) | 'other' (names other rooms only) |
+// 'unknown' (can't tell what this room is), named: 'the living room' }
+function briefCoverage(brief, room) {
+  const b = String(brief || '').trim();
+  if (!b) return { covers: 'none', named: '' };
+  if (WHOLE_HOUSE.test(b.toLowerCase())) return { covers: 'all', named: '' };
+  const named = roomKinds(b);
+  if (!named.length) return { covers: 'all', named: '' };
+  const label = listOf(named.map((k) => ROOM_KINDS.find((x) => x[0] === k)[1]));
+  const mine = roomKinds(((room && room.name) || '') + ' ' + ((room && room.room_type) || ''));
+  if (!mine.length) return { covers: 'unknown', named: label };
+  return { covers: mine.some((k) => named.includes(k)) ? 'this' : 'other', named: label };
+}
+
 // inJob: the room is one of several in a job whose own description is
 // priced too, so the room's work is labelled as the part of that job done in
 // this room (priced once), and a room note that only repeats the job's
@@ -795,6 +1128,9 @@ function describeForPricing(room, q, survey, opts) {
     lines.push('- Wall area ' + q.wall_gross_m2 + ' m² gross, ' + q.wall_net_m2 + ' m² net of openings (' + q.openings_m2 + ' m² of doors/windows).');
     lines.push('- Perimeter ' + q.perimeter_m + ' m. Skirting ' + q.skirting_m + ' m. Coving/cornice ' + q.coving_m + ' m.');
     lines.push('- Doors ' + q.doors + ', windows ' + q.windows + (q.window_m2 ? ' (' + q.window_m2 + ' m² glazed)' : '') + (q.openings ? ', open doorways ' + q.openings : '') + '.');
+    // A pair of doors or a glazed door is its own door set, priced as one.
+    const sets = openingsOf(room).filter((o) => o.kind === 'door' && (o.leaves === 2 || o.glazed));
+    if (sets.length) lines.push('- Door sets: ' + sets.map((o) => (o.count > 1 ? o.count + ' × ' : '') + openingName(o) + ' ' + o.width_m + ' × ' + o.height_m + ' m' + (o.wall ? ' on wall ' + o.wall : '')).join('; ') + '. Each is one door set (a pair of leaves and/or glazing), not two single doors or a window.');
     const sloped = (q.walls || []).filter((w) => w.sloped);
     if (sloped.length) lines.push('- Sloped ceiling: wall' + (sloped.length > 1 ? 's ' : ' ') + listOf(sloped.map((w) => w.label)) + ' sit under it, and the wall area above allows for the slope.');
   } else {
@@ -824,6 +1160,7 @@ function describeForPricing(room, q, survey, opts) {
   const brief = String((opts && opts.brief) || '').trim();
   const repeatsBrief = inJob && brief && (work === brief || brief.includes(work));
   if (work && !repeatsBrief) lines.push((inJob ? 'Work in this room (part of the job above — price each item once, not again from the job description): ' : 'WORK TO PRICE (price only this): ') + work.slice(0, 800));
+  else if (!work && inJob && briefCoverage(brief, room).covers === 'other') lines.push('Work in this room: none given yet. The job description is about ' + briefCoverage(brief, room).named + ', not this room — do not price that work here; list this room under missing information.');
   return lines.join('\n');
 }
 
@@ -847,11 +1184,14 @@ function describeJobForPricing(survey, rooms) {
   const brief = String(survey.brief || '').trim();
   const ownWork = (r) => { const w = String(r.work_wanted || '').trim(); return w && !(brief && (w === brief || brief.includes(w))) ? w : ''; };
   if (unmeasured.length) lines.push('Rooms not measured yet: ' + unmeasured.map((r) => (r.name || 'Room') + (ownWork(r) ? ' (' + ownWork(r).slice(0, 200) + ')' : '')).join('; ') + '. Price their work from the description and state the sizes assumed.');
+  const idle = list.filter((r) => !String(r.work_wanted || '').trim() && briefCoverage(brief, r).covers === 'other');
+  if (idle.length) lines.push('No work given yet for ' + listOf(idle.map((r) => r.name || 'Room')) + ': the description above is about ' + briefCoverage(brief, idle[0]).named + ', so do not price its work in ' + (idle.length > 1 ? 'those rooms' : 'that room') + '. Name ' + (idle.length > 1 ? 'them' : 'it') + ' under missing information.');
   return lines.join('\n');
 }
 
 module.exports = {
-  quantities, wallsOf, openingsOf, layoutOpenings, outlineOf, floorAreaOf, planFromCapture, alignCapture, alignAngle, rotateTransform, rotateCapture, sceneOf, polygonCentroid,
+  quantities, wallsOf, openingsOf, openingExtras, openingName, lowerFirst, withOpeningEdits, layoutOpenings, outlineOf, floorAreaOf, planFromCapture, alignCapture, alignAngle, rotateTransform, rotateCapture, sceneOf, polygonCentroid,
   polygonArea3D, stretchCapture, prepareCapture, wallFixList, settleWallFixes, scanCheck, fittingsOf, planOfRoom, floorPlanOf, floorCaptureOf, SECTION_TYPES,
-  describeForPricing, describeJobForPricing, parseJson, DEFAULT_HEIGHT, WALL_LABELS, num, r2, r1,
+  turnPt, placePt, placementOf, doorwaysOf, suggestPlacements, naturalPlacements, placedFloorPlan, placedFloorCapture, moveCapture, WALL_GAP_M,
+  describeForPricing, describeJobForPricing, briefCoverage, roomKinds, parseJson, DEFAULT_HEIGHT, WALL_LABELS, num, r2, r1,
 };

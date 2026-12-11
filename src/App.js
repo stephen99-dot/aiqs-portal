@@ -44,6 +44,7 @@ import NewJobPage from './pages/NewJobPage';
 import LearnPage from './pages/LearnPage';
 import SurveyPage from './pages/SurveyPage';
 import SurveyRoomPage from './pages/SurveyRoomPage';
+import SurveyFloorPage from './pages/SurveyFloorPage';
 import WhatsAppWidget from './components/WhatsAppWidget';
 import AdminNotifications from './components/AdminNotifications';
 import OfflineBanner from './components/OfflineBanner';
@@ -140,6 +141,7 @@ function AppInner() {
           <Route path="/learn" element={<LearnPage />} />
           <Route path="/surveys/:id" element={<SurveyPage />} />
           <Route path="/surveys/:id/rooms/:roomId" element={<SurveyRoomPage />} />
+          <Route path="/surveys/:id/floor-plan" element={<SurveyFloorPage />} />
           <Route path="/my-rates" element={<MyRatesPage />} />
           <Route path="/ai-memory" element={<AIMemoryPage />} />
           <Route path="/onboarding" element={<OnboardingPage />} />
