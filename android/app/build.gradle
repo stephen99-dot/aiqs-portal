@@ -10,7 +10,7 @@ android {
         // The cloud build (.github/workflows/android.yml) passes these in; a
         // build from Android Studio uses the defaults.
         versionCode((System.getenv("ANDROID_VERSION_CODE") ?: "1").toInteger())
-        versionName(System.getenv("ANDROID_VERSION_NAME") ?: "1.0.1")
+        versionName(System.getenv("ANDROID_VERSION_NAME") ?: "1.2.0")
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

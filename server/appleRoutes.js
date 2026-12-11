@@ -20,23 +20,13 @@
 // ═══════════════════════════════════════════════════════════════════════════════
 
 const express = require('express');
-const db = require('./database');
 const { authMiddleware } = require('./auth');
 const iap = require('./appleIap');
 const plans = require('./maxPlans');
 
 const router = express.Router();
 
-function state(userId) {
-  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
-  let credits = null;
-  try { const b = require('./boqCredits').getBoqBalance(userId); credits = b.total === Infinity ? null : b.total; } catch (e) { credits = null; }
-  const e = plans.entitlements(user);
-  return {
-    credits, unlimited_credits: credits === null,
-    max: { plan: e.plan, plan_name: e.plan_name, status: e.status, interval: e.interval, renews_at: e.renews_at, cancels_at: e.cancels_at, billed_by: e.billed_by, source: e.source },
-  };
-}
+const state = require('./storeAccount').accountState;
 
 function refuse(res, err) {
   if (err instanceof iap.AppleError) return res.status(err.status).json({ error: err.message, code: err.code });

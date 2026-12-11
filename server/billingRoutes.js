@@ -180,6 +180,10 @@ async function liveSubscription(req, res) {
     res.status(409).json({ error: 'Your MAX package is billed by Apple. Change or cancel it on your iPhone: Settings → your name → Subscriptions → AI QS.', code: 'APPLE_BILLED' });
     return null;
   }
+  if (plans.billedBy(user) === 'google') {
+    res.status(409).json({ error: 'Your MAX package is billed by Google Play. Change or cancel it in the Play Store app: your profile picture → Payments & subscriptions → Subscriptions → AI QS.', code: 'GOOGLE_BILLED' });
+    return null;
+  }
   const stripe = stripeClient();
   if (!stripe) { res.status(500).json({ error: 'Stripe not configured' }); return null; }
   const sub = await stripe.subscriptions.retrieve(user.max_subscription_id);

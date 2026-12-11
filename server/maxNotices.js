@@ -58,11 +58,12 @@ function planText(sub) {
   const plan = sub && plans.PLANS[sub.plan];
   if (!plan) return 'MAX';
   if (sub.billed_by === 'apple') return plan.name + (sub.interval === 'year' ? ', yearly' : ', monthly') + ', billed by Apple';
+  if (sub.billed_by === 'google') return plan.name + (sub.interval === 'year' ? ', yearly' : ', monthly') + ', billed by Google Play';
   return plan.name + (sub.interval === 'year' ? ` — £${plan.yearly_gbp} a year` : ` — £${plan.monthly_gbp} a month`);
 }
 function userPlan(user) {
   if (!user) return null;
-  return { plan: user.max_plan, interval: user.max_plan_interval, billed_by: String(user.max_subscription_id || '').startsWith('apple:') ? 'apple' : 'stripe' };
+  return { plan: user.max_plan, interval: user.max_plan_interval, billed_by: plans.billedBy(user) || 'stripe' };
 }
 function countLine() {
   const c = plans.subscriberCounts();
@@ -106,7 +107,7 @@ function cancelled({ user, endsAt, source = 'website', sandbox = false }) {
   if (!user) return Promise.resolve();
   const sub = userPlan(user);
   return mailAdmin('max_admin_cancelled', `MAX cancelled: ${who(user)}${tag({ sandbox })}`, [
-    `${who(user)} cancelled ${planText(sub)}${source === 'app' ? ' (in their iPhone settings)' : ''}.`,
+    `${who(user)} cancelled ${planText(sub)}${source === 'app' ? ' (in their iPhone settings)' : source === 'google' ? ' (in Google Play)' : ''}.`,
     endsAt ? `MAX stays on until ${longDate(endsAt)}, then comes off. Nothing more is taken.` : 'Nothing more will be taken.',
     `Account email: ${user.email}`,
     'If they turn it back on before then, you will get another email.',
@@ -144,29 +145,33 @@ function openIssues(userId) {
 function reminderEmail(user, issue, n) {
   const last = n >= REMINDER_AFTER_DAYS.length;
   const apple = issue.provider === 'apple';
+  const google = issue.provider === 'google';
+  const store = apple || google;
   const what = issue.amount_text ? `the ${issue.amount_text} payment for AI QS MAX` : 'the payment for your AI QS MAX subscription';
   const subject = n === 1
-    ? (apple ? 'Apple couldn\'t renew your AI QS MAX subscription' : 'Your AI QS MAX payment didn\'t go through')
+    ? (apple ? 'Apple couldn\'t renew your AI QS MAX subscription' : google ? 'Google Play couldn\'t renew your AI QS MAX subscription' : 'Your AI QS MAX payment didn\'t go through')
     : last ? 'Last reminder: your AI QS MAX payment is still outstanding' : 'Reminder: your AI QS MAX payment is still outstanding';
   const heading = n === 1 ? 'We couldn\'t take your MAX payment' : last ? 'Your MAX payment is still outstanding' : 'A reminder about your MAX payment';
   const fix = apple
     ? 'Apple bills this subscription. On your iPhone go to Settings → your name → Payment & Shipping and update your payment method. Apple will try again by itself.'
-    : 'Update your card from Manage billing on your plan page and the payment is taken automatically. It takes a minute.';
+    : google
+      ? 'Google Play bills this subscription. In the Play Store app tap your profile picture → Payments & subscriptions → Payment methods and update it. Google will try again by itself.'
+      : 'Update your card from Manage billing on your plan page and the payment is taken automatically. It takes a minute.';
   const paragraphs = [
     `Hi ${firstName(user)},`,
     n === 1
-      ? `${apple ? 'Apple' : 'Your bank'} declined ${what} on ${longDate(issue.failed_at)}. It is usually an expired card or a new card number.`
+      ? `${apple ? 'Apple' : google ? 'Google Play' : 'Your bank'} declined ${what} on ${longDate(issue.failed_at)}. It is usually an expired card or a new card number.`
       : `${what.charAt(0).toUpperCase() + what.slice(1)} from ${longDate(issue.failed_at)} still hasn't gone through.`,
     last
       ? 'MAX is still on for now, but if the payment can\'t be taken it will be switched off. Your estimates, contracts and rates stay saved either way.'
       : 'MAX stays on while it is retried, so you can keep working.',
     fix,
-    !apple && issue.pay_url ? { button: true, label: 'Or pay this invoice now', url: issue.pay_url } : null,
+    !store && issue.pay_url ? { button: true, label: 'Or pay this invoice now', url: issue.pay_url } : null,
     'If you meant to stop MAX, you can cancel from the same page and nothing more is taken. Any questions, just reply to this email.',
   ].filter(Boolean);
   return {
     type: 'max_payment_reminder_' + n, to: user.email, subject, heading, paragraphs,
-    ...(apple ? {} : { ctaText: 'Update my card', ctaUrl: portalUrl() + '/upgrade' }),
+    ...(store ? {} : { ctaText: 'Update my card', ctaUrl: portalUrl() + '/upgrade' }),
   };
 }
 
@@ -180,7 +185,7 @@ function sendReminder(issue, now) {
 
 // A MAX payment failed. Stripe sends this on every retry of the same invoice:
 // only the first one for an invoice emails anybody; the sweep does the rest.
-// { user, provider: 'stripe'|'apple', key, subscriptionId, amountMinor, currency, payUrl, sandbox, now }
+// { user, provider: 'stripe'|'apple'|'google', key, subscriptionId, amountMinor, currency, payUrl, sandbox, now }
 function paymentFailed({ user, provider = 'stripe', key, subscriptionId, amountMinor, currency, payUrl, sandbox = false, now = Date.now() }) {
   if (!user || !key) return Promise.resolve({ state: 'skipped' });
   const id = provider + ':' + key;
@@ -194,10 +199,10 @@ function paymentFailed({ user, provider = 'stripe', key, subscriptionId, amountM
     .run(id, user.id, provider, subscriptionId || null, amountText, payUrl || null, new Date(now).toISOString());
   const issue = db.prepare('SELECT * FROM max_payment_issues WHERE id = ?').get(id);
   const jobs = [mailAdmin('max_admin_payment_failed', `MAX payment failed: ${who(user)}${amountText ? ' (' + amountText + ')' : ''}${tag({ sandbox })}`, [
-    `${provider === 'apple' ? 'Apple' : 'Stripe'} could not take ${who(user)}'s ${planText(userPlan(user))} payment${amountText ? ' of ' + amountText : ''}.`,
+    `${provider === 'apple' ? 'Apple' : provider === 'google' ? 'Google Play' : 'Stripe'} could not take ${who(user)}'s ${planText(userPlan(user))} payment${amountText ? ' of ' + amountText : ''}.`,
     sandbox ? 'Sandbox purchase: the customer is not emailed.' : `They have been emailed to update their payment method, and will be reminded again after ${REMINDER_AFTER_DAYS[1]} and ${REMINDER_AFTER_DAYS[2]} days unless it goes through. MAX stays on meanwhile.`,
     `Account email: ${user.email}`,
-    provider === 'apple' ? 'Apple retries the payment itself.' : 'Stripe retries the card on its own schedule (Settings → Billing → Revenue recovery).',
+    provider === 'apple' ? 'Apple retries the payment itself.' : provider === 'google' ? 'Google Play retries the payment itself.' : 'Stripe retries the card on its own schedule (Settings → Billing → Revenue recovery).',
   ])];
   if (!sandbox) jobs.push(sendReminder(issue, now));
   return Promise.all(jobs).then(() => ({ state: 'reminded', id }));
@@ -233,6 +238,7 @@ function planEnded({ user, sandbox = false, now = Date.now() }) {
   db.prepare("UPDATE max_payment_issues SET resolved_at = ?, resolution = 'ended' WHERE user_id = ? AND resolved_at IS NULL").run(new Date(now).toISOString(), user.id);
   if (sandbox) return Promise.resolve({ state: 'closed' });
   const apple = open.some((i) => i.provider === 'apple');
+  const google = open.some((i) => i.provider === 'google');
   return mail({
     type: 'max_payment_ended', to: user.email,
     subject: 'AI QS MAX has been switched off',
@@ -241,9 +247,9 @@ function planEnded({ user, sandbox = false, now = Date.now() }) {
       `Hi ${firstName(user)},`,
       'We couldn\'t take the payment for your MAX subscription, so it has now ended and nothing more will be taken.',
       'Your estimates, contracts, rates and jobs are all still saved. Restart MAX whenever you like and everything is there.',
-      apple ? 'To restart it, subscribe again in the AI QS app on your iPhone.' : null,
+      apple ? 'To restart it, subscribe again in the AI QS app on your iPhone.' : google ? 'To restart it, subscribe again in the AI QS app on your Android phone.' : null,
     ].filter(Boolean),
-    ...(apple ? {} : { ctaText: 'Restart MAX', ctaUrl: portalUrl() + '/upgrade' }),
+    ...(apple || google ? {} : { ctaText: 'Restart MAX', ctaUrl: portalUrl() + '/upgrade' }),
   }).then(() => ({ state: 'ended_told' }));
 }
 

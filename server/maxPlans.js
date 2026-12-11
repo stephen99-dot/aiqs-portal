@@ -207,11 +207,12 @@ function fromStripe(subscription) {
 function syncFromStripe(user, subscription) {
   const sub = fromStripe(subscription);
   if (!sub) return null;
-  // A plan billed by Apple (in-app purchase on iPhone, appleIap.js) is not
-  // Stripe's to end: an old Stripe subscription found by email going dead
-  // must not switch off what the builder is paying Apple for.
-  if (billedBy(user) === 'apple' && isSubscribed(user) && user.max_subscription_id !== subscription.id && !LIVE_STATUSES.includes(subscription.status)) {
-    console.log(`[MAX plans] ignoring ${subscription.status} Stripe subscription ${subscription.id} — ${user.email}'s plan is billed by Apple`);
+  // A plan billed by Apple or Google Play (in-app purchase, appleIap.js /
+  // googlePlay.js) is not Stripe's to end: an old Stripe subscription found
+  // by email going dead must not switch off what the builder pays the store.
+  const store = billedBy(user);
+  if ((store === 'apple' || store === 'google') && isSubscribed(user) && user.max_subscription_id !== subscription.id && !LIVE_STATUSES.includes(subscription.status)) {
+    console.log(`[MAX plans] ignoring ${subscription.status} Stripe subscription ${subscription.id} — ${user.email}'s plan is billed by ${store === 'apple' ? 'Apple' : 'Google Play'}`);
     return null;
   }
   if (LIVE_STATUSES.includes(subscription.status)) return activate(user, sub);
@@ -227,11 +228,14 @@ function parseOverrides(raw) {
 }
 
 // Who bills the plan: 'apple' (bought in the iPhone app — the subscription
-// id is 'apple:' + Apple's original transaction id) or 'stripe'.
+// id is 'apple:' + Apple's original transaction id), 'google' (bought in the
+// Android app — 'google:' + Google Play's purchase token) or 'stripe'.
 function billedBy(user) {
   const id = user && user.max_subscription_id ? String(user.max_subscription_id) : '';
   if (!id) return null;
-  return id.startsWith('apple:') ? 'apple' : 'stripe';
+  if (id.startsWith('apple:')) return 'apple';
+  if (id.startsWith('google:')) return 'google';
+  return 'stripe';
 }
 
 // A paid plan that is currently live on the account.

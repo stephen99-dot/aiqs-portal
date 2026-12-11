@@ -20,8 +20,8 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: 'Version users see (e.g. 1.0.1)'
-        default: '1.0.1'
+        description: 'Version users see (e.g. 1.2.0)'
+        default: '1.2.0'
         required: true
       version_code:
         description: 'Version code — must be higher than the last one uploaded to Google Play. Leave blank to use the run number.'
@@ -40,7 +40,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
-      ANDROID_VERSION_NAME: ${{ inputs.version_name || '1.0.1' }}
+      ANDROID_VERSION_NAME: ${{ inputs.version_name || '1.2.0' }}
       ANDROID_VERSION_CODE: ${{ inputs.version_code || github.run_number }}
     steps:
       - uses: actions/checkout@v4
@@ -121,7 +121,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      ANDROID_VERSION_NAME: ${{ inputs.version_name || '1.0.1' }}
+      ANDROID_VERSION_NAME: ${{ inputs.version_name || '1.2.0' }}
     steps:
       - uses: actions/checkout@v4
 
