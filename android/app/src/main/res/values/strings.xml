@@ -4,4 +4,6 @@
     <string name="title_activity_main">AI QS</string>
     <string name="package_name">uk.co.theaiqs.portal</string>
     <string name="custom_url_scheme">uk.co.theaiqs.portal</string>
+    <string name="facebook_app_id">1856272348623863</string>
+    <string name="facebook_client_token">6f734861907cb1cf66a7e471d3353048</string>
 </resources>

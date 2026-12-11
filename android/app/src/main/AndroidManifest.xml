@@ -54,6 +54,13 @@
         />
         <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="jobs" />
 
+        <!-- Meta SDK: logs installs, app opens and Play purchases for the app
+             ads. It starts itself from these values (docs/META_APP_EVENTS.md). -->
+        <meta-data android:name="com.facebook.sdk.ApplicationId" android:value="@string/facebook_app_id" />
+        <meta-data android:name="com.facebook.sdk.ClientToken" android:value="@string/facebook_client_token" />
+        <meta-data android:name="com.facebook.sdk.AutoLogAppEventsEnabled" android:value="true" />
+        <meta-data android:name="com.facebook.sdk.AdvertiserIDCollectionEnabled" android:value="true" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
