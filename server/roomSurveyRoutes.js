@@ -541,8 +541,11 @@ async function performRender(req, progress) {
   const asked = clean(req.body && req.body.work_wanted, 1000);
   let jobBrief = '';
   try { const s = db.prepare('SELECT brief FROM room_surveys WHERE id = ?').get(r.survey_id); jobBrief = (s && s.brief) || ''; } catch (e) { jobBrief = ''; }
-  const scope = asked || r.work_wanted || clean(jobBrief, 1000);
-  if (!scope) throw Object.assign(new Error('Say what work is wanted in this room first — that is what gets painted in.'), { status: 400 });
+  // Not the job's description when it is about other rooms: a kitchen photo
+  // must not get the living room's wallpaper painted in.
+  const cover = G.briefCoverage(jobBrief, r);
+  const scope = asked || r.work_wanted || (cover.covers === 'other' ? '' : clean(jobBrief, 1000));
+  if (!scope) throw Object.assign(new Error(cover.covers === 'other' ? 'The job\'s description is about ' + cover.named + '. Say what\'s being done in this room first (the Work step) — that is what gets painted in.' : 'Say what work is wanted in this room first — that is what gets painted in.'), { status: 400 });
   if (asked && asked !== r.work_wanted) saveRoom(r, { work_wanted: asked });
   const extra = clean(req.body && req.body.instructions, 400) || '';
   const photoId = req.body && req.body.photo_id ? String(req.body.photo_id) : null;

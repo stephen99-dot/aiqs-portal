@@ -177,3 +177,55 @@ export const FLOOR_LEVELS = ['Basement', 'Ground', 'First', 'Second', 'Loft', 'O
 export const QUICK_FEATURES = ['Double socket', 'Single socket', 'Light switch', 'Ceiling light', 'Spotlights', 'Radiator', 'TV point', 'Extractor fan', 'Coving', 'Alcove', 'Chimney breast', 'Built-in cupboard'];
 export const HAZARD_PRESETS = ['Damp / staining', 'Cracking', 'Textured ceiling (possible Artex)', 'Exposed wiring', 'Rot', 'Mould', 'Uneven floor', 'Restricted access'];
 export const OPENING_DEFAULTS = { door: { width_m: 0.84, height_m: 1.98 }, window: { width_m: 1.2, height_m: 1.2 }, opening: { width_m: 0.9, height_m: 2.0 } };
+
+
+// ── Which rooms a job's description is about (mirrors the server) ─────────
+// A room the description never mentions needs its own work: nothing from the
+// description is priced or painted in it.
+const ROOM_KINDS = [
+  ['living', 'the living room', /\b(living|sitting|family|reception|front|drawing)[\s-]?rooms?\b|\blounges?\b/],
+  ['kitchen', 'the kitchen', /\bkitchens?\b/],
+  ['dining', 'the dining room', /\bdining\b|\bdiners?\b/],
+  ['bedroom', 'the bedroom', /\bbed[\s-]?rooms?\b|\bbox[\s-]?rooms?\b|\bnurser(y|ies)\b|\bguest[\s-]?rooms?\b/],
+  ['bathroom', 'the bathroom', /\bbath[\s-]?rooms?\b|\bshower[\s-]?rooms?\b|\bwet[\s-]?rooms?\b|\ben[\s-]?suites?\b/],
+  ['wc', 'the WC', /\bw\.?c\.?s?\b|\btoilets?\b|\bcloak[\s-]?rooms?\b|\bloo\b/],
+  ['hall', 'the hall', /\bhall(way)?s?\b|\bentrance\b|\bporch(es)?\b|\bvestibule\b/],
+  ['landing', 'the landing', /\blandings?\b|\bstair(s|case|way)?\b/],
+  ['utility', 'the utility room', /\butility\b/],
+  ['office', 'the office', /\boffices?\b|\bstudy\b/],
+  ['conservatory', 'the conservatory', /\bconservator(y|ies)\b|\borangery\b/],
+  ['garage', 'the garage', /\bgarages?\b/],
+  ['loft', 'the loft', /\blofts?\b|\battics?\b/],
+];
+const WHOLE_HOUSE = /\b(whole|entire|full)[\s-]+(house|property|flat|home|bungalow|ground floor|first floor|downstairs|upstairs)\b|\bthroughout the (house|property|flat|home)\b|\b(all|every)\s+(the\s+)?rooms?\b|\b(house|property)[\s-]?wide\b|\brewire\b|\b(full|complete)\s+(refurb|refurbishment|renovation)\b/;
+const andList = (xs) => (xs.length <= 1 ? xs.join('') : xs.slice(0, -1).join(', ') + ' and ' + xs[xs.length - 1]);
+export function roomKinds(text) {
+  const t = String(text || '').toLowerCase();
+  return ROOM_KINDS.filter(([, , re]) => re.test(t)).map(([k]) => k);
+}
+export function briefCoverage(brief, room) {
+  const b = String(brief || '').trim();
+  if (!b) return { covers: 'none', named: '' };
+  if (WHOLE_HOUSE.test(b.toLowerCase())) return { covers: 'all', named: '' };
+  const named = roomKinds(b);
+  if (!named.length) return { covers: 'all', named: '' };
+  const label = andList(named.map((k) => ROOM_KINDS.find((x) => x[0] === k)[1]));
+  const mine = roomKinds(((room && room.name) || '') + ' ' + ((room && room.room_type) || ''));
+  if (!mine.length) return { covers: 'unknown', named: label };
+  return { covers: mine.some((k) => named.includes(k)) ? 'this' : 'other', named: label };
+}
+
+// An example of the work, for the room it is, so it reads as an example.
+const WORK_EXAMPLES = {
+  kitchen: 'Rip out the old kitchen, fit new units and worktops, tile the splashback, new flooring, two coats to the walls and ceiling.',
+  bathroom: 'Strip out the bathroom, new suite and shower, tile the walls and floor, new extractor fan.',
+  wc: 'New toilet and basin, tile the floor, two coats to the walls.',
+  bedroom: 'Strip the paper, skim the walls, two coats throughout, new skirting and carpet.',
+  hall: 'Two coats to the walls and ceiling, gloss the skirting and doors, new flooring.',
+  landing: 'Two coats to the walls and ceiling, gloss the spindles and skirting, new stair carpet.',
+  utility: 'New base units and worktop, plumb in the washing machine, tile the floor.',
+};
+export function workExample(room) {
+  const kind = roomKinds(((room && room.name) || '') + ' ' + ((room && room.room_type) || '')).find((k) => WORK_EXAMPLES[k]);
+  return 'For example: ' + (WORK_EXAMPLES[kind] || 'Strip the paper, skim the walls and ceiling, two coats throughout, new skirting, replace the two double sockets and fit spotlights.');
+}

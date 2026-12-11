@@ -777,6 +777,46 @@ function planOfRoom(room) {
 
 // A short, factual description of a room for the pricing take-off: the
 // quantities are stated as ground truth so the model measures nothing twice.
+// ── Which rooms a job's description is about ─────────────────────────────────
+// A job starts with one description ("Alterations to a living room. Green
+// wallpaper and new flooring"). When a room is added that the description
+// never mentions (a kitchen), that work is not the kitchen's: the room needs
+// its own, and nothing is priced or painted there until it has some.
+const ROOM_KINDS = [
+  ['living', 'the living room', /\b(living|sitting|family|reception|front|drawing)[\s-]?rooms?\b|\blounges?\b/],
+  ['kitchen', 'the kitchen', /\bkitchens?\b/],
+  ['dining', 'the dining room', /\bdining\b|\bdiners?\b/],
+  ['bedroom', 'the bedroom', /\bbed[\s-]?rooms?\b|\bbox[\s-]?rooms?\b|\bnurser(y|ies)\b|\bguest[\s-]?rooms?\b/],
+  ['bathroom', 'the bathroom', /\bbath[\s-]?rooms?\b|\bshower[\s-]?rooms?\b|\bwet[\s-]?rooms?\b|\ben[\s-]?suites?\b/],
+  ['wc', 'the WC', /\bw\.?c\.?s?\b|\btoilets?\b|\bcloak[\s-]?rooms?\b|\bloo\b/],
+  ['hall', 'the hall', /\bhall(way)?s?\b|\bentrance\b|\bporch(es)?\b|\bvestibule\b/],
+  ['landing', 'the landing', /\blandings?\b|\bstair(s|case|way)?\b/],
+  ['utility', 'the utility room', /\butility\b/],
+  ['office', 'the office', /\boffices?\b|\bstudy\b/],
+  ['conservatory', 'the conservatory', /\bconservator(y|ies)\b|\borangery\b/],
+  ['garage', 'the garage', /\bgarages?\b/],
+  ['loft', 'the loft', /\blofts?\b|\battics?\b/],
+];
+const WHOLE_HOUSE = /\b(whole|entire|full)[\s-]+(house|property|flat|home|bungalow|ground floor|first floor|downstairs|upstairs)\b|\bthroughout the (house|property|flat|home)\b|\b(all|every)\s+(the\s+)?rooms?\b|\b(house|property)[\s-]?wide\b|\brewire\b|\b(full|complete)\s+(refurb|refurbishment|renovation)\b/;
+function roomKinds(text) {
+  const t = String(text || '').toLowerCase();
+  return ROOM_KINDS.filter(([, , re]) => re.test(t)).map(([k]) => k);
+}
+// { covers: 'none' (no description) | 'all' (the whole place, or no room
+// named) | 'this' (names this room) | 'other' (names other rooms only) |
+// 'unknown' (can't tell what this room is), named: 'the living room' }
+function briefCoverage(brief, room) {
+  const b = String(brief || '').trim();
+  if (!b) return { covers: 'none', named: '' };
+  if (WHOLE_HOUSE.test(b.toLowerCase())) return { covers: 'all', named: '' };
+  const named = roomKinds(b);
+  if (!named.length) return { covers: 'all', named: '' };
+  const label = listOf(named.map((k) => ROOM_KINDS.find((x) => x[0] === k)[1]));
+  const mine = roomKinds(((room && room.name) || '') + ' ' + ((room && room.room_type) || ''));
+  if (!mine.length) return { covers: 'unknown', named: label };
+  return { covers: mine.some((k) => named.includes(k)) ? 'this' : 'other', named: label };
+}
+
 // inJob: the room is one of several in a job whose own description is
 // priced too, so the room's work is labelled as the part of that job done in
 // this room (priced once), and a room note that only repeats the job's
@@ -824,6 +864,7 @@ function describeForPricing(room, q, survey, opts) {
   const brief = String((opts && opts.brief) || '').trim();
   const repeatsBrief = inJob && brief && (work === brief || brief.includes(work));
   if (work && !repeatsBrief) lines.push((inJob ? 'Work in this room (part of the job above — price each item once, not again from the job description): ' : 'WORK TO PRICE (price only this): ') + work.slice(0, 800));
+  else if (!work && inJob && briefCoverage(brief, room).covers === 'other') lines.push('Work in this room: none given yet. The job description is about ' + briefCoverage(brief, room).named + ', not this room — do not price that work here; list this room under missing information.');
   return lines.join('\n');
 }
 
@@ -847,11 +888,13 @@ function describeJobForPricing(survey, rooms) {
   const brief = String(survey.brief || '').trim();
   const ownWork = (r) => { const w = String(r.work_wanted || '').trim(); return w && !(brief && (w === brief || brief.includes(w))) ? w : ''; };
   if (unmeasured.length) lines.push('Rooms not measured yet: ' + unmeasured.map((r) => (r.name || 'Room') + (ownWork(r) ? ' (' + ownWork(r).slice(0, 200) + ')' : '')).join('; ') + '. Price their work from the description and state the sizes assumed.');
+  const idle = list.filter((r) => !String(r.work_wanted || '').trim() && briefCoverage(brief, r).covers === 'other');
+  if (idle.length) lines.push('No work given yet for ' + listOf(idle.map((r) => r.name || 'Room')) + ': the description above is about ' + briefCoverage(brief, idle[0]).named + ', so do not price its work in ' + (idle.length > 1 ? 'those rooms' : 'that room') + '. Name ' + (idle.length > 1 ? 'them' : 'it') + ' under missing information.');
   return lines.join('\n');
 }
 
 module.exports = {
   quantities, wallsOf, openingsOf, layoutOpenings, outlineOf, floorAreaOf, planFromCapture, alignCapture, alignAngle, rotateTransform, rotateCapture, sceneOf, polygonCentroid,
   polygonArea3D, stretchCapture, prepareCapture, wallFixList, settleWallFixes, scanCheck, fittingsOf, planOfRoom, floorPlanOf, floorCaptureOf, SECTION_TYPES,
-  describeForPricing, describeJobForPricing, parseJson, DEFAULT_HEIGHT, WALL_LABELS, num, r2, r1,
+  describeForPricing, describeJobForPricing, briefCoverage, roomKinds, parseJson, DEFAULT_HEIGHT, WALL_LABELS, num, r2, r1,
 };

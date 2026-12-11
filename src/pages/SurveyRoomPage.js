@@ -21,7 +21,7 @@ import BeforeAfter from '../components/survey/BeforeAfter';
 import RenderProgress from '../components/survey/RenderProgress';
 import MaxUpsell from '../components/max/MaxUpsell';
 import { JobFlowSteps, usePriceJob, AddRoomModal } from '../components/jobs/JobFlow';
-import { quantities, wallsOf, sceneOf, SOURCE_LABEL, SOURCE_TONE, ROOM_TYPES, FLOOR_LEVELS, QUICK_FEATURES, HAZARD_PRESETS, OPENING_DEFAULTS, num } from '../utils/surveyGeometry';
+import { quantities, wallsOf, sceneOf, SOURCE_LABEL, SOURCE_TONE, ROOM_TYPES, FLOOR_LEVELS, QUICK_FEATURES, HAZARD_PRESETS, OPENING_DEFAULTS, num, briefCoverage, workExample } from '../utils/surveyGeometry';
 
 const Room3D = React.lazy(() => import('../components/survey/Room3D'));
 
@@ -223,7 +223,8 @@ export default function SurveyRoomPage() {
 
   // ── The finished room, painted onto a photo ───────────────────────────────
   const renderRoom = async (photo, instructions) => {
-    if (!(roomRef.current.work_wanted || '').trim() && !(data && data.survey && data.survey.brief)) { toast.error('Say what work the customer wants first (the Work step) — that is what gets painted in.'); return; }
+    const jobCover = briefCoverage(data && data.survey && data.survey.brief, roomRef.current);
+    if (!(roomRef.current.work_wanted || '').trim() && (jobCover.covers === 'none' || jobCover.covers === 'other')) { toast.error(jobCover.covers === 'other' ? 'The job\'s description is about ' + jobCover.named + '. Say what\'s being done in this room first (the Work step) — that is what gets painted in.' : 'Say what work the customer wants first (the Work step) — that is what gets painted in.'); return; }
     await flush();
     setLightbox(-1);
     const source = photo || (roomRef.current.photos || []).find((p) => p.kind === 'corner') || (roomRef.current.photos || []).find((p) => p.kind !== 'render');
@@ -419,7 +420,12 @@ export default function SurveyRoomPage() {
   // The finished room: the before/after once a render exists, otherwise a
   // card inviting one — at the top of the Photos step, where a thumb lands.
   const sourceForRender = photos.find((p) => p.kind === 'corner') || photos.find((p) => p.kind !== 'render') || null;
-  const scopeText = (room.work_wanted || '').trim() || ((data.survey && data.survey.brief) || '').trim();
+  // The job's description stands in for the room's own work only when it
+  // covers this room: a kitchen added to a living-room job has none yet.
+  const jobBrief = ((data.survey && data.survey.brief) || '').trim();
+  const cover = briefCoverage(jobBrief, room);
+  const roomLabel = (room.name || 'this room').toLowerCase() === 'this room' ? 'this room' : 'the ' + (room.name || '').toLowerCase();
+  const scopeText = (room.work_wanted || '').trim() || (cover.covers === 'other' ? '' : jobBrief);
   const hasScope = !!scopeText;
   const noRendersLeft = !!(data.render_allowance && data.render_allowance.remaining === 0);
   // The Visualiser is the MAX + Visualiser package (or a grant, or an admin).
@@ -778,11 +784,19 @@ export default function SurveyRoomPage() {
 
           {show('work') && (
             <div className="sr-sec">
-              <SecHead Icon={EditIcon} title={'Work in ' + (room.name || 'this room')} hint={data.survey && data.survey.brief ? 'Optional. The job\'s description is priced already; add anything only this room needs' : 'What the customer wants here. Say it like you\'d say it to a mate'} />
+              <SecHead Icon={EditIcon} title={'Work in ' + (room.name || 'this room')} hint={({
+                none: 'What the customer wants here. Say it like you\'d say it to a mate',
+                other: 'Say what\'s being done in ' + roomLabel + '. The job\'s description is about ' + cover.named + ', so none of it is priced here',
+                unknown: 'Say what\'s being done here, unless the job\'s description already covers it',
+              })[cover.covers] || 'Optional. The job\'s description covers this room; add anything only this room needs'} />
               <div className="sr-sec__body">
-                {data.survey && data.survey.brief && <div className="sr-tip"><ClipboardIcon size={16} /><span><strong>The job:</strong> {data.survey.brief.slice(0, 240)}{data.survey.brief.length > 240 ? '…' : ''}</span></div>}
+                {cover.covers === 'other' ? (
+                  <div className="sr-tip sr-tip--warn"><AlertTriangleIcon size={16} /><span><strong>Not in the job's description.</strong> It's about {cover.named} (“{jobBrief.slice(0, 120)}{jobBrief.length > 120 ? '…' : ''}”), so nothing is priced in {roomLabel} until you say what's being done here. <Link className="sr-link" to={'/surveys/' + id}>Or add {roomLabel} to the job's description</Link>.</span></div>
+                ) : jobBrief ? (
+                  <div className="sr-tip"><ClipboardIcon size={16} /><span><strong>The whole job:</strong> {jobBrief.slice(0, 240)}{jobBrief.length > 240 ? '…' : ''}</span></div>
+                ) : null}
                 <div className="sr-compose" style={{ gridTemplateColumns: '1fr auto' }}>
-                  <textarea className="ui-textarea" rows={4} value={room.work_wanted || ''} onChange={(e) => update({ work_wanted: e.target.value })} placeholder="Strip the paper, skim the walls and ceiling, two coats throughout, new skirting, replace the two double sockets and fit spotlights." />
+                  <textarea className="ui-textarea" rows={4} value={room.work_wanted || ''} onChange={(e) => update({ work_wanted: e.target.value })} placeholder={workExample(room)} />
                   {voice.supported && <button type="button" className={'sr-mic' + (voice.listening && voiceTarget.current === 'work' ? ' sr-mic--on' : '') + (voice.transcribing ? ' sr-mic--busy' : '')} onClick={() => talk('work')} aria-label="Dictate the work" title="Dictate">{voice.listening && voiceTarget.current === 'work' ? <MicOffIcon size={18} /> : <MicIcon size={18} />}</button>}
                 </div>
                 {voice.listening && voiceTarget.current === 'work' && <div className="sr-interim">{voice.interim || 'Listening…'}</div>}

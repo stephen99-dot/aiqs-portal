@@ -14,6 +14,7 @@ import { PendingScanBanner } from '../components/survey/ScanCheck';
 import { lidarStatus } from '../native/roomScan';
 import { pendingScans, flushPendingScans, discardPendingScan, onPendingScans } from '../native/pendingScans';
 import { JobFlowSteps, usePriceJob, AddRoomModal } from '../components/jobs/JobFlow';
+import { briefCoverage } from '../utils/surveyGeometry';
 
 // ═══ One job: what needs done, its rooms, then the one next step ═══════════
 // Measure another room, or price the job. MAX prices the whole job once, from
@@ -175,7 +176,8 @@ export default function SurveyPage() {
                 {q.complete ? (
                   <div className="sp-room__figs"><span><b>{q.floor_m2}</b> m²</span><span><b>{q.wall_net_m2}</b> m² walls</span><span><b>{q.doors}</b>d <b>{q.windows}</b>w</span></div>
                 ) : <div className="sp-room__figs" style={{ color: 'var(--text-muted)' }}>No size yet</div>}
-                {r.work_wanted && <div className="sp-room__work">{r.work_wanted}</div>}
+                {r.work_wanted ? <div className="sp-room__work">{r.work_wanted}</div>
+                  : briefCoverage(head.brief, r).covers === 'other' && <div className="sp-room__work sp-room__work--none">No work yet: the job's description doesn't mention it</div>}
               </div>
             </Link>
           );
