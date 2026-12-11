@@ -282,10 +282,12 @@ function drawScaleBar(doc, proj, scale, x, y) {
 /**
  * Stream a measured floor plan.
  *
- * rooms — [{ room, label }] where `room` is the RoomPlan capture.
+ * rooms — [{ room, label, rooms? }] where `room` is the RoomPlan capture.
  * Each room gets its own page: rooms scanned separately share no coordinate
  * space, so drawing them side by side would be inventing where they sit
- * relative to one another.
+ * relative to one another. Rooms scanned one after another in one go do share
+ * it, and arrive as one merged capture with `rooms` (name, floor_m2, outline,
+ * centroid for each) to draw as a whole-floor sheet.
  */
 function streamFloorPlanPdf(res, rooms, opts = {}) {
   const company = (opts.company || '').trim();
@@ -322,20 +324,41 @@ function streamFloorPlanPdf(res, rooms, opts = {}) {
       return;
     }
 
+    // A whole floor scanned in one go (entry.rooms: each room's name, floor
+    // area, outline and centre in the floor's frame): every room where it
+    // really is, named in its own middle; only the overall sizes are
+    // dimensioned, each room's walls are on that room's own sheet.
+    const floorSheet = Array.isArray(entry.rooms) && entry.rooms.length > 1;
+
     // Order matters: floor, then furniture, then walls over the top of both,
     // then the openings cut into them, then anything that must stay readable.
-    drawFloor(doc, plan, proj);
+    if (floorSheet) for (const r of entry.rooms) drawFloor(doc, { outline: r.outline || [] }, proj);
+    else drawFloor(doc, plan, proj);
     drawObjects(doc, plan, proj);
     for (const wall of plan.walls) drawWall(doc, wall, proj);
     for (const wall of plan.walls) drawOpenings(doc, wall, proj);
-    drawDimensions(doc, plan, proj);
-    drawRoomLabel(doc, plan, proj);
+    if (floorSheet) {
+      drawDimensions(doc, { ...plan, walls: [] }, proj);
+      for (const r of entry.rooms) {
+        const c = proj.p(r.centroid.x, r.centroid.z);
+        doc.fontSize(9).fillColor(INK).font('Helvetica-Bold').text(r.name, c.x - 70, c.y - 11, { width: 140, align: 'center' });
+        doc.fontSize(7.5).fillColor(MUTED).font('Helvetica').text(Number(r.floor_m2 || 0).toFixed(1) + ' m²', c.x - 70, c.y + 1, { width: 140, align: 'center' });
+      }
+    } else {
+      drawDimensions(doc, plan, proj);
+      drawRoomLabel(doc, plan, proj);
+    }
 
     // ── Title block ──
     const bx = doc.page.width - 196;
     const by = doc.page.height - 116;
     doc.save().lineWidth(0.5).strokeColor(HAIRLINE).rect(bx, by, 160, 82).stroke().restore();
-    const rows = [
+    const rows = floorSheet ? [
+      ['Rooms', String(entry.rooms.length)],
+      ['Floor area (rooms)', entry.rooms.reduce((t, r) => t + Number(r.floor_m2 || 0), 0).toFixed(1) + ' m²'],
+      ['Overall', ((plan.bounds.maxX - plan.bounds.minX)).toFixed(2) + ' × ' + ((plan.bounds.maxZ - plan.bounds.minZ)).toFixed(2) + ' m'],
+      ['Doors / windows', plan.doorCount + ' / ' + plan.windowCount],
+    ] : [
       ['Floor area', plan.floorArea.toFixed(1) + ' m²'],
       ['Wall area', (plan.perimeter * plan.height).toFixed(1) + ' m²'],
       ['Perimeter', plan.perimeter.toFixed(2) + ' m'],

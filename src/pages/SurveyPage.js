@@ -6,8 +6,13 @@ import useDataChanged from '../hooks/useDataChanged';
 import { fmtMoney2 } from '../utils/max';
 import downloadFile from '../utils/downloadFile';
 import { Button, Badge, EmptyState, SkeletonCard, Modal, Field, useToast } from '../ui';
-import { CameraIcon, PlusIcon, TrashIcon, FileTextIcon, FileSpreadsheetIcon, LayersIcon, PoundIcon, UploadIcon, ArrowLeftIcon, ImageIcon, ExternalLinkIcon, CheckIcon } from '../components/Icons';
+import { CameraIcon, PlusIcon, TrashIcon, FileTextIcon, FileSpreadsheetIcon, LayersIcon, PoundIcon, UploadIcon, ArrowLeftIcon, ImageIcon, ExternalLinkIcon, CheckIcon, ScanIcon } from '../components/Icons';
 import RoomPlanSketch from '../components/survey/RoomPlanSketch';
+import FloorPlanView from '../components/survey/FloorPlanView';
+import FloorScanModal from '../components/survey/FloorScan';
+import { PendingScanBanner } from '../components/survey/ScanCheck';
+import { lidarStatus } from '../native/roomScan';
+import { pendingScans, flushPendingScans, discardPendingScan, onPendingScans } from '../native/pendingScans';
 import { JobFlowSteps, usePriceJob, AddRoomModal } from '../components/jobs/JobFlow';
 
 // ═══ One job: what needs done, its rooms, then the one next step ═══════════
@@ -35,6 +40,10 @@ export default function SurveyPage() {
   const addStep = query.get('step') || '';
   const [confirmDel, setConfirmDel] = useState(false);
   const [head, setHead] = useState(null);
+  const [lidar, setLidar] = useState({ available: false, floor: false });
+  const [floorScan, setFloorScan] = useState(false);
+  const [waiting, setWaiting] = useState(() => pendingScans({ surveyId: id }));
+  const [sending, setSending] = useState(false);
   const saveTimer = useRef(null);
   const pj = usePriceJob();
 
@@ -43,6 +52,30 @@ export default function SurveyPage() {
     .catch((e) => setError(e.message || 'Could not open that survey.')), [id]);
   useEffect(() => { load(); }, [load]);
   useDataChanged(load, ['surveys']);
+  useEffect(() => { lidarStatus().then(setLidar).catch(() => {}); }, []);
+  // Scans kept on the phone for this job (a floor scanned with no signal):
+  // the rooms appear as they go up.
+  useEffect(() => {
+    setWaiting(pendingScans({ surveyId: id }));
+    return onPendingScans((d) => {
+      setWaiting(pendingScans({ surveyId: id }));
+      if ((d.sent || d.roomCreated) && d.surveyId === id) load();
+    });
+  }, [id, load]);
+  const sendWaiting = async () => {
+    setSending(true);
+    try {
+      const r = await flushPendingScans();
+      if (r.failed.length) toast.error('A scan could not be saved: ' + r.failed[0].error);
+      else if (r.sent.length) toast.success(r.sent.length === 1 ? 'Scan saved.' : r.sent.length + ' scans saved.');
+      else toast.show('Still no signal. The scans stay on this phone until there is.');
+    } finally { setSending(false); setWaiting(pendingScans({ surveyId: id })); load(); }
+  };
+  const discardWaiting = async (entryId) => {
+    if (!window.confirm('Delete the scan saved on this phone? It has not gone up yet, so it will be lost.')) return;
+    await discardPendingScan(entryId);
+    setWaiting(pendingScans({ surveyId: id }));
+  };
 
   const editHead = (k, v) => {
     setHead((h) => ({ ...h, [k]: v }));
@@ -91,6 +124,7 @@ export default function SurveyPage() {
         </div>
         <div className="sp-actions">
           <Button variant="secondary" onClick={() => setAdding(true)}><PlusIcon size={14} color="currentColor" /> Add room</Button>
+          {lidar.floor && <Button variant="secondary" onClick={() => setFloorScan(true)}><ScanIcon size={14} color="currentColor" /> Scan the whole floor</Button>}
           <Button variant="secondary" onClick={() => download('/api/surveys/' + id + '/report.pdf', (survey.title || 'survey').replace(/[^\w-]+/g, '_') + '.pdf', toast)} busyLabel="Making PDF…" disabled={!rooms.length}><FileTextIcon size={14} color="currentColor" /> Report PDF</Button>
           <Button variant="secondary" onClick={() => download('/api/surveys/' + id + '/schedule.xlsx', (survey.title || 'survey').replace(/[^\w-]+/g, '_') + '.xlsx', toast)} busyLabel="Making Excel…" disabled={!rooms.length}><FileSpreadsheetIcon size={14} color="currentColor" /> Schedule Excel</Button>
           {anyCapture && <Button variant="secondary" onClick={() => download('/api/surveys/' + id + '/plan.pdf', (survey.title || 'survey').replace(/[^\w-]+/g, '_') + '_plans.pdf', toast)} busyLabel="Drawing…"><LayersIcon size={14} color="currentColor" /> Floor plans</Button>}
@@ -112,6 +146,15 @@ export default function SurveyPage() {
         <div className="sv-total"><div className="sv-total__v">{totals.doors}<small>/ {totals.windows}</small></div><div className="sv-total__k">Doors / windows</div></div>
         <div className="sv-total"><div className="sv-total__v">{totals.photos}</div><div className="sv-total__k">Photos</div></div>
       </div>}
+
+      <PendingScanBanner entries={waiting} busy={sending} onRetry={sendWaiting} onDiscard={discardWaiting} />
+
+      {(data.floorplans || []).map((f) => (
+        <div key={f.group} className="sp-floor">
+          <div className="sp-floor__head"><LayersIcon size={14} /> <b>{f.floor_level ? f.floor_level + ' floor' : 'Floor plan'}</b><span>{f.rooms.length} rooms scanned in one go · {Number(f.floor_m2).toFixed(1)} m² · tap a room to open it</span></div>
+          <FloorPlanView floor={f} onRoom={(roomId) => navigate('/surveys/' + id + '/rooms/' + roomId)} />
+        </div>
+      ))}
 
       <div className="sp-rooms">
         {rooms.map((r) => {
@@ -173,7 +216,8 @@ export default function SurveyPage() {
         </Field>
       </div>
 
-      {adding && <AddRoomModal surveyId={id} step={addStep} onClose={() => setAdding(false)} taken={rooms.map((r) => r.name)} />}
+      {adding && <AddRoomModal surveyId={id} step={addStep} onClose={() => setAdding(false)} taken={rooms.map((r) => r.name)} onScanFloor={lidar.floor ? () => { setAdding(false); setFloorScan(true); } : null} />}
+      {floorScan && <FloorScanModal surveyId={id} taken={rooms.map((r) => r.name)} onClose={() => setFloorScan(false)} onDone={() => { setFloorScan(false); load(); }} />}
       {confirmDel && (
         <Modal title="Delete this job?" onClose={() => setConfirmDel(false)} footer={<><Button variant="secondary" onClick={() => setConfirmDel(false)}>Keep it</Button><Button variant="danger" onClick={del} busyLabel="Deleting…">Delete job</Button></>}>
           <p style={{ margin: 0, color: 'var(--text-secondary)', lineHeight: 1.5 }}>Every room, photo and note under <strong>{survey.title}</strong> goes with it. Estimates MAX has already made are kept.</p>

@@ -25,3 +25,15 @@ export const isAndroid = () => platform() === 'android';
 export function hasPlugin(name) {
   try { return Capacitor.isPluginAvailable(name); } catch (e) { return false; }
 }
+
+// True when the native side of a plugin has a given method. A newer web
+// bundle reaches phones still on an older build of the app (liveUpdate.js),
+// so a method added in a later build has to be checked for before it is
+// offered. Capacitor lists each plugin's methods in PluginHeaders.
+export function pluginHasMethod(name, method) {
+  try {
+    const headers = (window.Capacitor && window.Capacitor.PluginHeaders) || [];
+    const plugin = headers.find((h) => h && h.name === name);
+    return !!(plugin && Array.isArray(plugin.methods) && plugin.methods.some((m) => m && m.name === method));
+  } catch (e) { return false; }
+}

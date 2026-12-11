@@ -49,14 +49,23 @@ function segmentOf(surface) {
   const dz = along.z / len;
   const half = width / 2;
 
-  return {
+  const seg = {
     a: { x: centre.x - dx * half, z: centre.z - dz * half },
     b: { x: centre.x + dx * half, z: centre.z + dz * half },
     centre: { x: centre.x, z: centre.z },
+    // Height of the box's middle above the scan's origin (the phone where the
+    // scan began), so a wall's foot and an object's base can be compared.
+    y: centre.y,
     width,
     height: num(dims[1]),
     thickness: num(dims[2]),
   };
+  // How sure RoomPlan was of it (iOS 16 on), and the true outline of a wall
+  // that isn't a rectangle (iOS 17 on: a wall under a sloped ceiling).
+  if (['low', 'medium', 'high'].includes(surface.confidence)) seg.confidence = surface.confidence;
+  if (Array.isArray(surface.polygonCorners) && surface.polygonCorners.length >= 3) seg.polygon = surface.polygonCorners;
+  if (num(surface.areaScale) > 0) seg.areaScale = num(surface.areaScale);
+  return seg;
 }
 
 function segmentsOf(list) {
@@ -144,6 +153,7 @@ function assignOpenings(walls, openings, kind) {
       to: Math.min(1, best.t + span),
       width: opening.width,
       height: opening.height,
+      ...(opening.confidence ? { confidence: opening.confidence } : {}),
     });
   }
 }

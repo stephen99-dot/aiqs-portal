@@ -498,7 +498,7 @@ curl -s "https://aiqs-portal.onrender.com/api/app/bundle?platform=ios&build=2&cu
 | `resources/` | Source artwork for icons/splash (`scripts/build-app-icons.js` makes them) |
 | `src/native/` | `platform.js`, `saveFile.js`, `openExternal.js`, `haptics.js`, `NativeBridge.js`, `push.js` (§9), `liveUpdate.js` (§10), `roomScan.js` (LiDAR, below) |
 | `ios/App/App/SpeechPlugin.swift` | Dictation with the iPhone's own speech recogniser (Apple's Speech framework): talking to MAX and dictating survey notes need no speech-to-text key on the server. In the App target and registered by `MainViewController.swift` like the scanner below. Needs `NSSpeechRecognitionUsageDescription` and `NSMicrophoneUsageDescription` (both in Info.plist); the user is asked for both on first use. JS side: `src/native/speech.js`, used by `src/hooks/useMaxVoice.js`. Recent iOS starts its transcript afresh after a pause and can end recognition by itself; the JS side joins the pieces (`src/utils/speechTranscript.js`) and starts it again until the builder taps stop or goes quiet (8 s when dictating a description, 3.5 s for MAX), so nothing said is lost — no native change needed. |
-| `ios/App/App/RoomScanPlugin.swift` | The LiDAR room scanner (Apple RoomPlan) behind "Scan with LiDAR" on a room survey. Already in the App target (`project.pbxproj`) and registered with the Capacitor bridge by `MainViewController.swift`, which SceneDelegate and Main.storyboard use instead of a bare `CAPBridgeViewController` — `cap sync` only registers npm plugins, not Swift compiled into the app. Needs iOS 16+ and a LiDAR device (iPhone 12 Pro or later, iPad Pro); the app still runs on iOS 15 and on phones without the sensor, where the button becomes "Import a scan" and photos remain the way in. The camera usage string in Info.plist mentions scanning. |
+| `ios/App/App/RoomScanPlugin.swift` | The LiDAR room scanner (Apple RoomPlan) behind "Scan with LiDAR" on a room survey — shutter photos, live count and whole-floor scanning from 1.3, see §14. Already in the App target (`project.pbxproj`) and registered with the Capacitor bridge by `MainViewController.swift`, which SceneDelegate and Main.storyboard use instead of a bare `CAPBridgeViewController` — `cap sync` only registers npm plugins, not Swift compiled into the app. Needs iOS 16+ and a LiDAR device (iPhone 12 Pro or later, iPad Pro); the app still runs on iOS 15 and on phones without the sensor, where the button becomes "Import a scan" and photos remain the way in. The camera usage string in Info.plist mentions scanning. |
 | `server/pushNotifications.js` | Device tokens and sending to Apple (§9) |
 | `server/appBundle.js` | The web build the app updates its screens from (§10) |
 | `src/utils/purchases.js` | Which way this build sells: `stripe` (website), `apple` (app with StoreKit), `none` |
@@ -541,3 +541,65 @@ curl -s "https://aiqs-portal.onrender.com/api/app/bundle?platform=ios&build=2&cu
 | Buttons look tiny on the website after this change | They are at their designed sizes now; the old 16px `!important` on buttons was a bug |
 | Package resolution fails in Xcode | File → Packages → Reset Package Caches; check the Mac can reach github.com |
 | Archive greyed out | Destination must be "Any iOS Device", not a simulator |
+
+---
+
+## 14. The LiDAR scanner
+
+What the builder gets, and which half needs a new iPhone build:
+
+| | Where it lives | Reaches phones |
+|---|---|---|
+| Scan kept on the phone with no signal, sent by itself later | `src/native/pendingScans.js`, `NativeBridge.js` | Web update (§10) |
+| Scan check after each scan; tape one wall without unlocking the room | `server/surveyGeometry.js` (`scanCheck`, `settleWallFixes`), `ScanCheck.js` | Web update |
+| What the scanner saw (kitchen runs and worktop, bath size, fireplace, stairs) goes to MAX for pricing | `fittingsOf`, `describeForPricing` | Web update |
+| Floor plan of rooms scanned one after another, and floor sheets in the plan PDF | `floorPlanOf`, `FloorPlanView.js`, `floorPlanPdf.js` | Web update |
+| Shutter: photos taken during the scan, saved to the room | `RoomScanPlugin.swift` | **New build (1.3)** |
+| Live count at the top: "4 walls · 1 door · 2 windows · 11.8 m²" | `RoomScanPlugin.swift` | **New build** |
+| iOS 17: how sure the scanner was of each wall, sloped walls traced as polygons, the scanner's own floor outline and room type | `RoomScanPlugin.swift` (`payload`) | **New build** (the server reads them already) |
+| Whole floor in one go: room after room in one AR session, named as you go | `RoomScanPlugin.swift` (`scanFloor`), `FloorScan.js` | **New build**, iOS 17 |
+
+The web side asks the app what it can do before offering anything
+(`lidarStatus()` reads `isAvailable`, and `pluginHasMethod` checks the
+methods the build has), so builds 1.1 and 1.2 carry on exactly as before:
+one room at a time, no shutter, no "Scan the whole floor" button.
+
+### Plugin methods
+
+| Method | Returns |
+|---|---|
+| `isAvailable` | `{ available, floor, photos, photoDir }` — `floor` is true on iOS 17 with the sensor |
+| `scan` | `{ cancelled, room, photos }` — `photos` are file paths on the phone |
+| `scanFloor` | `{ cancelled, rooms: [{ name, type, room, photos }] }` — `type` is RoomPlan's label (`kitchen`, `bathroom`, `bedroom`, `livingRoom`, `dining`) |
+| `discard` | Deletes photos by name from the scanner's folder once they are uploaded |
+
+Photos are JPEGs in `Library/Application Support/scan-photos` (left out of
+iCloud backups, tidied after 30 days). Up to 24 per room, the server's limit.
+iOS can move the app's folder when the app is updated, so the web side
+falls back to `photoDir` + the file name when a saved path has gone.
+
+### Building and testing 1.3 (needs the Mac and a LiDAR iPhone)
+
+The Swift was written without a compiler to hand. It uses only RoomPlan and
+ARKit calls Apple documents for iOS 16 and 17, behind `#available` checks,
+and parses cleanly, but **build it in Xcode before anything else**. If
+Xcode stops on an API name, the fix is one line; the web side does not
+change.
+
+1. `git pull`, `npm run ios:sync`, `npx cap open ios`.
+2. Version **1.3.0**, Build one higher than the last upload (§8).
+3. Run it on the iPhone Pro over the cable and try, in this order:
+   * One room: tap the camera button a few times while scanning (white
+     flash, the count goes up), watch the count at the top, tap Done. The
+     room page shows the scan check, the photos are in Photos, and the
+     fittings show in Details.
+   * Airplane mode on, scan a room: the page says the scan is saved on the
+     phone. Airplane mode off: it goes up by itself within a few seconds.
+   * Tape a wall from the scan check, then remove the tape (×).
+   * On the job page, **Scan the whole floor**: scan the first room, Done,
+     name it, walk through the doorway with the phone held up, scan the
+     next, Finish. The floor plan appears above the rooms with both in the
+     right place. Try Cancel half way: it offers to keep the rooms done.
+   * Turn the phone landscape and take a photo: it should not be sideways.
+4. TestFlight, then submit with `docs/release-notes/1.3.0.md`.
+5. After approval, add the new build number to `APP_LIVE_UPDATE_BUILDS` (§10).

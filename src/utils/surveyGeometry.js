@@ -13,7 +13,8 @@ export function wallsOf(room) {
   const L = num(room.length_m); const W = num(room.width_m);
   const shape = room.shape || 'rectangular';
   if (shape === 'custom') {
-    return (Array.isArray(room.walls) ? room.walls : []).filter((w) => num(w.length_m) > 0).map((w, i) => ({ label: w.label || WALL_LABELS[i] || String(i + 1), length_m: r2(w.length_m), height_m: r2(num(w.height_m) || H) }));
+    // A wall under a sloped ceiling carries its measured area (iOS 17 scans).
+    return (Array.isArray(room.walls) ? room.walls : []).filter((w) => num(w.length_m) > 0).map((w, i) => ({ label: w.label || WALL_LABELS[i] || String(i + 1), length_m: r2(w.length_m), height_m: r2(num(w.height_m) || H), ...(num(w.area_m2) > 0 ? { area_m2: r2(w.area_m2) } : {}), ...(w.sloped ? { sloped: true } : {}), ...(w.taped ? { taped: true } : {}) }));
   }
   if (L <= 0 || W <= 0) return [];
   if (shape === 'l_shape') {
@@ -57,7 +58,7 @@ export function quantities(room) {
   const openings = openingsOf(room);
   const perimeter = walls.reduce((s, w) => s + w.length_m, 0);
   const floor = floorAreaOf(room);
-  const wallGross = walls.reduce((s, w) => s + w.length_m * (num(w.height_m) || H), 0);
+  const wallGross = walls.reduce((s, w) => s + (num(w.area_m2) > 0 ? num(w.area_m2) : w.length_m * (num(w.height_m) || H)), 0);
   const openingsArea = openings.reduce((s, o) => s + o.width_m * o.height_m * o.count, 0);
   const doorWidths = openings.filter((o) => o.kind !== 'window').reduce((s, o) => s + o.width_m * o.count, 0);
   return {

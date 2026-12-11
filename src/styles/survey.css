@@ -408,3 +408,48 @@
   .nj__bar { position: sticky; bottom: 0; z-index: 2; background: var(--bg-card); margin: 0 -16px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); }
   .nj__bar > * { flex: 1; justify-content: center; }
 }
+
+/* ── LiDAR: the scan check, scans waiting on the phone, taped walls ─────── */
+.scan-check { margin: 10px 0 4px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--bg-primary); font-size: 13px; line-height: 1.45; }
+.scan-check--ok { border-color: var(--success); background: var(--success-bg); }
+.scan-check--warn { border-color: var(--warning); background: var(--warning-bg); }
+.scan-check__head { display: flex; align-items: center; gap: 8px; color: var(--text-primary); }
+.scan-check--ok .scan-check__head svg { color: var(--success); }
+.scan-check--warn .scan-check__head svg { color: var(--warning); }
+.scan-check__list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.scan-check__item { display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; align-items: start; color: var(--text-primary); }
+.scan-check__item svg { margin-top: 3px; }
+.scan-check__item--warn svg { color: var(--warning); }
+.scan-check__item--info svg, .scan-check__item--ok svg { color: var(--text-muted); }
+.scan-check__item--info span { color: var(--text-secondary); }
+.scan-check__tape { grid-column: 2; justify-self: start; display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--warning); background: var(--bg-card); color: var(--text-primary); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.scan-wait { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--info); background: var(--info-bg); }
+.scan-wait__ic { display: inline-flex; color: var(--info); }
+.scan-wait__text { display: flex; flex-direction: column; gap: 2px; font-size: 13px; line-height: 1.4; color: var(--text-primary); min-width: 0; }
+.scan-wait__text span { color: var(--text-secondary); }
+.scan-wait__actions { display: inline-flex; gap: 4px; align-items: center; }
+@media (max-width: 520px) { .scan-wait { grid-template-columns: auto 1fr; } .scan-wait__actions { grid-column: 1 / -1; justify-content: flex-end; } }
+.scan-fit { margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--bg-primary); font-size: 13px; line-height: 1.45; }
+.scan-fit__head { display: flex; align-items: center; gap: 6px; font-weight: 800; color: var(--text-primary); }
+.scan-fit ul { margin: 6px 0 4px; padding-left: 18px; color: var(--text-primary); }
+.scan-fit li { margin: 2px 0; }
+.scan-fit__foot { font-size: 12px; color: var(--text-muted); }
+.sr-src--tape { background: var(--info-bg); color: var(--info); }
+.sr-item--tape { border-color: var(--accent); }
+.sr-tape { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin-top: 8px; }
+.sr-tape .ui-field { flex: 1 1 140px; max-width: 200px; margin: 0; }
+.sr-tape__hint { flex-basis: 100%; font-size: 12px; color: var(--text-muted); }
+
+/* ── A whole floor on one plan ──────────────────────────────────────────── */
+.sp-floor { margin: 0 0 16px; padding: 12px; border-radius: 14px; border: 1px solid var(--border); background: var(--bg-card); }
+.sp-floor__head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-bottom: 8px; font-size: 13px; color: var(--text-primary); }
+.sp-floor__head span { color: var(--text-muted); font-size: 12px; }
+.fp { display: block; max-height: 420px; }
+.fp__floor { fill: var(--accent-glow); stroke: none; transition: fill 0.15s; }
+.fp__room--link { cursor: pointer; }
+.fp__room--link:hover .fp__floor, .fp__room--link:focus .fp__floor { fill: var(--accent-glow-strong, var(--accent-glow)); stroke: var(--accent); stroke-width: 1.5; }
+.fp__room:focus { outline: none; }
+.fs-steps { list-style: none; margin: 0 0 14px; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 1.45; color: var(--text-primary); }
+.fs-steps li { display: grid; grid-template-columns: auto 1fr; gap: 8px; }
+.fs-steps svg { margin-top: 4px; color: var(--success); }
+.fs-note { margin: 12px 0 0; font-size: 12.5px; color: var(--text-muted); line-height: 1.45; }
