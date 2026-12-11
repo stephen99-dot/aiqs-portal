@@ -267,6 +267,13 @@ function planOf(room, label) {
   const onWalls = walls.flatMap((w) => w.openings || []);
   const placed = new Set(onWalls.flatMap((o) => String(o.ref || '').split('+')));
   const loose = (list) => list.filter((s) => !placed.has(s.ref)).length;
+  // On a whole floor, a doorway between two rooms is in both rooms' scans,
+  // one each side of the wall between them: it is one door.
+  const doorsAt = walls.flatMap((w) => (w.openings || []).filter((o) => o.kind === 'door').map((o) => {
+    const t = (o.from + o.to) / 2;
+    return { w, x: w.a.x + (w.b.x - w.a.x) * t, z: w.a.z + (w.b.z - w.a.z) * t };
+  }));
+  const twins = doorsAt.filter((d, i) => doorsAt.some((e, j) => j < i && e.w !== d.w && Math.hypot(d.x - e.x, d.z - e.z) < 0.3)).length;
 
   const xs = walls.flatMap((w) => [w.a.x, w.b.x]);
   const zs = walls.flatMap((w) => [w.a.z, w.b.z]);
@@ -292,8 +299,9 @@ function planOf(room, label) {
     height: walls.reduce((h, w) => Math.max(h, w.height), 0),
     floorArea: polygonArea(walls),
     perimeter: walls.reduce((s, w) => s + w.width, 0),
-    // As read: a pair counts once, a glazed door read as a window is a door.
-    doorCount: onWalls.filter((o) => o.kind === 'door').length + loose(doors),
+    // As read: a pair counts once, a glazed door read as a window is a door,
+    // a doorway shared by two rooms counts once.
+    doorCount: doorsAt.length - twins + loose(doors),
     windowCount: onWalls.filter((o) => o.kind === 'window').length + loose(windows),
     floorY: reading.floorY,
   };

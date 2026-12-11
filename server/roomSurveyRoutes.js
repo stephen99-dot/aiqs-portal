@@ -43,7 +43,7 @@ const LINK_TTL = 2 * 60 * 60;
 const KINDS = ['corner', 'wall', 'floor', 'ceiling', 'detail', 'general', 'render'];
 // 'render' is made by the server (a finished-room render of another photo), never uploaded as such.
 const UPLOAD_KINDS = KINDS.filter((k) => k !== 'render');
-const JSON_COLS = ['walls', 'openings', 'features', 'finishes', 'hazards', 'assumptions', 'notes', 'quantities', 'capture', 'wall_fixes'];
+const JSON_COLS = ['walls', 'openings', 'features', 'finishes', 'hazards', 'assumptions', 'notes', 'quantities', 'capture', 'wall_fixes', 'plan_place'];
 
 let _sharp;
 function getSharp() { if (_sharp === undefined) { try { _sharp = require('sharp'); } catch (e) { _sharp = null; } } return _sharp; }
@@ -105,7 +105,7 @@ function photoOut(p, token) {
 function roomOut(row, photos, token, extra) {
   const q = G.quantities(row);
   const out = { ...row };
-  for (const k of JSON_COLS) out[k] = G.parseJson(row[k], k === 'finishes' || k === 'capture' ? null : []);
+  for (const k of JSON_COLS) out[k] = G.parseJson(row[k], k === 'finishes' || k === 'capture' || k === 'plan_place' ? null : []);
   out.quantities = q;
   out.status = statusOf(row, q);
   out.has_capture = !!row.capture;
@@ -799,6 +799,11 @@ router.post('/rooms/:roomId/roomplan', (req, res) => {
       // leaves any group it was in.
       const group = String((req.body && req.body.scan_group) || '').trim();
       fields.scan_group = /^[\w-]{6,64}$/.test(group) ? group : null;
+      // A room joined onto a floor by hand keeps its place when it is scanned
+      // again on its own: where it sits is kept against its own plan, which a
+      // fresh scan of the same room draws the same way round.
+      if (!fields.scan_group && r.scan_group && G.placementOf(r.plan_place)) fields.scan_group = r.scan_group;
+      else fields.plan_place = null;
       if (!r.room_type && fields.suggested_type) fields.room_type = fields.suggested_type;
       delete fields.suggested_type;
       const row = saveRoom(r, fields);
@@ -821,12 +826,18 @@ function groupsOf(rows) {
   for (const [k, list] of groups) if (list.length < 2) groups.delete(k);
   return groups;
 }
+// A floor joined by hand (its rooms carry plan_place) is drawn from each
+// room's own plan put in its place; one scanned in one go from the shared scan.
+function isJoined(list) { return list.some((r) => G.placementOf(r.plan_place)); }
 function floorPlans(rows) {
   const out = [];
   for (const [group, list] of groupsOf(rows)) {
     try {
-      const fp = G.floorPlanOf(list);
-      if (fp) out.push({ group, floor_level: list[0].floor_level || null, ...fp });
+      const joined = isJoined(list);
+      const fp = joined
+        ? G.placedFloorPlan(list.map((r) => ({ id: r.id, name: r.name, plan: G.planOfRoom(r), placement: G.placementOf(r.plan_place) })))
+        : G.floorPlanOf(list);
+      if (fp) out.push({ group, floor_level: list[0].floor_level || null, joined, ...fp });
     } catch (e) { /* that floor is left off; each room still has its own plan */ }
   }
   return out;
@@ -900,6 +911,87 @@ router.get('/:id/schedule.xlsx', async (req, res) => {
   } catch (err) { console.error('[Surveys] schedule error:', err); if (!res.headersSent) res.status(500).json({ error: 'Could not build the schedule.' }); else res.end(); }
 });
 
+// ── Joining rooms scanned on their own into one floor plan ───────────────────
+// The floor plan page gets every scanned room's own plan (walls, doors and
+// windows, its doorways and which way is into the room) and where each room
+// on the floor being arranged sits. ?group= a floor already drawn; without
+// one, a new floor is started. Rooms on another floor say which.
+function layoutRoom(r, placement, otherFloor) {
+  const plan = G.planOfRoom(r);
+  if (!plan || !Array.isArray(plan.walls) || !plan.walls.length) return null;
+  const opening = (o) => ({ kind: o.kind, from: o.from, to: o.to, width_m: o.width_m, ...(o.leaves === 2 ? { leaves: 2 } : {}), ...(o.glazed ? { glazed: true } : {}) });
+  return {
+    id: r.id, name: r.name || 'Room', floor_level: r.floor_level || null, placement: placement || null, other_floor: otherFloor || null,
+    plan: { walls: plan.walls.map((w) => ({ label: w.label, a: w.a, b: w.b, openings: (w.openings || []).map(opening) })), outline: plan.outline, centroid: plan.centroid, bounds: plan.bounds, floor_m2: plan.floor_m2 },
+    doorways: G.doorwaysOf(plan),
+  };
+}
+router.get('/:id/floor-layout', (req, res) => {
+  try {
+    const s = getSurvey(req.params.id, req.user.id);
+    if (!s) return res.status(404).json({ error: 'Survey not found.' });
+    const rows = surveyRooms(s.id).filter((r) => r.capture);
+    const groups = groupsOf(rows);
+    const asked = String(req.query.group || '');
+    const group = groups.has(asked) ? asked : null;
+    const mine = group ? groups.get(group) : [];
+    // A floor scanned in one go is opened where the scan put each room.
+    const natural = group && !isJoined(mine) ? G.naturalPlacements(mine) : {};
+    const floorName = (g) => { const l = groups.get(g); return l[0].floor_level ? l[0].floor_level + ' floor plan' : 'another floor plan'; };
+    const rooms = rows.map((r) => {
+      const on = !!group && r.scan_group === group;
+      const placement = on ? (G.placementOf(r.plan_place) || natural[r.id] || null) : null;
+      return layoutRoom(r, placement, !on && r.scan_group && groups.has(r.scan_group) ? floorName(r.scan_group) : null);
+    }).filter(Boolean);
+    res.json({ title: s.title || '', address: s.address || '', group, floor_level: mine.length ? mine[0].floor_level || null : null, rooms, wall_gap_m: G.WALL_GAP_M });
+  } catch (err) { console.error('[Surveys] floor layout error:', err); res.status(500).json({ error: 'Could not open the floor plan.' }); }
+});
+
+// Where a room could join the rooms already down: at a doorway they share.
+// body: { room_id, placed: [{ id, angle, x, y }] } (as arranged, not yet saved).
+router.post('/:id/floor-layout/suggest', (req, res) => {
+  try {
+    const s = getSurvey(req.params.id, req.user.id);
+    if (!s) return res.status(404).json({ error: 'Survey not found.' });
+    const byId = new Map(surveyRooms(s.id).filter((r) => r.capture).map((r) => [r.id, r]));
+    const b = req.body || {};
+    const room = byId.get(String(b.room_id || ''));
+    if (!room) return res.status(404).json({ error: 'That room has no scan to place.' });
+    const placed = (Array.isArray(b.placed) ? b.placed : []).slice(0, 40).map((p) => {
+      const r = p && byId.get(String(p.id)); const pl = p && G.placementOf(p);
+      return r && pl && r.id !== room.id ? { id: r.id, name: r.name, plan: G.planOfRoom(r), placement: pl } : null;
+    }).filter(Boolean);
+    res.json({ candidates: G.suggestPlacements(placed, { plan: G.planOfRoom(room) }) });
+  } catch (err) { console.error('[Surveys] floor suggest error:', err); res.status(500).json({ error: 'Could not work out where that room goes.' }); }
+});
+
+// Save the floor: the rooms on it and where each sits. Rooms that were on it
+// and aren't now come off it; a room from another floor moves to this one.
+router.put('/:id/floor-layout', (req, res) => {
+  try {
+    const s = getSurvey(req.params.id, req.user.id);
+    if (!s) return res.status(404).json({ error: 'Survey not found.' });
+    const rows = surveyRooms(s.id);
+    const byId = new Map(rows.filter((r) => r.capture).map((r) => [r.id, r]));
+    const b = req.body || {};
+    const list = []; const seen = new Set();
+    for (const p of (Array.isArray(b.rooms) ? b.rooms : []).slice(0, 40)) {
+      const r = p && byId.get(String(p.id)); const pl = p && G.placementOf(p);
+      if (r && pl && !seen.has(r.id)) { seen.add(r.id); list.push({ r, pl }); }
+    }
+    const given = String(b.group || '');
+    const group = /^[\w-]{6,64}$/.test(given) && rows.some((r) => r.scan_group === given) ? given : 'join-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    const off = db.prepare('UPDATE survey_rooms SET scan_group = NULL, plan_place = NULL WHERE id = ?');
+    const put = db.prepare('UPDATE survey_rooms SET scan_group = ?, plan_place = ? WHERE id = ?');
+    db.transaction(() => {
+      for (const r of rows) if (r.scan_group === group && !seen.has(r.id)) off.run(r.id);
+      for (const { r, pl } of list) put.run(group, JSON.stringify({ angle: Math.round(pl.angle * 1e6) / 1e6, x: Math.round(pl.x * 1000) / 1000, y: Math.round(pl.y * 1000) / 1000 }), r.id);
+    })();
+    touchSurvey(s.id);
+    res.json({ group: list.length >= 2 ? group : null, floorplans: floorPlans(surveyRooms(s.id)) });
+  } catch (err) { console.error('[Surveys] floor save error:', err); res.status(500).json({ error: 'Could not save the floor plan.' }); }
+});
+
 router.get('/:id/plan.pdf', (req, res) => {
   try {
     const s = getSurvey(req.params.id, req.user.id);
@@ -910,7 +1002,7 @@ router.get('/:id/plan.pdf', (req, res) => {
     const rooms = rows.map((r) => { const p = G.prepareCapture(G.withOpeningEdits(G.parseJson(r.capture, null), r.openings), r.wall_fixes); return { room: p && p.capture, label: r.name || 'Room' }; }).filter((r) => r.room && Array.isArray(r.room.walls) && r.room.walls.length);
     if (!rooms.length) return res.status(400).json({ error: 'A measured plan needs a LiDAR-scanned room — none in this survey yet.' });
     for (const g of [...groupsOf(rows).entries()].reverse()) {
-      const merged = G.floorCaptureOf(g[1]);
+      const merged = isJoined(g[1]) ? G.placedFloorCapture(g[1]) : G.floorCaptureOf(g[1]);
       if (merged) rooms.unshift({ room: merged.capture, label: (g[1][0].floor_level ? g[1][0].floor_level + ' floor' : 'Floor') + ' — ' + g[1].length + ' rooms', rooms: merged.labels });
     }
     require('./floorPlanPdf').streamFloorPlanPdf(res, rooms, { company: req.user.company, filename: String(s.title || 'floor-plan').replace(/[^a-z0-9]+/gi, '-').toLowerCase() + '-plan' });

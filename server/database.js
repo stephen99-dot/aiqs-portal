@@ -1215,6 +1215,10 @@ const migrations = [
   // they can be laid out on one plan).
   { column: 'wall_fixes', table: 'survey_rooms', sql: 'ALTER TABLE survey_rooms ADD COLUMN wall_fixes TEXT' },
   { column: 'scan_group', table: 'survey_rooms', sql: 'ALTER TABLE survey_rooms ADD COLUMN scan_group TEXT' },
+  // A room scanned on its own and joined onto a floor by hand (or at a shared
+  // doorway): where its own plan sits on that floor, JSON { angle, x, y }
+  // (surveyGeometry.placePt). Its scan_group is the floor it is on.
+  { column: 'plan_place', table: 'survey_rooms', sql: 'ALTER TABLE survey_rooms ADD COLUMN plan_place TEXT' },
 ];
 
 for (const { column, table, sql } of migrations) {
