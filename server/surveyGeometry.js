@@ -88,9 +88,11 @@ function floorAreaOf(room, walls) {
 }
 
 // Normalise an openings list: kind, size, count, which wall.
+// A door can be a pair (leaves: 2) and glazed; a scanned one keeps which of
+// the scan's doors or windows it is (ref) and what the scanner called it.
 function openingsOf(room) {
   const list = parseJson(room.openings, []);
-  return (Array.isArray(list) ? list : []).map((o, i) => ({
+  return (Array.isArray(list) ? list : []).map((o, i) => openingExtras(o, {
     id: o.id || 'op' + (i + 1),
     kind: ['door', 'window', 'opening'].includes(o.kind) ? o.kind : 'opening',
     width_m: r2(num(o.width_m)),
@@ -100,6 +102,42 @@ function openingsOf(room) {
     notes: o.notes || '',
     source: o.source || 'user',
   })).filter((o) => o.width_m > 0 && o.height_m > 0);
+}
+function openingExtras(o, out) {
+  if (!o || typeof o !== 'object') return out;
+  if (out.kind === 'door' && num(o.leaves) === 2) out.leaves = 2;
+  if (out.kind === 'door' && o.glazed === true) out.glazed = true;
+  if (typeof o.ref === 'string' && /^[dwo]\d{1,3}(\+[dwo]\d{1,3})?$/.test(o.ref)) out.ref = o.ref;
+  if (['door', 'window', 'opening'].includes(o.scanned) && o.scanned !== out.kind) out.scanned = o.scanned;
+  return out;
+}
+const lowerFirst = (t) => t.charAt(0).toLowerCase() + t.slice(1);
+// What an opening is, in words: "Glazed double doors", "Window"…
+function openingName(o) {
+  if (!o || o.kind === 'window') return 'Window';
+  if (o.kind !== 'door') return 'Opening';
+  if (o.leaves === 2 && o.glazed) return num(o.width_m) >= 2.2 ? 'Glazed doors (bifold or patio)' : 'Glazed double doors (French or patio)';
+  if (o.leaves === 2) return 'Double doors';
+  return o.glazed ? 'Glazed door' : 'Door';
+}
+// The builder's own corrections of the scan's doors and windows, stamped on
+// the scan (_as) so every drawing of it shows the room as the builder says.
+function withOpeningEdits(capture, openings) {
+  const flat = flatCapture(capture);
+  const list = (Array.isArray(openings) ? openings : parseJson(openings, []) || []).filter((o) => o && typeof o.ref === 'string');
+  if (!flat || !list.length) return flat;
+  const lists = { d: 'doors', w: 'windows', o: 'openings' };
+  const out = { ...flat };
+  for (const o of list) {
+    const as = { kind: ['door', 'window', 'opening'].includes(o.kind) ? o.kind : 'opening', leaves: num(o.leaves) === 2 ? 2 : 1, glazed: o.glazed === true };
+    for (const ref of o.ref.split('+')) {
+      const key = lists[ref[0]]; const i = parseInt(ref.slice(1), 10);
+      if (!key || !Array.isArray(out[key]) || !out[key][i]) continue;
+      if (out[key] === flat[key]) out[key] = flat[key].slice();
+      out[key][i] = { ...out[key][i], _as: as };
+    }
+  }
+  return out;
 }
 
 // Everything a trade prices from, from one room row (JSON columns as stored).
@@ -114,6 +152,8 @@ function quantities(room) {
   const doorWidths = openings.filter((o) => o.kind !== 'window').reduce((s, o) => s + o.width_m * o.count, 0);
   const doors = openings.filter((o) => o.kind === 'door').reduce((s, o) => s + o.count, 0);
   const windows = openings.filter((o) => o.kind === 'window').reduce((s, o) => s + o.count, 0);
+  const doubleDoors = openings.filter((o) => o.kind === 'door' && o.leaves === 2).reduce((s, o) => s + o.count, 0);
+  const glazedDoors = openings.filter((o) => o.kind === 'door' && o.glazed).reduce((s, o) => s + o.count, 0);
   const plainOpenings = openings.filter((o) => o.kind === 'opening').reduce((s, o) => s + o.count, 0);
   const windowArea = openings.filter((o) => o.kind === 'window').reduce((s, o) => s + o.width_m * o.height_m * o.count, 0);
   const complete = floor > 0 && perimeter > 0;
@@ -131,6 +171,7 @@ function quantities(room) {
     volume_m3: r2(floor * H),
     window_m2: r2(windowArea),
     doors, windows, openings: plainOpenings,
+    double_doors: doubleDoors, glazed_doors: glazedDoors,
     walls,
     wall_count: walls.length,
   };
@@ -243,11 +284,13 @@ function alignAngle(raw) {
   const phi = Math.atan2(longest.b.z - longest.a.z, longest.b.x - longest.a.x);
   // Which way up: the wall with the door at the bottom, the way a plan is
   // drawn with the way in nearest the reader; with no door, the longest wall
-  // along the top.
+  // along the top. Only a door the scanner itself saw counts (not glass read
+  // as a glazed door, nor a builder's correction), so the walls keep their
+  // letters whatever the doors are later read or corrected as.
   try {
     const plan = FP.planOf(rotateCapture(capture, phi), 'x');
     const mid = (w) => (w.a.z + w.b.z) / 2;
-    const doorWall = plan.walls.find((w) => (w.openings || []).some((o) => o.kind === 'door'));
+    const doorWall = plan.walls.find((w) => (w.openings || []).some((o) => (o.scanned || o.kind) === 'door'));
     const lw = plan.walls.reduce((best, w) => (w.width > best.width ? w : best), plan.walls[0]);
     const flip = doorWall ? mid(doorWall) < plan.centroid.z : mid(lw) > plan.centroid.z;
     if (flip) return phi + Math.PI;
@@ -463,8 +506,24 @@ function sectionOf(capture) {
 }
 
 // opts.fixes: the room's taped walls (wall_fixes), applied before drawing.
+// What the plan read an opening as, beyond door/window: a pair, glazed, the
+// scan's own name for it when that was different (a window read as glazed
+// doors), how high its sill is, and which of the scan's openings it is.
+function openingDetail(o) {
+  return {
+    ...(o.leaves === 2 ? { leaves: 2 } : {}),
+    ...(o.glazed ? { glazed: true } : {}),
+    ...(o.scanned && o.scanned !== o.kind ? { scanned: o.scanned } : {}),
+    ...(o.edited ? { edited: true } : {}),
+    ...(o.sill != null && o.kind === 'window' ? { sill_m: r2(o.sill) } : {}),
+    ...(o.ref ? { ref: o.ref } : {}),
+  };
+}
+
+// opts.openings: the room's stored openings, so a door or window the builder
+// has corrected is drawn as they say.
 function planFromCapture(raw, name, opts) {
-  const capture = flatCapture(raw);
+  const capture = opts && opts.openings ? withOpeningEdits(raw, opts.openings) : flatCapture(raw);
   if (!capture) return null;
   const FP = require('./floorPlanGeometry');
   let prepared; let plan;
@@ -485,7 +544,7 @@ function planFromCapture(raw, name, opts) {
       ...(area != null ? { area_m2: r2(area), sloped: area < w.width * height * 0.93 } : {}),
       ...(w.confidence ? { confidence: w.confidence } : {}),
       ...(label && taped.has(label) ? { taped: true } : {}),
-      openings: (w.openings || []).map((o) => ({ kind: o.kind, from: Math.round(o.from * 1000) / 1000, to: Math.round(o.to * 1000) / 1000, width_m: r2(o.width), height_m: r2(o.height), ...(o.confidence ? { confidence: o.confidence } : {}) })),
+      openings: (w.openings || []).map((o) => ({ kind: o.kind, from: Math.round(o.from * 1000) / 1000, to: Math.round(o.to * 1000) / 1000, width_m: r2(o.width), height_m: r2(o.height), ...(o.confidence ? { confidence: o.confidence } : {}), ...openingDetail(o) })),
     };
   };
   const walls = chain.outline.map(wallOut);
@@ -550,7 +609,7 @@ function planFromCapture(raw, name, opts) {
 // than two drawable rooms.
 function floorPlanOf(rooms) {
   const FP = require('./floorPlanGeometry');
-  const list = (Array.isArray(rooms) ? rooms : []).map((r) => ({ r, raw: flatCapture(parseJson(r.capture, null)) })).filter((x) => x.raw && Array.isArray(x.raw.walls) && x.raw.walls.length);
+  const list = (Array.isArray(rooms) ? rooms : []).map((r) => ({ r, raw: withOpeningEdits(parseJson(r.capture, null), r.openings) })).filter((x) => x.raw && Array.isArray(x.raw.walls) && x.raw.walls.length);
   if (list.length < 2) return null;
   let longest = null;
   for (const x of list) for (const w of FP.segmentsOf(x.raw.walls)) if (!longest || w.width > longest.width) longest = w;
@@ -576,7 +635,7 @@ function floorPlanOf(rooms) {
   const shoelace = (pts) => { let s2 = 0; for (let i = 0; i < pts.length; i++) { const p = pts[i]; const q = pts[(i + 1) % pts.length]; s2 += p.x * q.y - q.x * p.y; } return Math.abs(s2) / 2; };
   const outRooms = placed.map(({ r, plan, chain }) => {
     const outline = chain.points.map(P);
-    const wallOut = (w) => ({ a: P(w.a), b: P(w.b), thickness_m: r2(w.thickness || 0.1), openings: (w.openings || []).map((o) => ({ kind: o.kind, from: Math.round(o.from * 1000) / 1000, to: Math.round(o.to * 1000) / 1000, width_m: r2(o.width) })) });
+    const wallOut = (w) => ({ a: P(w.a), b: P(w.b), thickness_m: r2(w.thickness || 0.1), openings: (w.openings || []).map((o) => ({ kind: o.kind, from: Math.round(o.from * 1000) / 1000, to: Math.round(o.to * 1000) / 1000, width_m: r2(o.width), ...(o.leaves === 2 ? { leaves: 2 } : {}), ...(o.glazed ? { glazed: true } : {}) })) });
     return {
       id: r.id, name: r.name || 'Room', closed: chain.closed,
       outline, walls: chain.outline.map(wallOut), interior: chain.interior.map(wallOut),
@@ -590,7 +649,7 @@ function floorPlanOf(rooms) {
 // from captures): one merged capture per floor.
 function floorCaptureOf(rooms) {
   const FP = require('./floorPlanGeometry');
-  const list = (Array.isArray(rooms) ? rooms : []).map((r) => ({ r, raw: flatCapture(parseJson(r.capture, null)) })).filter((x) => x.raw && Array.isArray(x.raw.walls) && x.raw.walls.length);
+  const list = (Array.isArray(rooms) ? rooms : []).map((r) => ({ r, raw: withOpeningEdits(parseJson(r.capture, null), r.openings) })).filter((x) => x.raw && Array.isArray(x.raw.walls) && x.raw.walls.length);
   if (list.length < 2) return null;
   let longest = null;
   for (const x of list) for (const w of FP.segmentsOf(x.raw.walls)) if (!longest || w.width > longest.width) longest = w;
@@ -631,7 +690,7 @@ function polygonCentroid(pts) {
 function sceneOf(room) {
   const shape = room.shape || 'rectangular';
   if (shape === 'custom') {
-    const plan = room.plan && typeof room.plan === 'object' ? room.plan : planFromCapture(parseJson(room.capture, null), room.name, { fixes: room.wall_fixes });
+    const plan = room.plan && typeof room.plan === 'object' ? room.plan : planFromCapture(parseJson(room.capture, null), room.name, { fixes: room.wall_fixes, openings: room.openings });
     if (!plan) return null;
     return {
       kind: 'plan',
@@ -650,7 +709,7 @@ function sceneOf(room) {
     const label = walls[i] ? walls[i].label : null;
     return {
       label, a: p, b: outline.points[(i + 1) % n], height_m: walls[i] ? walls[i].height_m : (num(room.height_m) || DEFAULT_HEIGHT),
-      openings: layout.filter((l) => l.wall === label).map((l) => ({ kind: l.opening.kind, from: l.from, to: l.to, width_m: l.opening.width_m, height_m: l.opening.height_m })),
+      openings: layout.filter((l) => l.wall === label).map((l) => ({ kind: l.opening.kind, from: l.from, to: l.to, width_m: l.opening.width_m, height_m: l.opening.height_m, ...(l.opening.leaves === 2 ? { leaves: 2 } : {}), ...(l.opening.glazed ? { glazed: true } : {}) })),
     };
   });
   return {
@@ -689,6 +748,14 @@ function scanCheck(room, plan) {
   if (unsure.length) say('warn', 'confidence', 'The scanner wasn\'t sure of wall' + (unsure.length > 1 ? 's ' : ' ') + labels(unsure) + '. Tape ' + (unsure.length > 1 ? 'them' : 'it') + ' to be sure.', unsure[0].label);
   const unsureOps = walls.flatMap((w) => (w.openings || []).filter((o) => o.confidence === 'low').map((o) => 'the ' + o.kind + ' on wall ' + w.label));
   if (unsureOps.length) say('warn', 'opening_confidence', 'The scanner wasn\'t sure of ' + listOf(unsureOps) + '. Check ' + (unsureOps.length > 1 ? 'their sizes' : 'its size') + ' below.');
+  // Doors the scanner can't name on its own, read from their size and where
+  // they sit — said, so the builder can put it right if the reading is wrong.
+  const readAs = walls.flatMap((w) => (w.openings || []).filter((o) => o.kind === 'door' && !o.edited && (o.scanned === 'window' || o.leaves === 2)).map((o) => ({ o, wall: w.label })));
+  if (readAs.length) {
+    say('info', 'doors_read', readAs.map(({ o, wall }) => (o.scanned === 'window'
+      ? 'The glass on wall ' + wall + ' comes down to the floor, so it\'s down as ' + lowerFirst(openingName(o))
+      : 'The door on wall ' + wall + ' is ' + num(o.width_m).toFixed(2) + ' m wide, so it\'s down as double doors')).join('. ') + '. If that\'s wrong, change it under Doors, windows & openings.', readAs[0].wall);
+  }
   const loose = openingsOf(room).filter((o) => o.source === 'measured' && !o.wall);
   if (loose.length) say('warn', 'unplaced', loose.length + ' ' + (loose.length > 1 ? 'doors or windows weren\'t' : (loose[0].kind === 'window' ? 'window wasn\'t' : 'door or opening wasn\'t')) + ' on any wall the scanner saw. Check ' + (loose.length > 1 ? 'them' : 'it') + ' below, or delete ' + (loose.length > 1 ? 'them' : 'it') + '.');
   if (q.doors + q.openings === 0) say('warn', 'no_door', 'No door was picked up. If the room has one, add it below, or scan again starting in the doorway.');
@@ -772,7 +839,7 @@ function planOfRoom(room) {
   if (!room) return null;
   if (room.plan && typeof room.plan === 'object') return room.plan;
   const capture = parseJson(room.capture, null);
-  return capture ? planFromCapture(capture, room.name, { fixes: room.wall_fixes }) : null;
+  return capture ? planFromCapture(capture, room.name, { fixes: room.wall_fixes, openings: room.openings }) : null;
 }
 
 // A short, factual description of a room for the pricing take-off: the
@@ -835,6 +902,9 @@ function describeForPricing(room, q, survey, opts) {
     lines.push('- Wall area ' + q.wall_gross_m2 + ' m² gross, ' + q.wall_net_m2 + ' m² net of openings (' + q.openings_m2 + ' m² of doors/windows).');
     lines.push('- Perimeter ' + q.perimeter_m + ' m. Skirting ' + q.skirting_m + ' m. Coving/cornice ' + q.coving_m + ' m.');
     lines.push('- Doors ' + q.doors + ', windows ' + q.windows + (q.window_m2 ? ' (' + q.window_m2 + ' m² glazed)' : '') + (q.openings ? ', open doorways ' + q.openings : '') + '.');
+    // A pair of doors or a glazed door is its own door set, priced as one.
+    const sets = openingsOf(room).filter((o) => o.kind === 'door' && (o.leaves === 2 || o.glazed));
+    if (sets.length) lines.push('- Door sets: ' + sets.map((o) => (o.count > 1 ? o.count + ' × ' : '') + openingName(o) + ' ' + o.width_m + ' × ' + o.height_m + ' m' + (o.wall ? ' on wall ' + o.wall : '')).join('; ') + '. Each is one door set (a pair of leaves and/or glazing), not two single doors or a window.');
     const sloped = (q.walls || []).filter((w) => w.sloped);
     if (sloped.length) lines.push('- Sloped ceiling: wall' + (sloped.length > 1 ? 's ' : ' ') + listOf(sloped.map((w) => w.label)) + ' sit under it, and the wall area above allows for the slope.');
   } else {
@@ -894,7 +964,7 @@ function describeJobForPricing(survey, rooms) {
 }
 
 module.exports = {
-  quantities, wallsOf, openingsOf, layoutOpenings, outlineOf, floorAreaOf, planFromCapture, alignCapture, alignAngle, rotateTransform, rotateCapture, sceneOf, polygonCentroid,
+  quantities, wallsOf, openingsOf, openingExtras, openingName, lowerFirst, withOpeningEdits, layoutOpenings, outlineOf, floorAreaOf, planFromCapture, alignCapture, alignAngle, rotateTransform, rotateCapture, sceneOf, polygonCentroid,
   polygonArea3D, stretchCapture, prepareCapture, wallFixList, settleWallFixes, scanCheck, fittingsOf, planOfRoom, floorPlanOf, floorCaptureOf, SECTION_TYPES,
   describeForPricing, describeJobForPricing, briefCoverage, roomKinds, parseJson, DEFAULT_HEIGHT, WALL_LABELS, num, r2, r1,
 };

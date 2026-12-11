@@ -554,6 +554,7 @@ What the builder gets, and which half needs a new iPhone build:
 | Scan check after each scan; tape one wall without unlocking the room | `server/surveyGeometry.js` (`scanCheck`, `settleWallFixes`), `ScanCheck.js` | Web update |
 | What the scanner saw (kitchen runs and worktop, bath size, fireplace, stairs) goes to MAX for pricing | `fittingsOf`, `describeForPricing` | Web update |
 | Floor plan of rooms scanned one after another, and floor sheets in the plan PDF | `floorPlanOf`, `FloorPlanView.js`, `floorPlanPdf.js` | Web update |
+| Double doors and glazed doors: RoomPlan has no "double door" and often calls a glazed door a window. Glass reaching within 0.5 m of the floor and 1.8 m up is read as a glazed door; a door 1.15 m or wider, or two side by side, is a pair. The builder can re-type any opening (Door, Double doors, Glazed door, Glazed double doors, Window, Opening) and every drawing follows | `floorPlanGeometry.js` (`readOpenings`), `withOpeningEdits`, the room page's Type picker | Web update (rooms already scanned are re-read at startup) |
 | Shutter: photos taken during the scan, saved to the room | `RoomScanPlugin.swift` | **New build (1.3)** |
 | Live count at the top: "4 walls · 1 door · 2 windows · 11.8 m²" | `RoomScanPlugin.swift` | **New build** |
 | iOS 17: how sure the scanner was of each wall, sloped walls traced as polygons, the scanner's own floor outline and room type | `RoomScanPlugin.swift` (`payload`) | **New build** (the server reads them already) |

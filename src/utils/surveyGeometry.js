@@ -46,10 +46,38 @@ export function floorAreaOf(room) {
 }
 
 export function openingsOf(room) {
-  return (Array.isArray(room.openings) ? room.openings : []).map((o, i) => ({
-    id: o.id || 'op' + (i + 1), kind: ['door', 'window', 'opening'].includes(o.kind) ? o.kind : 'opening',
-    width_m: r2(num(o.width_m)), height_m: r2(num(o.height_m)), count: Math.max(1, Math.round(num(o.count) || 1)), wall: o.wall || null, notes: o.notes || '', source: o.source || 'user',
-  })).filter((o) => o.width_m > 0 && o.height_m > 0);
+  return (Array.isArray(room.openings) ? room.openings : []).map((o, i) => {
+    const out = {
+      id: o.id || 'op' + (i + 1), kind: ['door', 'window', 'opening'].includes(o.kind) ? o.kind : 'opening',
+      width_m: r2(num(o.width_m)), height_m: r2(num(o.height_m)), count: Math.max(1, Math.round(num(o.count) || 1)), wall: o.wall || null, notes: o.notes || '', source: o.source || 'user',
+    };
+    if (out.kind === 'door' && num(o.leaves) === 2) out.leaves = 2;
+    if (out.kind === 'door' && o.glazed === true) out.glazed = true;
+    return out;
+  }).filter((o) => o.width_m > 0 && o.height_m > 0);
+}
+
+// What an opening is, in words, and the types a builder can pick: a door can
+// be a pair and glazed (the scanner has no name for either, and often reads
+// a glazed door as a window).
+export function openingName(o) {
+  if (!o || o.kind === 'window') return 'Window';
+  if (o.kind !== 'door') return 'Opening';
+  if (num(o.leaves) === 2 && o.glazed) return num(o.width_m) >= 2.2 ? 'Glazed doors (bifold or patio)' : 'Glazed double doors';
+  if (num(o.leaves) === 2) return 'Double doors';
+  return o.glazed ? 'Glazed door' : 'Door';
+}
+export const OPENING_TYPES = [
+  ['door', 'Door', { kind: 'door', leaves: 1, glazed: false }],
+  ['double', 'Double doors', { kind: 'door', leaves: 2, glazed: false }],
+  ['glazed', 'Glazed door', { kind: 'door', leaves: 1, glazed: true }],
+  ['glazed-double', 'Glazed double doors (French or patio)', { kind: 'door', leaves: 2, glazed: true }],
+  ['window', 'Window', { kind: 'window', leaves: 1, glazed: false }],
+  ['opening', 'Opening (no door)', { kind: 'opening', leaves: 1, glazed: false }],
+];
+export function openingType(o) {
+  if (!o || o.kind !== 'door') return o && o.kind === 'window' ? 'window' : 'opening';
+  return (o.glazed ? 'glazed' : '') + (o.glazed && num(o.leaves) === 2 ? '-' : '') + (num(o.leaves) === 2 ? 'double' : '') || 'door';
 }
 
 export function quantities(room) {
@@ -161,7 +189,7 @@ export function sceneOf(room) {
     const label = walls[i] ? walls[i].label : null;
     return {
       label, a: p, b: outline.points[(i + 1) % n], height_m: walls[i] ? walls[i].height_m : (num(room.height_m) || DEFAULT_HEIGHT),
-      openings: layout.filter((l) => l.wall === label).map((l) => ({ kind: l.opening.kind, from: l.from, to: l.to, width_m: l.opening.width_m, height_m: l.opening.height_m })),
+      openings: layout.filter((l) => l.wall === label).map((l) => ({ kind: l.opening.kind, from: l.from, to: l.to, width_m: l.opening.width_m, height_m: l.opening.height_m, leaves: l.opening.leaves, glazed: l.opening.glazed })),
     };
   });
   return {

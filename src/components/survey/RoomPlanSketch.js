@@ -3,7 +3,7 @@ import { sceneOf, quantities } from '../../utils/surveyGeometry';
 
 // ═══ The room in plan, drawn live from its dimensions ═══════════════════════
 // Floor tinted, walls as thick lines with the openings left out, doors as
-// swings, windows as glazing lines, the wall letters outside, the overall
+// swings (a pair as two, glazed ones in blue), windows as glazing lines, the wall letters outside, the overall
 // sizes and the floor area. A scanned room is drawn from its scan: every wall
 // where the scanner put it, the doors and windows on them, and the furniture
 // as light outlines. Pure SVG from the theme tokens, so it is right in both
@@ -67,10 +67,16 @@ export default function RoomPlanSketch({ room, width = 320, height = 240, mini =
       if (o.kind === 'window') {
         els.push(<g key={k}><line x1={s.x} y1={s.y} x2={e.x} y2={e.y} stroke="var(--info)" strokeWidth={mini ? 2 : 2.5} /><line x1={s.x + nx * 2.5} y1={s.y + ny * 2.5} x2={e.x + nx * 2.5} y2={e.y + ny * 2.5} stroke="var(--text-primary)" strokeWidth={0.8} /><line x1={s.x - nx * 2.5} y1={s.y - ny * 2.5} x2={e.x - nx * 2.5} y2={e.y - ny * 2.5} stroke="var(--text-primary)" strokeWidth={0.8} /></g>);
       } else if (o.kind === 'door') {
-        const ex = s.x + nx * span; const ey = s.y + ny * span;
-        const sweep = nx * (e.x - s.x) + ny * (e.y - s.y) >= 0 ? 1 : 0;
-        const d = `M ${ex} ${ey} A ${span} ${span} 0 0 ${(dx * ny - dy * nx) > 0 ? 1 - sweep : sweep} ${e.x} ${e.y}`;
-        els.push(<g key={k}><line x1={s.x} y1={s.y} x2={ex} y2={ey} stroke="var(--text-primary)" strokeWidth={mini ? 1 : 1.4} /><path d={d} fill="none" stroke="var(--text-muted)" strokeWidth={0.8} strokeDasharray="3 3" /></g>);
+        // Each leaf standing open into the room and the quarter circle it
+        // sweeps: one hinged at the start, or a pair hinged at both ends and
+        // meeting in the middle. A glazed door's leaves are drawn as glass.
+        const leaves = o.leaves === 2 ? [[s, e, span / 2], [e, s, span / 2]] : [[s, e, span]];
+        els.push(<g key={k}>{leaves.map(([h, far, r], li) => {
+          const ux = (far.x - h.x) / (span || 1); const uy = (far.y - h.y) / (span || 1);
+          const op = { x: h.x + nx * r, y: h.y + ny * r }; const shut = { x: h.x + ux * r, y: h.y + uy * r };
+          const d = `M ${op.x} ${op.y} C ${op.x + ux * r * 0.5523} ${op.y + uy * r * 0.5523} ${shut.x + nx * r * 0.5523} ${shut.y + ny * r * 0.5523} ${shut.x} ${shut.y}`;
+          return <g key={li}><line x1={h.x} y1={h.y} x2={op.x} y2={op.y} stroke={o.glazed ? 'var(--info)' : 'var(--text-primary)'} strokeWidth={mini ? 1 : o.glazed ? 2 : 1.4} /><path d={d} fill="none" stroke="var(--text-muted)" strokeWidth={0.8} strokeDasharray="3 3" /></g>;
+        })}</g>);
       } else {
         els.push(<g key={k}><line x1={s.x + nx * 3} y1={s.y + ny * 3} x2={s.x - nx * 3} y2={s.y - ny * 3} stroke="var(--text-primary)" strokeWidth={0.8} /><line x1={e.x + nx * 3} y1={e.y + ny * 3} x2={e.x - nx * 3} y2={e.y - ny * 3} stroke="var(--text-primary)" strokeWidth={0.8} /></g>);
       }

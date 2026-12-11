@@ -21,7 +21,7 @@ import BeforeAfter from '../components/survey/BeforeAfter';
 import RenderProgress from '../components/survey/RenderProgress';
 import MaxUpsell from '../components/max/MaxUpsell';
 import { JobFlowSteps, usePriceJob, AddRoomModal } from '../components/jobs/JobFlow';
-import { quantities, wallsOf, sceneOf, SOURCE_LABEL, SOURCE_TONE, ROOM_TYPES, FLOOR_LEVELS, QUICK_FEATURES, HAZARD_PRESETS, OPENING_DEFAULTS, num, briefCoverage, workExample } from '../utils/surveyGeometry';
+import { quantities, wallsOf, sceneOf, SOURCE_LABEL, SOURCE_TONE, ROOM_TYPES, FLOOR_LEVELS, QUICK_FEATURES, HAZARD_PRESETS, OPENING_DEFAULTS, OPENING_TYPES, openingName, openingType, num, briefCoverage, workExample } from '../utils/surveyGeometry';
 
 const Room3D = React.lazy(() => import('../components/survey/Room3D'));
 
@@ -706,7 +706,7 @@ export default function SurveyRoomPage() {
                       <div key={o.id} className={'sr-item' + (editOpening === o.id ? ' sr-item--edit' : '')} style={selOpening === o.id ? { borderColor: 'var(--accent)' } : undefined} onClick={() => setSelOpening(o.id)}>
                         {editOpening === o.id ? (
                           <div className="sr-item__form" onClick={(e) => e.stopPropagation()}>
-                            <label className="ui-field"><span className="ui-field__label">Type</span><select className="ui-select" value={o.kind} onChange={(e) => patchOpening(o.id, { kind: e.target.value })}><option value="door">Door</option><option value="window">Window</option><option value="opening">Opening</option></select></label>
+                            <label className="ui-field"><span className="ui-field__label">Type</span><select className="ui-select" value={openingType(o)} onChange={(e) => { const t = OPENING_TYPES.find((x) => x[0] === e.target.value); if (t) patchOpening(o.id, t[2]); }}>{OPENING_TYPES.map(([k, label]) => <option key={k} value={k}>{label}</option>)}</select></label>
                             <label className="ui-field sr-num"><span className="ui-field__label">Width</span><input className="ui-input" type="number" step="0.01" min="0" inputMode="decimal" value={o.width_m} onChange={(e) => patchOpening(o.id, { width_m: e.target.value })} /><span className="sr-num__unit">m</span></label>
                             <label className="ui-field sr-num"><span className="ui-field__label">Height</span><input className="ui-input" type="number" step="0.01" min="0" inputMode="decimal" value={o.height_m} onChange={(e) => patchOpening(o.id, { height_m: e.target.value })} /><span className="sr-num__unit">m</span></label>
                             <label className="ui-field"><span className="ui-field__label">Wall</span><select className="ui-select" value={o.wall || ''} onChange={(e) => patchOpening(o.id, { wall: e.target.value || null })}><option value="">Any</option>{walls.map((w) => <option key={w.label} value={w.label}>Wall {w.label}</option>)}</select></label>
@@ -718,8 +718,8 @@ export default function SurveyRoomPage() {
                           <>
                             <span className="sr-item__ic"><DoorIcon size={15} /></span>
                             <div className="sr-item__main">
-                              <div className="sr-item__title">{o.count > 1 ? o.count + ' × ' : ''}{o.kind === 'door' ? 'Door' : o.kind === 'window' ? 'Window' : 'Opening'}{o.wall && <Badge size="sm" tone="neutral" outlined>Wall {o.wall}</Badge>}<Src s={o.source} /></div>
-                              <div className="sr-item__meta">{num(o.width_m).toFixed(2)} × {num(o.height_m).toFixed(2)} m{o.notes ? ' · ' + o.notes : ''}</div>
+                              <div className="sr-item__title">{o.count > 1 ? o.count + ' × ' : ''}{openingName(o)}{o.wall && <Badge size="sm" tone="neutral" outlined>Wall {o.wall}</Badge>}<Src s={o.source} /></div>
+                              <div className="sr-item__meta">{num(o.width_m).toFixed(2)} × {num(o.height_m).toFixed(2)} m{o.notes ? ' · ' + o.notes : ''}{o.source === 'measured' && o.scanned === 'window' && o.kind === 'door' ? ' · the scanner saw glass to the floor' : ''}</div>
                             </div>
                             <div className="sr-item__side"><button type="button" className="ui-icon-btn" onClick={(e) => { e.stopPropagation(); setEditOpening(o.id); }} aria-label="Edit"><EditIcon size={14} /></button><button type="button" className="ui-icon-btn ui-icon-btn--danger" onClick={(e) => { e.stopPropagation(); removeOpening(o.id); }} aria-label="Remove"><XIcon size={14} /></button></div>
                           </>

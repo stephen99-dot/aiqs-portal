@@ -113,7 +113,8 @@ function roomOut(row, photos, token, extra) {
   // furniture, any wall taped since) so the sketch and the 3D view can draw
   // the real shape; the scan check (what to look at again) and what the
   // scanner saw in the room, measured, for pricing.
-  out.plan = row.capture ? G.planFromCapture(G.parseJson(row.capture, null), row.name, { fixes: row.wall_fixes }) : null;
+  // Doors and windows the builder has corrected are drawn as they say.
+  out.plan = row.capture ? G.planFromCapture(G.parseJson(row.capture, null), row.name, { fixes: row.wall_fixes, openings: row.openings }) : null;
   out.scan_check = out.plan ? G.scanCheck(row, out.plan) : null;
   out.fittings = out.plan ? G.fittingsOf(out.plan, row) : null;
   delete out.capture;
@@ -165,7 +166,7 @@ function cleanOpenings(list, defaultSource) {
     id: clean(o.id, 20) || 'op' + Date.now().toString(36) + i, kind: ['door', 'window', 'opening'].includes(o.kind) ? o.kind : 'opening',
     width_m: numOrNull(o.width_m) || 0, height_m: numOrNull(o.height_m) || 0, count: Math.max(1, Math.min(20, Math.round(G.num(o.count) || 1))),
     wall: G.WALL_LABELS.includes(String(o.wall || '').toUpperCase()) ? String(o.wall).toUpperCase() : null, notes: clean(o.notes, 120) || '', source: ['ai', 'measured', 'user'].includes(o.source) ? o.source : defaultSource,
-  })).filter((o) => o.width_m > 0 && o.height_m > 0);
+  })).map((x, i) => G.openingExtras(list[i], x)).filter((o) => o.width_m > 0 && o.height_m > 0);
 }
 function cleanFeatures(list, defaultSource) {
   return (Array.isArray(list) ? list : []).slice(0, 60).map((f, i) => ({
@@ -733,13 +734,18 @@ function importRoomPlan(raw, room) {
   }
   // Doors and windows on the walls the scanner saw them in (the plan matched
   // each to its nearest wall); any it could not place are kept without a wall.
+  // A glazed door the scanner read as a window, and a pair of doors, come in
+  // as the doors they are (floorPlanGeometry reads them), keeping which of
+  // the scan's openings each one is so a correction can be drawn over it.
   const openings = [];
-  const push = (kind, w, h, wall) => openings.push({ id: 'op' + (openings.length + 1), kind, width_m: Math.round(w * 100) / 100, height_m: Math.round(h * 100) / 100, count: 1, wall: wall || null, notes: '', source: 'measured' });
-  if (plan) plan.walls.forEach((w) => (w.openings || []).forEach((o) => push(o.kind, o.width_m, o.height_m, w.label)));
+  const push = (kind, w, h, wall, o) => openings.push(G.openingExtras(o, { id: 'op' + (openings.length + 1), kind, width_m: Math.round(w * 100) / 100, height_m: Math.round(h * 100) / 100, count: 1, wall: wall || null, notes: '', source: 'measured' }));
+  if (plan) plan.walls.forEach((w) => (w.openings || []).forEach((o) => push(o.kind, o.width_m, o.height_m, w.label, o)));
+  const placed = new Set(openings.flatMap((o) => String(o.ref || '').split('+')).filter(Boolean));
   for (const [kind, key] of [['door', 'doors'], ['window', 'windows'], ['opening', 'openings']]) {
-    const all = pick([key]).map(dimsOf).filter(Boolean);
-    const placed = openings.filter((o) => o.kind === kind).length;
-    for (const d of all.slice(placed)) push(kind, d[0], d[1], null);
+    pick([key]).forEach((x, i) => {
+      const d = dimsOf(x);
+      if (d && !placed.has(key[0] + i)) push(kind, d[0], d[1], null);
+    });
   }
   // What the scanner saw in the room: the kitchen units as runs, the bath,
   // the stairs with their sizes (surveyGeometry.fittingsOf); a capture with
@@ -874,9 +880,9 @@ router.get('/:id/schedule.xlsx', async (req, res) => {
     const tr = ws.addRow({ name: 'TOTAL', floor_m2: totals.floor_m2, ceiling_m2: totals.ceiling_m2, wall_net_m2: totals.wall_net_m2, perimeter_m: totals.perimeter_m, doors: totals.doors, windows: totals.windows });
     tr.font = { bold: true };
     const wo = wb.addWorksheet('Openings');
-    wo.columns = [{ header: 'Room', key: 'room', width: 22 }, { header: 'Kind', key: 'kind', width: 10 }, { header: 'Count', key: 'count', width: 7 }, { header: 'Width (m)', key: 'w', width: 10 }, { header: 'Height (m)', key: 'h', width: 10 }, { header: 'Area m²', key: 'a', width: 9 }, { header: 'Wall', key: 'wall', width: 6 }, { header: 'Notes', key: 'notes', width: 30 }, { header: 'Source', key: 'src', width: 10 }];
+    wo.columns = [{ header: 'Room', key: 'room', width: 22 }, { header: 'Type', key: 'kind', width: 26 }, { header: 'Count', key: 'count', width: 7 }, { header: 'Width (m)', key: 'w', width: 10 }, { header: 'Height (m)', key: 'h', width: 10 }, { header: 'Area m²', key: 'a', width: 9 }, { header: 'Wall', key: 'wall', width: 6 }, { header: 'Notes', key: 'notes', width: 30 }, { header: 'Source', key: 'src', width: 10 }];
     wo.getRow(1).font = { bold: true };
-    for (const { room } of rooms) for (const o of G.openingsOf(room)) wo.addRow({ room: room.name, kind: o.kind, count: o.count, w: o.width_m, h: o.height_m, a: Math.round(o.width_m * o.height_m * o.count * 100) / 100, wall: o.wall || '', notes: o.notes || '', src: o.source });
+    for (const { room } of rooms) for (const o of G.openingsOf(room)) wo.addRow({ room: room.name, kind: G.openingName(o), count: o.count, w: o.width_m, h: o.height_m, a: Math.round(o.width_m * o.height_m * o.count * 100) / 100, wall: o.wall || '', notes: o.notes || '', src: o.source });
     const wf = wb.addWorksheet('Features');
     wf.columns = [{ header: 'Room', key: 'room', width: 22 }, { header: 'Item', key: 'item', width: 28 }, { header: 'Count', key: 'count', width: 7 }, { header: 'Notes', key: 'notes', width: 40 }, { header: 'Source', key: 'src', width: 10 }];
     wf.getRow(1).font = { bold: true };
@@ -901,7 +907,7 @@ router.get('/:id/plan.pdf', (req, res) => {
     const rows = surveyRooms(s.id).filter((r) => r.capture);
     // Each room squared up with its taped walls applied, as on its page; a
     // floor scanned in one go first, as one sheet with every room in place.
-    const rooms = rows.map((r) => { const p = G.prepareCapture(G.parseJson(r.capture, null), r.wall_fixes); return { room: p && p.capture, label: r.name || 'Room' }; }).filter((r) => r.room && Array.isArray(r.room.walls) && r.room.walls.length);
+    const rooms = rows.map((r) => { const p = G.prepareCapture(G.withOpeningEdits(G.parseJson(r.capture, null), r.openings), r.wall_fixes); return { room: p && p.capture, label: r.name || 'Room' }; }).filter((r) => r.room && Array.isArray(r.room.walls) && r.room.walls.length);
     if (!rooms.length) return res.status(400).json({ error: 'A measured plan needs a LiDAR-scanned room — none in this survey yet.' });
     for (const g of [...groupsOf(rows).entries()].reverse()) {
       const merged = G.floorCaptureOf(g[1]);
@@ -930,7 +936,26 @@ function resyncScannedRooms() {
       const current = G.parseJson(r.openings, []) || [];
       const wallsChanged = key(G.parseJson(r.walls, [])) !== key(fresh.walls);
       const unplaced = current.some((o) => o.source === 'measured' && !o.wall);
-      if (!wallsChanged && !unplaced) continue;
+      if (!wallsChanged && !unplaced) {
+        // Read before doors and windows kept their place in the scan: each
+        // measured one is matched to today's reading by wall and size, and
+        // takes on what it reads as now (a window that is really glazed
+        // doors, a door wide enough to be a pair). One the builder had
+        // already changed keeps their type, and every note and count stays.
+        const free = fresh.openings.filter((f) => f.ref);
+        let changed = false;
+        const next = current.map((o) => {
+          if (!o || o.source !== 'measured' || o.ref) return o;
+          const i = free.findIndex((f) => f.wall === o.wall && Math.abs(f.width_m - G.num(o.width_m)) < 0.015 && Math.abs(f.height_m - G.num(o.height_m)) < 0.015);
+          if (i < 0) return o;
+          const f = free.splice(i, 1)[0];
+          changed = true;
+          if (o.kind !== (f.scanned || f.kind)) return { ...o, ref: f.ref };
+          return { ...f, id: o.id || f.id, count: o.count || 1, notes: o.notes || '' };
+        });
+        if (changed) { saveRoom(r, { openings: next }); n++; }
+        continue;
+      }
       const kept = current.filter((o) => o.source && o.source !== 'measured');
       const assumptions = (G.parseJson(r.assumptions, []) || []).filter((a) => !/^Measured by LiDAR scan/.test(String(a)));
       saveRoom(r, { walls: fresh.walls, length_m: fresh.length_m, width_m: fresh.width_m, openings: [...kept, ...fresh.openings], assumptions: [...fresh.assumptions, ...assumptions] });
