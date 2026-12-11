@@ -33,6 +33,7 @@ import { iapAvailable, syncUnfinished, listenForTransactions } from './iap';
 import { announceCreditsChanged } from '../utils/creditsEvents';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../ui';
 
 // Turn an incoming URL into a router path. Universal links carry the portal's
 // own path (https://host/magic?token=…); a custom scheme (aiqs://magic?token=…)
@@ -55,8 +56,9 @@ export default function NativeBridge() {
   const navigate = useNavigate();
   const { isDark } = useTheme();
   const { loading, user, refreshUser } = useAuth();
-  const latest = useRef({ user, refreshUser });
-  latest.current = { user, refreshUser };
+  const toast = useToast();
+  const latest = useRef({ user, refreshUser, toast });
+  latest.current = { user, refreshUser, toast };
 
   // Mark the document so CSS can behave like an app.
   useEffect(() => {
@@ -134,6 +136,12 @@ export default function NativeBridge() {
       if (!list.some((r) => r && (r.state === 'granted' || r.state === 'started' || r.state === 'renewed'))) return;
       announceCreditsChanged({});
       latest.current.refreshUser();
+      // A purchase Apple confirmed after the buy screen had moved on (a
+      // sign-in broke into it, an Ask to Buy approved, no signal at the
+      // time): say it went through. Renewals stay quiet.
+      const credits = list.reduce((n, r) => n + (r && r.state === 'granted' ? Number(r.credits) || 0 : 0), 0);
+      if (credits) latest.current.toast.success('Your App Store purchase went through: ' + credits + ' BOQ credit' + (credits === 1 ? '' : 's') + ' added.');
+      else if (list.some((r) => r && r.state === 'started')) latest.current.toast.success('Your App Store purchase went through: your plan is on.');
     };
     const stop = listenForTransactions(applied);
     const t = setTimeout(() => { syncUnfinished().then(applied).catch(() => {}); }, 2500);

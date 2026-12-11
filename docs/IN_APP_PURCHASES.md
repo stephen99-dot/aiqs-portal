@@ -142,6 +142,21 @@ is charged in the sandbox, and subscriptions renew every few minutes rather
 than every month, so a whole subscription's life can be watched in an hour.
 Sandbox purchases are marked **[sandbox]** in the admin notifications.
 
+What a TestFlight purchase looks like, and why it differs from the App Store:
+
+* **Prices in US dollars.** StoreKit often quotes test builds in USD whatever
+  the phone's country (a known TestFlight quirk). Apple's payment sheet and
+  the App Store version use the buyer's own currency. The App Store check
+  below shows the country and currency Apple answered with.
+* **Password, not Face ID.** The sandbox asks for the Apple ID password.
+  The App Store version uses Face ID (double-click the side button).
+* **"Nothing happened" after the password.** Signing in can break into the
+  purchase, and StoreKit then reports it as cancelled. The app now says *"No
+  purchase made, so you have not been charged…"*. Tap the price again and it
+  goes through. If the purchase did go through after all, the app adds it on
+  the spot, or the moment Apple confirms it (*"Your App Store purchase went
+  through…"*).
+
 ### 8. Build, submit and switch on live updates
 
 The app needs a new build because it gains the StoreKit plugin.
@@ -169,8 +184,9 @@ the customer updates the app.
 If the app shows the plain *"BOQ credits — your balance updates
 automatically…"* box (dashboard, Submit Drawings) or *"Plans are managed in
 your AI QS account"* (Plans page) instead of App Store prices, **tap that box
-five times quickly**. An **App Store check** opens under it and says where
-the chain stops:
+five times quickly**. When the packs do show, tap the small print under them
+(*"Paid with your Apple ID…"*) five times instead. An **App Store check** opens
+under it and says where the chain stops:
 
 | It says | What to do |
 |---|---|
@@ -180,6 +196,9 @@ the chain stops:
 | ✗ Apple returned none of the 8 products | Business → Paid Apps Agreement must say **Active**; every product must say **Ready to Submit**, not Missing Metadata; new products can take an hour to appear |
 | ✗ Apple is missing: max.monthly, … | Those products are not set up yet (step 3 or 4), or their ID has a typo |
 | ✓ All 8 products found | Leave the screen and open it again |
+| ✓ App Store country GBR, prices quoted in USD | A TestFlight quirk (see step 7); the App Store version shows £ |
+| ✓ Waiting purchase boq1 sent: 1 credit added | A purchase Apple made that had not reached the account; it has now |
+| ✗ Waiting purchase … not added: *reason* | The server refused it; the reason says why. It stays with Apple and is tried again on the next launch |
 
 Nothing hints that the check exists, and it only states facts about the
 build, the server and Apple's answer, so it can stay in the App Store build.

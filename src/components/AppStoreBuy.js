@@ -63,7 +63,7 @@ export function AppStorePacks({ compact = false, fallback = null, onBought, styl
     setBusy(pack.id);
     try {
       const r = await buy(pack.id);
-      if (r && r.cancelled) return;
+      if (r && r.cancelled) { if (r.message) toast.show(r.message); return; }
       if (r && r.pending) { toast.show('Waiting for approval — the credits arrive as soon as the purchase is approved.'); return; }
       const added = r && r.credits ? r.credits : pack.credits;
       const balance = r && r.current && r.current.credits != null ? r.current.credits : null;
@@ -90,9 +90,12 @@ export function AppStorePacks({ compact = false, fallback = null, onBought, styl
           );
         })}
       </div>
-      <div className="appstore-packs__fine">
-        Paid with your Apple ID. One credit is one BOQ; credits never expire and are added to your account straight away.
-      </div>
+      {/* Five taps on the fine print open the App Store check (AppStoreCheck). */}
+      <AppStoreCheck>
+        <div className="appstore-packs__fine">
+          Paid with your Apple ID. One credit is one BOQ; credits never expire and are added to your account straight away.
+        </div>
+      </AppStoreCheck>
       {!compact && <AppStoreLegal />}
     </div>
   );
