@@ -109,6 +109,7 @@ export default function EstimatePage() {
   // Accepted, or a contract on the go: the contract step leads the page.
   const stage = contractStage(quote, contract);
   const currency = quote && quote.currency;
+  const sym = currency === 'EUR' ? '€' : currency === 'ZAR' ? 'R' : '£';
 
   // Lines MAX raised to today's merchant prices (and nobody has changed since).
   const toppedUp = (line) => {
@@ -276,7 +277,7 @@ export default function EstimatePage() {
                         <div className="est-card__grid">
                           <div><label>Qty</label><input inputMode="decimal" value={line.qty} onChange={(e) => setLine(i, { qty: e.target.value })} disabled={locked} /></div>
                           <div><label>Unit</label><input value={line.unit || ''} onChange={(e) => setLine(i, { unit: e.target.value })} disabled={locked} /></div>
-                          <div><label>Rate £</label><input inputMode="decimal" value={line.rate} onChange={(e) => setLine(i, { rate: e.target.value, est_rate: 0 })} disabled={locked} /></div>
+                          <div><label>Rate {sym}</label><input inputMode="decimal" value={line.rate} onChange={(e) => setLine(i, { rate: e.target.value, est_rate: 0 })} disabled={locked} /></div>
                         </div>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                           <span>{src && <span className={'est-src est-src--' + src[1]}>{src[0]}</span>}<LiveTag line={line} /></span>
@@ -291,7 +292,7 @@ export default function EstimatePage() {
             </div>
           ) : (
             <table className="est-table">
-              <thead><tr><th className="est-table__item">Item</th><th className="num est-table__qty">Qty</th><th className="est-table__unit">Unit</th><th className="num est-table__rate">Rate £</th><th className="num est-table__total">Total £</th>{!locked && <th />}</tr></thead>
+              <thead><tr><th className="est-table__item">Item</th><th className="num est-table__qty">Qty</th><th className="est-table__unit">Unit</th><th className="num est-table__rate">Rate {sym}</th><th className="num est-table__total">Total {sym}</th>{!locked && <th />}</tr></thead>
               <tbody>
                 {sections.map((s) => (
                   <React.Fragment key={s.name}>

@@ -72,8 +72,10 @@ const num = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : 0;
 const round2 = (n) => Math.round(num(n) * 100) / 100;
 // Whole pounds — for titles and detail lines.
 const fmtMoney = (n) => '£' + (Math.round(Number(n) || 0)).toLocaleString('en-GB');
-// To the penny — for approval cards and anything that states an amount.
-const fmtMoney2 = (n) => '£' + num(n).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// To the penny — for approval cards and anything that states an amount. An
+// estimate priced in euro (an Irish job) says so.
+const SYM = { EUR: '€', ZAR: 'R' };
+const fmtMoney2 = (n, currency) => (SYM[currency] || '£') + num(n).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const norm = (s) => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
 const todayIso = () => new Date().toISOString().slice(0, 10);
 

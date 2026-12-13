@@ -138,7 +138,7 @@ function surveyTotals(rooms) {
 }
 function estimateOf(s, userId) {
   if (!s || !s.estimate_id) return null;
-  try { return db.prepare('SELECT id, quote_number, status, grand_total, net_total FROM quotes WHERE id = ? AND user_id = ?').get(s.estimate_id, userId) || null; } catch (e) { return null; }
+  try { return db.prepare('SELECT id, quote_number, status, grand_total, net_total, currency FROM quotes WHERE id = ? AND user_id = ?').get(s.estimate_id, userId) || null; } catch (e) { return null; }
 }
 function touchSurvey(id) { try { db.prepare('UPDATE room_surveys SET updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(id); } catch (e) { /* fine */ } }
 
@@ -317,7 +317,7 @@ router.get('/rooms/:roomId', (req, res) => {
     const room = roomOut(r, roomPhotos(r.id), token);
     const brief = G.describeForPricing(r, room.quantities, s);
     let estimate = null;
-    if (r.estimate_id) { try { estimate = db.prepare('SELECT id, quote_number, status, grand_total, net_total FROM quotes WHERE id = ? AND user_id = ?').get(r.estimate_id, req.user.id) || null; } catch (e) { estimate = null; } }
+    if (r.estimate_id) { try { estimate = db.prepare('SELECT id, quote_number, status, grand_total, net_total, currency FROM quotes WHERE id = ? AND user_id = ?').get(r.estimate_id, req.user.id) || null; } catch (e) { estimate = null; } }
     let renders = null;
     try { if (rollout.isEnabledFor(req.user)) renders = require('./maxRoutes')._internals.renderAllowance(req.user); } catch (e) { renders = null; }
     // The rest of the job, for "add another room or price the job".

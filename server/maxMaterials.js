@@ -81,7 +81,7 @@ function compute(user, q, lines, meta, { supplier } = {}) {
   const withSrc = linesWithSources(lines, meta);
   const markupPct = block && block.markup_pct != null ? num(block.markup_pct) : num(prefs.materials_markup);
   const schedule = mp.buildSchedule(block.list, { supplier: supplier || null });
-  const check = mp.checkLines(withSrc, schedule, { markupPct });
+  const check = mp.checkLines(withSrc, schedule, { markupPct, fx: q.currency === 'EUR' ? require('./deterministicPricer').GBP_TO_EUR : 1 });
   return { withSrc, schedule, check, markupPct, prefs };
 }
 
@@ -123,7 +123,7 @@ async function apply(api, user, estimateId, { supplier } = {}) {
   await api.put('/estimator/quotes/' + q.id + '/lines', { lines: applied.lines.map(stripSources) });
   const fresh = (await load(api, estimateId));
   const priceExVat = round2(num(fresh.q.net_total) + num(fresh.q.ohp_amount) + num(fresh.q.contingency_amount));
-  const verdict = require('./maxSettings').verdictFor(priceExVat);
+  const verdict = require('./maxSettings').verdictFor(priceExVat, null, fresh.q.currency);
   const prior = (meta.materials.top_ups || []).filter((t) => !applied.changes.some((c) => c.item === t.item));
   saveBlock(user.id, q.id, { ...fresh.meta, verdict }, { ...fresh.meta.materials, top_ups: [...prior, ...applied.changes.map((c) => ({ ...c, at: new Date().toISOString() }))] });
   return { ...(await view(api, user, estimateId, { supplier })), applied: { changes: applied.changes, added_ex_vat: applied.added_ex_vat }, price_ex_vat: priceExVat, verdict };
@@ -165,7 +165,7 @@ async function undo(api, user, estimateId) {
   const fresh = await load(api, estimateId);
   const left = (block.top_ups || []).filter((t) => !plan.some((p) => p.item === t.item));
   const priceExVat = round2(num(fresh.q.net_total) + num(fresh.q.ohp_amount) + num(fresh.q.contingency_amount));
-  saveBlock(user.id, q.id, { ...fresh.meta, verdict: require('./maxSettings').verdictFor(priceExVat) }, { ...fresh.meta.materials, top_ups: left });
+  saveBlock(user.id, q.id, { ...fresh.meta, verdict: require('./maxSettings').verdictFor(priceExVat, null, fresh.q.currency) }, { ...fresh.meta.materials, top_ups: left });
   return { ...(await view(api, user, estimateId)), undone: restored, price_ex_vat: priceExVat };
 }
 

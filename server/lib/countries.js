@@ -289,6 +289,10 @@ function pricingProfile(countryCode, location, userRegion) {
 function pricingOptions(user, location) {
   const byAddress = detectCountryFromLocation(location) === 'ZA';
   const code = byAddress ? 'ZA' : (user && user.country);
+  // An Irish account: a job whose address says nothing about its country (no
+  // address yet, or an Irish town the place list doesn't know) is an Irish
+  // job, in euro. The pricer still lets a UK postcode or UK town win.
+  if (String(code || '').toUpperCase() === 'IE') return { accountCountry: 'IE' };
   if (String(code || '').toUpperCase() !== 'ZA') return {};
   const profile = pricingProfile('ZA', location, user && user.region);
   profile.byAddress = byAddress;

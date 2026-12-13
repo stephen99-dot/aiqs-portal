@@ -56,7 +56,7 @@ export function usePriceJob() {
       if (res.estimate_created && res.estimate_id) {
         clearInterval(tick);
         setBusy(null);
-        toast.success('Priced at ' + fmtMoney2(res.price_ex_vat) + ' ex VAT. Check the lines, then send it.');
+        toast.success('Priced at ' + fmtMoney2(res.price_ex_vat, res.currency) + ' ex VAT. Check the lines, then send it.');
         navigate('/estimates/' + res.estimate_id, opts.replace ? { replace: true } : undefined);
         return { ...res, estimate_card: (r.cards || []).find((c) => c && c.type === 'estimate') || null };
       }
@@ -83,7 +83,7 @@ function PriceResultCard({ result, onDismiss, onRetry, showJob }) {
     return (
       <div className="sr-price sr-price--warn jf-result">
         <div className="sr-price__eyebrow">Over the small-job limit</div>
-        <div className="sr-price__big">{fmtMoney2(result.rough_price_ex_vat)}<small>rough, ex VAT</small></div>
+        <div className="sr-price__big">{fmtMoney2(result.rough_price_ex_vat, result.currency)}<small>rough, ex VAT</small></div>
         <div className="sr-price__text">MAX prices jobs up to {fmtMoney2(result.limit_gbp)}. The job is saved. Send it to the AI QS team for a full take-off from drawings.</div>
         <div className="sr-price__row">
           {result.card && result.card.submit_path && <Button size="sm" to={result.card.submit_path}><UploadIcon size={13} color="currentColor" /> Send to the AI QS team</Button>}

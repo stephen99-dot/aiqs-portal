@@ -122,8 +122,8 @@ export default function EstimateMaterials({ estimateId, version, currency, locke
           <div className="mat-stats">
             <div className="mat-stat mat-stat--hero">
               <div className="mat-stat__k">{supplier ? 'At ' + supplier + ' where they have it' : 'Best prices, mixed merchants'}</div>
-              <div className="mat-stat__v">{fmtMoney2(s.cost_ex_vat, currency)}</div>
-              <div className="mat-stat__s">ex VAT · {s.priced} of {s.items} priced: {[s.live ? s.live + ' live' + (s.newest_days != null ? ' (' + ageLabel(s.newest_days) + ')' : '') : null, s.live_stale ? s.live_stale + ' older' : null, s.guide ? s.guide + ' guide' : null].filter(Boolean).join(', ') || 'none'}</div>
+              <div className="mat-stat__v">{fmtMoney2(s.cost_ex_vat, 'GBP')}</div>
+              <div className="mat-stat__s">ex VAT{currency && currency !== 'GBP' ? ' · UK merchants, in £' : ''} · {s.priced} of {s.items} priced: {[s.live ? s.live + ' live' + (s.newest_days != null ? ' (' + ageLabel(s.newest_days) + ')' : '') : null, s.live_stale ? s.live_stale + ' older' : null, s.guide ? s.guide + ' guide' : null].filter(Boolean).join(', ') || 'none'}</div>
             </div>
             <div className="mat-stat">
               <div className="mat-stat__k">Your rates allow</div>
@@ -178,13 +178,13 @@ export default function EstimateMaterials({ estimateId, version, currency, locke
             <div className="mat-baskets" role="group" aria-label="Price the list at one merchant">
               <button type="button" className={'mat-basket' + (!supplier ? ' mat-basket--on' : '')} onClick={() => setSupplier('')}>
                 <span className="mat-basket__name">Best of each</span>
-                <span className="mat-basket__total">{mixTotal != null ? fmtMoney2(mixTotal, currency) : '—'}</span>
+                <span className="mat-basket__total">{mixTotal != null ? fmtMoney2(mixTotal, 'GBP') : '—'}</span>
                 <span className="mat-basket__meta">mixed merchants</span>
               </button>
               {baskets.map((b) => (
                 <button key={b.supplier} type="button" className={'mat-basket' + (supplier === b.supplier ? ' mat-basket--on' : '') + (b.cheapest ? ' mat-basket--best' : '')} onClick={() => setSupplier(b.supplier)}>
                   <span className="mat-basket__name">{b.supplier}{b.cheapest ? <em>cheapest</em> : b.most_items && baskets.length > 1 && b.lines < b.of_lines ? <em className="mat-basket__most">most items</em> : null}</span>
-                  <span className="mat-basket__total">{fmtMoney2(b.total_ex_vat, currency)}</span>
+                  <span className="mat-basket__total">{fmtMoney2(b.total_ex_vat, 'GBP')}</span>
                   <span className="mat-basket__meta">{b.lines} of {b.of_lines} items · live{b.out_of_stock ? ' · ' + b.out_of_stock + ' out of stock' : ''}</span>
                 </button>
               ))}
@@ -205,7 +205,7 @@ export default function EstimateMaterials({ estimateId, version, currency, locke
                       {r.material && r.material.name.toLowerCase() !== r.name.toLowerCase() && <span title="The product it was matched to">≈ {r.material.name}</span>}
                     </div>
                     {r.status === 'priced' && r.alternatives && r.alternatives.length > 0 && (
-                      <div className="mat-row__alts">Also: {r.alternatives.slice(0, 3).map((a) => a.supplier + ' ' + fmtMoney2(a.price, currency) + (a.kind === 'guide' ? ' (guide)' : '')).join(' · ')}</div>
+                      <div className="mat-row__alts">Also: {r.alternatives.slice(0, 3).map((a) => a.supplier + ' ' + fmtMoney2(a.price, 'GBP') + (a.kind === 'guide' ? ' (guide)' : '')).join(' · ')}</div>
                     )}
                     {r.status === 'unmatched' && <div className="mat-row__alts">Not in the price list yet{r.suggestion ? ' — closest: ' + r.suggestion : ''}.</div>}
                     {r.status === 'unit_mismatch' && <div className="mat-row__alts">Sold per {c && c.unit ? c.unit : 'a different unit'} — check the quantity.</div>}
@@ -213,8 +213,8 @@ export default function EstimateMaterials({ estimateId, version, currency, locke
                   <div className="mat-row__price">
                     {c ? (
                       <>
-                        <div className="mat-row__unit">{c.supplier} · {fmtMoney2(c.price, currency)}/{c.unit || r.unit}</div>
-                        <div className="mat-row__total">{r.cost_ex_vat != null ? fmtMoney2(r.cost_ex_vat, currency) : '—'}<small> ex VAT</small></div>
+                        <div className="mat-row__unit">{c.supplier} · {fmtMoney2(c.price, 'GBP')}/{c.unit || r.unit}</div>
+                        <div className="mat-row__total">{r.cost_ex_vat != null ? fmtMoney2(r.cost_ex_vat, 'GBP') : '—'}<small> ex VAT</small></div>
                         <div className="mat-row__tags"><PriceBasis basis={c.basis} ageDays={c.age_days} compact={isMobile} />{c.in_stock === false && <span className="mat-basis mat-basis--old">Out of stock</span>}<MerchantLink url={c.url} supplier={c.supplier}>View</MerchantLink></div>
                       </>
                     ) : <div className="mat-row__unit">No price</div>}

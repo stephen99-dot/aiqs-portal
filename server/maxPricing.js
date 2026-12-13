@@ -342,7 +342,7 @@ function priceTakeoff({ user, takeoff, location, projectType }) {
     }
   }
   // Today's merchant prices for the buy list; light allowances topped up.
-  const live = liveMaterials(takeoff.materials, lines, { topUps: prefs.live_materials !== false, markupPct: prefs.materials_markup });
+  const live = liveMaterials(takeoff.materials, lines, { topUps: prefs.live_materials !== false, markupPct: prefs.materials_markup, fx: (priced.summary || {}).currency === 'EUR' ? pricer.GBP_TO_EUR : 1 });
   if (live && live.applied) {
     live.applied.lines.forEach((l, i) => { lines[i] = l; });
   }
@@ -356,7 +356,7 @@ function priceTakeoff({ user, takeoff, location, projectType }) {
   const net = lines.reduce((acc, l) => acc + l.line_total, 0);
   const totals = computeFinancials(net, header);
   const priceExVat = round2(totals.net_total + totals.ohp_amount + totals.contingency_amount);
-  const verdict = settings.verdictFor(priceExVat);
+  const verdict = settings.verdictFor(priceExVat, null, header.currency);
   const estimated = lines.filter((l) => l.est_rate);
   const flags = {
     estimated_lines: estimated.length,
@@ -390,11 +390,11 @@ function priceTakeoff({ user, takeoff, location, projectType }) {
 // allowance against it. Returns { schedule, check, applied, top_ups_on } or
 // null when there is nothing to price. Never throws: a catalogue problem must
 // not stop an estimate.
-function liveMaterials(list, lines, { topUps = true, markupPct = 0, supplier = null } = {}) {
+function liveMaterials(list, lines, { topUps = true, markupPct = 0, supplier = null, fx = 1 } = {}) {
   if (!Array.isArray(list) || !list.length) return null;
   try {
     const schedule = materialPrices.buildSchedule(list, { supplier });
-    const check = materialPrices.checkLines(lines, schedule, { markupPct });
+    const check = materialPrices.checkLines(lines, schedule, { markupPct, fx });
     const applied = topUps && check.summary.top_ups ? materialPrices.applyTopUps(lines, check) : null;
     return { schedule, check, applied, top_ups_on: !!topUps, markup_pct: round2(markupPct) };
   } catch (e) {

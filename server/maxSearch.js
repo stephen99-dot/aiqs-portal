@@ -109,11 +109,11 @@ function search(userId, query, { types = [], limit = 12 } = {}) {
   if (wantSet.has('estimate')) {
     try {
       const rows = db.prepare(
-        'SELECT id, quote_number, project_name, client_name, status, grand_total, net_total, location, source, created_at, updated_at FROM quotes WHERE user_id = ? ORDER BY created_at DESC LIMIT 500'
+        'SELECT id, quote_number, project_name, client_name, status, grand_total, net_total, currency, location, source, created_at, updated_at FROM quotes WHERE user_id = ? ORDER BY created_at DESC LIMIT 500'
       ).all(userId);
       for (const q of rows) {
         const s = score([q.quote_number, q.project_name, q.client_name, q.location, q.status], terms);
-        if (s > 0) out.push({ type: 'estimate', id: q.id, title: q.project_name || q.quote_number, subtitle: [q.quote_number, q.client_name, q.status].filter(Boolean).join(' · '), job: q.project_name, date: q.updated_at || q.created_at, status: q.status, amount: Number(q.grand_total) || 0, open_path: '/estimates/' + q.id, score: s });
+        if (s > 0) out.push({ type: 'estimate', id: q.id, title: q.project_name || q.quote_number, subtitle: [q.quote_number, q.client_name, q.status].filter(Boolean).join(' · '), job: q.project_name, date: q.updated_at || q.created_at, status: q.status, amount: Number(q.grand_total) || 0, currency: q.currency || 'GBP', open_path: '/estimates/' + q.id, score: s });
       }
     } catch (e) { /* none */ }
   }
