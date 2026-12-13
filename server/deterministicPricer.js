@@ -2142,6 +2142,13 @@ function priceLockedQuantities(lockedItems, location, clientRates = {}, options 
   const za = cp && !ukPostcode && (cp.byAddress || !explicitIreland) ? cp : null;
   if (za) locationInfo = { factor: za.region.factor, label: za.label, isIreland: false, country: 'ZA', region: za.region.name, library: za.libraryRef };
 
+  // An Irish account (options.accountCountry, from lib/countries.pricingOptions)
+  // pricing a job whose address gives no country (none yet, or a town neither
+  // list knows) prices it as Ireland, not the UK. A caller's explicit currency,
+  // a UK postcode or a recognised UK town still decides.
+  if (!za && options.accountCountry === 'IE' && !options.currency && !ukPostcode && !locationInfo.isIreland && (locationInfo.label === 'default' || locationInfo.label === 'UK average')) {
+    locationInfo = { factor: 1.10, label: 'Ireland (+10%)', isIreland: true };
+  }
   const isUKAddress = ukPostcode && !locationInfo.isIreland;
   const isIreland = !za && (locationInfo.isIreland || (!isUKAddress && options.currency === 'EUR'));
   // Front-end parity: rates are all-in competitive prices, so the summary

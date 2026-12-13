@@ -68,13 +68,16 @@ function dailyTurns() { return readNumber('max_daily_turns'); }
 //   ok          price it, draft the estimate
 //   notice      price it, but flag that a full take-off is advisable
 //   over_limit  do not draft an estimate — hand the job to the AI QS team
-function verdictFor(priceExVat, lim) {
+// The limits are in pounds. A euro estimate (currency 'EUR') is weighed at its
+// sterling worth, at the pricer's own conversion.
+function verdictFor(priceExVat, lim, currency) {
   const l = lim || limits();
   const v = Number(priceExVat) || 0;
+  const inGbp = currency === 'EUR' ? v / require('./deterministicPricer').GBP_TO_EUR : v;
   let status = 'ok';
-  if (v >= l.limit_gbp) status = 'over_limit';
-  else if (v >= l.notice_gbp) status = 'notice';
-  return { status, price_ex_vat: Math.round(v * 100) / 100, notice_gbp: l.notice_gbp, limit_gbp: l.limit_gbp, basis: 'price ex VAT (construction total + contingency + overheads & profit)' };
+  if (inGbp >= l.limit_gbp) status = 'over_limit';
+  else if (inGbp >= l.notice_gbp) status = 'notice';
+  return { status, price_ex_vat: Math.round(v * 100) / 100, ...(currency === 'EUR' ? { currency } : {}), notice_gbp: l.notice_gbp, limit_gbp: l.limit_gbp, basis: 'price ex VAT (construction total + contingency + overheads & profit)' };
 }
 
 // Everything the admin screen shows, in one shape.

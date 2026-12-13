@@ -112,7 +112,7 @@ function ResultCard({ item, onOpen }) {
         <span className="max-result__title">{item.title}</span>
         {(item.subtitle || item.job) && <span className="max-result__meta">{[item.subtitle, item.job && item.subtitle && !item.subtitle.includes(item.job) ? item.job : null].filter(Boolean).join(' · ')}</span>}
       </span>
-      {item.amount != null && item.amount !== '' && <span className="max-result__figure">{fmtMoney2(item.amount)}</span>}
+      {item.amount != null && item.amount !== '' && <span className="max-result__figure">{fmtMoney2(item.amount, item.currency)}</span>}
       <ChevronRightIcon size={15} className="max-result__chevron" />
     </button>
   );
@@ -352,15 +352,15 @@ function ApprovalCard({ it, busy, onAnswer }) {
           <Row k="What" v={card.what} />
           {!editable.includes('client_email') && <Row k="To" v={card.to} />}
           <Row k="Customer" v={card.customer} />
-          <Row k="Ex VAT" v={card.amount_ex_vat != null ? fmtMoney2(card.amount_ex_vat) : null} money />
-          <Row k="Inc VAT" v={card.amount_inc_vat != null ? fmtMoney2(card.amount_inc_vat) : null} money />
+          <Row k="Ex VAT" v={card.amount_ex_vat != null ? fmtMoney2(card.amount_ex_vat, card.currency) : null} money />
+          <Row k="Inc VAT" v={card.amount_inc_vat != null ? fmtMoney2(card.amount_inc_vat, card.currency) : null} money />
         </div>
       )}
-      {card.kind === 'delete' && <div className="max-approve__rows"><Row k="Delete" v={card.what} /><Row k="Value" v={card.amount_inc_vat != null ? fmtMoney2(card.amount_inc_vat) + ' inc VAT' : null} money /></div>}
+      {card.kind === 'delete' && <div className="max-approve__rows"><Row k="Delete" v={card.what} /><Row k="Value" v={card.amount_inc_vat != null ? fmtMoney2(card.amount_inc_vat, card.currency) + ' inc VAT' : null} money /></div>}
       {card.kind === 'money' && (
         <>
-          <div className="max-approve__rows"><Row k="Action" v={card.action} /><Row k="Customer" v={card.customer} /><Row k="Basis" v={card.basis} /><Row k="Ex VAT" v={card.amount_ex_vat != null ? fmtMoney2(card.amount_ex_vat) : null} money /></div>
-          {card.amount_inc_vat != null && <div className="max-approve__total"><span>Total inc VAT</span><span>{fmtMoney2(card.amount_inc_vat)}</span></div>}
+          <div className="max-approve__rows"><Row k="Action" v={card.action} /><Row k="Customer" v={card.customer} /><Row k="Basis" v={card.basis} /><Row k="Ex VAT" v={card.amount_ex_vat != null ? fmtMoney2(card.amount_ex_vat, card.currency) : null} money /></div>
+          {card.amount_inc_vat != null && <div className="max-approve__total"><span>Total inc VAT</span><span>{fmtMoney2(card.amount_inc_vat, card.currency)}</span></div>}
         </>
       )}
       {it.state === 'open' && editable.map((k) => (

@@ -538,7 +538,7 @@ export default function SurveyRoomPage() {
         <div className="jf-next__kicker">{q.complete ? (room.name || 'This room') + ' is measured' : 'What next'}</div>
         <h2 className="jf-next__title">{jobEst ? 'This job is priced' : 'Another room, or price the job?'}</h2>
         <p className="jf-next__sub">{jobEst
-          ? 'Estimate ' + jobEst.quote_number + ' at ' + fmtMoney2(jobEst.grand_total) + ' inc VAT. Changed something? Price it again and MAX makes a new estimate (the old one is kept).'
+          ? 'Estimate ' + jobEst.quote_number + ' at ' + fmtMoney2(jobEst.grand_total, jobEst.currency) + ' inc VAT. Changed something? Price it again and MAX makes a new estimate (the old one is kept).'
           : (!q.complete ? 'This room has no size yet, so MAX will assume one. Measure it first for a better price. ' : '') + 'MAX prices the whole job in one go: what needs done, plus the ' + (measuredCount === 1 ? 'room' : measuredCount + ' rooms') + ' you have measured.'}</p>
       </div>
       {jobRooms.length > 0 && <div className="jf-rooms">{jobRooms.map((x) => <span key={x.id} className={x.measured ? 'is-done' : ''}>{x.measured ? <CheckIcon size={11} color="currentColor" /> : null}{x.name || 'Room'}</span>)}</div>}

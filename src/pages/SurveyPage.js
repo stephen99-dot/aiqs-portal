@@ -207,7 +207,7 @@ export default function SurveyPage() {
         <span className="jf-next__ic">{estimate ? <CheckIcon size={24} /> : <PoundIcon size={24} />}</span>
         <div>
           <div className="jf-next__kicker">{estimate ? 'Priced by MAX' : 'Next'}</div>
-          <h2 className="jf-next__title">{estimate ? 'Estimate ' + estimate.quote_number + ' · ' + fmtMoney2(estimate.grand_total) + ' inc VAT' : rooms.length ? 'Add another room, or price the job' : 'Measure the rooms, or price it now'}</h2>
+          <h2 className="jf-next__title">{estimate ? 'Estimate ' + estimate.quote_number + ' · ' + fmtMoney2(estimate.grand_total, estimate.currency) + ' inc VAT' : rooms.length ? 'Add another room, or price the job' : 'Measure the rooms, or price it now'}</h2>
           <p className="jf-next__sub">{estimate
             ? 'Open it to check the lines and send it to the customer. The contract follows from there. Changed the job? Price it again and MAX makes a new estimate (the old one is kept).'
             : (rooms.length ? measuredCount + ' of ' + rooms.length + ' room' + (rooms.length === 1 ? '' : 's') + ' measured. ' : 'Measuring the rooms (a LiDAR scan or the sizes) gives the best price. ') + 'MAX prices the whole job in one go from your rates.'}</p>

@@ -42,7 +42,7 @@ function builderWords(messages, { lookBack = 1 } = {}) {
 }
 
 function cardOut(r) {
-  return { type: r.type, id: r.id, title: r.title, subtitle: r.subtitle || null, job: r.job || null, date: r.date || null, status: r.status || null, amount: r.amount == null ? undefined : r.amount, open_path: r.open_path, file: r.file || null, ext: r.ext || null };
+  return { type: r.type, id: r.id, title: r.title, subtitle: r.subtitle || null, job: r.job || null, date: r.date || null, status: r.status || null, amount: r.amount == null ? undefined : r.amount, currency: r.currency || undefined, open_path: r.open_path, file: r.file || null, ext: r.ext || null };
 }
 
 function parseMeta(q) {
@@ -182,7 +182,7 @@ function scheduleResult(v) {
     prices_checked: ageText(s.newest_days) || 'no live prices for these materials',
     merchant_baskets_live_prices: (v.schedule.baskets || []).slice(0, 4).map((b) => b.supplier + ': ' + fmtMoney2(b.total_ex_vat) + ' ex VAT for ' + b.lines + ' of ' + b.of_lines + ' items' + (b.cheapest ? ' (cheapest for the same items)' : '')),
     baskets_note: 'Totals only compare when merchants have the same items; a merchant with fewer items is not cheaper overall.',
-    lines_light_on_materials: v.check.lines.filter((e) => e.status === 'light').map((e) => e.item + ': rate allows ' + fmtMoney2(e.materials_allowance) + ', today\'s materials need ' + fmtMoney2(e.needed_ex_vat) + (e.own_rate ? ' (their own price — compare only)' : '')).slice(0, 8),
+    lines_light_on_materials: v.check.lines.filter((e) => e.status === 'light').map((e) => e.item + ': rate allows ' + fmtMoney2(e.materials_allowance, v.estimate.currency) + ', today\'s materials need ' + fmtMoney2(e.needed_ex_vat, v.estimate.currency) + (e.own_rate ? ' (their own price — compare only)' : '')).slice(0, 8),
     top_ups_available: v.check.summary.top_ups, top_up_value_ex_vat: v.check.summary.top_up_ex_vat,
     top_ups_already_made: (v.top_ups || []).map((t) => t.item + ' ' + t.from_rate + ' → ' + t.to_rate),
     labour_vs_materials: v.split,
@@ -546,7 +546,7 @@ const TOOLS = [
           result: {
             over_limit: true, estimate_created: false,
             rough_price_ex_vat: priced.price_ex_vat, limit_gbp: lim.limit, currency: priced.header.currency,
-            instruction: 'This job works out at roughly ' + fmtMoney2(priced.price_ex_vat) + ' ex VAT, at or above the ' + fmtMoney2(lim.limit) + ' small-job limit. No estimate was created. Tell the builder MAX does not price jobs this size and that the card on screen sends it to the AI QS team for a full take-off (their drawings and brief). Do not list lines or quote the rough figure as a price to use.',
+            instruction: 'This job works out at roughly ' + fmtMoney2(priced.price_ex_vat, priced.header.currency) + ' ex VAT, at or above the ' + fmtMoney2(lim.limit) + ' small-job limit. No estimate was created. Tell the builder MAX does not price jobs this size and that the card on screen sends it to the AI QS team for a full take-off (their drawings and brief). Do not list lines or quote the rough figure as a price to use.',
           },
           cards: [card],
           summary: 'Over the ' + fmtMoney2(lim.limit) + ' limit — send it to the AI QS team',
@@ -593,10 +593,10 @@ const TOOLS = [
           estimated_rate_lines: estimatedNames, assumptions: takeoff.assumptions, exclusions: takeoff.exclusions, open_questions: takeoff.missing_info, confidence: takeoff.confidence,
           cut_short: takeoff.cut_short ? 'The take-off stopped early (the job was long), so later work may be missing from this estimate. Say so plainly in your first lines and offer to add what is missing (revise_estimate).' : undefined,
           materials: pricing.materialsSummary(priced.materials),
-          verdict: verdict.status, verdict_note: verdict.status === 'notice' ? 'At ' + fmtMoney2(priced.price_ex_vat) + ' ex VAT this is above ' + fmtMoney2(lim.notice) + ' — tell the builder a full take-off by the AI QS team is worth considering before it goes to the customer; the estimate still stands.' : null,
+          verdict: verdict.status, verdict_note: verdict.status === 'notice' ? 'At ' + fmtMoney2(priced.price_ex_vat, priced.header.currency) + ' ex VAT this is above ' + fmtMoney2(lim.notice) + ' — tell the builder a full take-off by the AI QS team is worth considering before it goes to the customer; the estimate still stands.' : null,
           instruction: 'The estimate is on screen with every line. Reply with the price ex VAT and inc VAT, where the rates came from (own / library / estimated), the assumptions in a line or two, the lines to check (estimated rates), and any open question. If materials were priced, say in one line what they come to at today\'s merchant prices and when the prices were checked; if lines were topped up, say which and by how much; if any of the builder\'s own rates look light on materials, say so as a check, not a change. Do not list every line.',
         },
-        cards: [card], summary: 'Drafted estimate ' + quote_number + ' at ' + fmtMoney2(priced.price_ex_vat) + ' ex VAT (' + priced.lines.length + ' lines)',
+        cards: [card], summary: 'Drafted estimate ' + quote_number + ' at ' + fmtMoney2(priced.price_ex_vat, priced.header.currency) + ' ex VAT (' + priced.lines.length + ' lines)',
         path: '/estimates/' + id, changed: roomId || jobId ? ['estimates', 'surveys'] : ['estimates'],
       };
     },
@@ -652,12 +652,12 @@ const TOOLS = [
       // Re-stamp the verdict so the page and the model agree on where it stands.
       const q2 = (await api.get('/estimator/quotes/' + r.row.id)).quote || r.row;
       const priceExVat = round2(num(q2.net_total) + num(q2.ohp_amount) + num(q2.contingency_amount));
-      const verdict = settings.verdictFor(priceExVat);
+      const verdict = settings.verdictFor(priceExVat, null, q2.currency);
       const meta = parseMeta(q2) || {};
       try { await api.patch('/estimator/quotes/' + r.row.id, { max_meta: { ...meta, verdict, revised_at: new Date().toISOString() } }); } catch (e) { /* meta is advisory */ }
       return {
         result: { ok: true, estimate_id: r.row.id, changes, lines: next.length, price_ex_vat: priceExVat, grand_total_inc_vat: num(totals.grand_total != null ? totals.grand_total : q2.grand_total), verdict: verdict.status, over_limit_now: verdict.status === 'over_limit', note: verdict.status === 'over_limit' ? 'The revised estimate is now at or above the ' + fmtMoney2(verdict.limit_gbp) + ' small-job limit — tell the builder it should go to the AI QS team for a full take-off before it is sent.' : null },
-        summary: 'Updated estimate ' + (r.row.quote_number || '') + ' — now ' + fmtMoney2(priceExVat) + ' ex VAT',
+        summary: 'Updated estimate ' + (r.row.quote_number || '') + ' — now ' + fmtMoney2(priceExVat, q2.currency) + ' ex VAT',
         path: '/estimates/' + r.row.id, changed: ['estimates'],
       };
     },
@@ -775,8 +775,8 @@ const TOOLS = [
       const a = v.applied || { changes: [], added_ex_vat: 0 };
       if (!a.changes.length) return { result: { ok: true, changed: 0, note: 'No library or estimated line is light on materials at today\'s prices — nothing to change.' }, summary: 'Material costs already covered', path: '/estimates/' + r.row.id };
       return {
-        result: { ok: true, changed: a.changes.map((c) => c.item + ' ' + fmtMoney2(c.from_rate) + ' → ' + fmtMoney2(c.to_rate)), added_ex_vat: a.added_ex_vat, price_ex_vat: v.price_ex_vat, verdict: v.verdict ? v.verdict.status : null, note: v.verdict && v.verdict.status === 'over_limit' ? 'The estimate is now at or above the small-job limit — it should go to the AI QS team before it is sent.' : null },
-        cards: [scheduleCard(v)], summary: 'Raised ' + a.changes.length + ' rate' + (a.changes.length === 1 ? '' : 's') + ' to today\'s material prices (+' + fmtMoney2(a.added_ex_vat) + ' ex VAT)',
+        result: { ok: true, changed: a.changes.map((c) => c.item + ' ' + fmtMoney2(c.from_rate, v.estimate.currency) + ' → ' + fmtMoney2(c.to_rate, v.estimate.currency)), added_ex_vat: a.added_ex_vat, price_ex_vat: v.price_ex_vat, verdict: v.verdict ? v.verdict.status : null, note: v.verdict && v.verdict.status === 'over_limit' ? 'The estimate is now at or above the small-job limit — it should go to the AI QS team before it is sent.' : null },
+        cards: [scheduleCard(v)], summary: 'Raised ' + a.changes.length + ' rate' + (a.changes.length === 1 ? '' : 's') + ' to today\'s material prices (+' + fmtMoney2(a.added_ex_vat, v.estimate.currency) + ' ex VAT)',
         path: '/estimates/' + r.row.id, changed: ['estimates'],
       };
     },
@@ -799,9 +799,9 @@ const TOOLS = [
       const overLimit = meta && meta.verdict && meta.verdict.status === 'over_limit';
       return {
         title: 'Send estimate ' + (q.quote_number || '') + ' to ' + (q.client_name || 'the customer') + '?',
-        detail: fmtMoney2(q.grand_total) + ' inc VAT (' + fmtMoney2(priceEx) + ' ex VAT) · ' + (q.project_name || ''),
+        detail: fmtMoney2(q.grand_total, q.currency) + ' inc VAT (' + fmtMoney2(priceEx, q.currency) + ' ex VAT) · ' + (q.project_name || ''),
         input: { estimate: q.id, client_email: to }, amount: num(q.grand_total), editable: ['client_email'],
-        card: { kind: 'send', what: 'Estimate ' + (q.quote_number || '') + ' — ' + (q.project_name || ''), to: to || 'No email yet — add one on the card, or approve to get a link to share instead', client_email: to, customer: q.client_name || null, amount_inc_vat: num(q.grand_total), amount_ex_vat: priceEx, note: (overLimit ? 'This estimate is over the small-job limit — the AI QS team should check it first. ' : '') + 'Goes out in your branding with the acceptance link. Marks the estimate as sent.' },
+        card: { kind: 'send', what: 'Estimate ' + (q.quote_number || '') + ' — ' + (q.project_name || ''), to: to || 'No email yet — add one on the card, or approve to get a link to share instead', client_email: to, customer: q.client_name || null, amount_inc_vat: num(q.grand_total), amount_ex_vat: priceEx, currency: q.currency || 'GBP', note: (overLimit ? 'This estimate is over the small-job limit — the AI QS team should check it first. ' : '') + 'Goes out in your branding with the acceptance link. Marks the estimate as sent.' },
       };
     },
     run: async (input, api) => {
@@ -817,7 +817,7 @@ const TOOLS = [
       const r = await resolveEstimate(api, input.estimate);
       if (!r.row) return { result: r };
       if (r.row.locked) return { result: { error: 'Estimate ' + (r.row.quote_number || '') + ' was accepted by the customer and is kept as the record.' } };
-      return { title: 'Delete estimate ' + (r.row.quote_number || '') + '?', detail: (r.row.project_name || '') + ' · ' + fmtMoney2(r.row.grand_total) + ' inc VAT', input: { estimate: r.row.id }, amount: num(r.row.grand_total), card: { kind: 'delete', what: 'Estimate ' + (r.row.quote_number || '') + ' — ' + (r.row.project_name || ''), amount_inc_vat: num(r.row.grand_total), note: 'This cannot be undone.' } };
+      return { title: 'Delete estimate ' + (r.row.quote_number || '') + '?', detail: (r.row.project_name || '') + ' · ' + fmtMoney2(r.row.grand_total, r.row.currency) + ' inc VAT', input: { estimate: r.row.id }, amount: num(r.row.grand_total), card: { kind: 'delete', what: 'Estimate ' + (r.row.quote_number || '') + ' — ' + (r.row.project_name || ''), amount_inc_vat: num(r.row.grand_total), currency: r.row.currency || 'GBP', note: 'This cannot be undone.' } };
     },
     run: async (input, api) => {
       await api.del('/estimator/quotes/' + input.estimate);

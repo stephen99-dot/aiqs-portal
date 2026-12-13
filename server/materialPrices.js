@@ -397,7 +397,10 @@ function materialsShare(line) {
 const sameItem = (a, b) => normText(a).replace(/[^a-z0-9]+/g, ' ').trim() === normText(b).replace(/[^a-z0-9]+/g, ' ').trim();
 
 // lines: [{ item, qty, rate, labour, materials, rate_source?, key?, est_rate? }]
-function checkLines(lines, schedule, { markupPct = 0, sundriesPct = SUNDRIES_PCT } = {}) {
+// fx: the estimate's currency per pound. Merchant prices are UK, in pounds; a
+// euro estimate's lines are weighed against them at their euro worth.
+function checkLines(lines, schedule, { markupPct = 0, sundriesPct = SUNDRIES_PCT, fx = 1 } = {}) {
+  const rate$ = Number(fx) > 0 ? Number(fx) : 1;
   const rows = (schedule && schedule.rows) || [];
   const out = [];
   (lines || []).forEach((line, index) => {
@@ -408,8 +411,8 @@ function checkLines(lines, schedule, { markupPct = 0, sundriesPct = SUNDRIES_PCT
     const share = materialsShare(line);
     const allowance = round2(lineTotal * share);
     const pricedRows = linked.filter((r) => r.status === 'priced');
-    const cost = round2(pricedRows.reduce((a, r) => a + r.cost_ex_vat, 0));
-    const liveCost = round2(pricedRows.filter((r) => r.chosen.basis === 'live').reduce((a, r) => a + r.cost_ex_vat, 0));
+    const cost = round2(pricedRows.reduce((a, r) => a + r.cost_ex_vat, 0) * rate$);
+    const liveCost = round2(pricedRows.filter((r) => r.chosen.basis === 'live').reduce((a, r) => a + r.cost_ex_vat, 0) * rate$);
     const needed = round2(cost * (1 + num(sundriesPct) / 100) * (1 + Math.max(0, num(markupPct)) / 100));
     const own = !isToppable(line);
     const complete = pricedRows.length === linked.length;
