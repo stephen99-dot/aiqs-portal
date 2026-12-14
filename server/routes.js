@@ -9,7 +9,6 @@ const fs = require('fs');
 const db = require('./database');
 const { generateToken, authMiddleware, adminMiddleware } = require('./auth');
 const { logActivity } = require('./activityRoutes');
-const { startPipelineRun } = require('./pipelineRoutes');
 const { getBillingCycleStart } = require('./billingCycle');
 const { getBoqBalance } = require('./boqCredits');
 const { getMessageBalance } = require('./messageCredits');
@@ -22,7 +21,6 @@ const { userCountryFields, validateCountryInput, publicCountryList, zaLibraryVie
 const router = express.Router();
 
 const ADMIN_EMAIL = 'hello@crmwizardai.com';
-const PIPEDREAM_WEBHOOK = process.env.PIPEDREAM_WEBHOOK_URL || 'https://eojsrx5dgazyle8.m.pipedream.net';
 const PORTAL_BASE_URL = process.env.PORTAL_BASE_URL || 'https://aiqs-portal.onrender.com';
 
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
@@ -462,28 +460,23 @@ function seedDefaultRates(userId) {
   }
 }
 
-async function triggerPipedream(project, user, files) {
-  try {
-    const fileUrls = files.map(f => ({ url: `${PORTAL_BASE_URL}/api/files/download/${f.filename}`, name: f.original_name, fieldName: 'file' }));
-    const payload = {
-      source: 'portal', projectId: project.id, fullName: user.full_name,
-      clientEmail: user.email, email: user.email,
-      projectDetails: project.description || project.title, projectType: project.project_type,
-      address: project.location || '', location: project.location || '', company: user.company || '',
-      drawings_urls: fileUrls.map(f => f.url), file_urls: fileUrls,
-      fileCount: files.length, plan: user.plan || 'starter', submittedAt: new Date().toISOString(),
-    };
-    console.log(`[Pipedream] Triggering pipeline for project: ${project.title} (${files.length} files)`);
-    startPipelineRun({ project_id: project.id, project_title: project.title, client_name: user.full_name, client_email: user.email });
-    const resp = await fetch(PIPEDREAM_WEBHOOK, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-    if (!resp.ok) { console.error(`[Pipedream] Webhook returned ${resp.status}`); return false; }
-    console.log(`[Pipedream] Pipeline triggered successfully`);
-    db.prepare('UPDATE projects SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run('in_progress', project.id);
-    return true;
-  } catch (err) {
-    console.error('[Pipedream] Failed to trigger pipeline:', err.message);
-    return false;
-  }
+// A project created on the old New Project page: email the office with the
+// drawings attached, as for every other job with drawings (enquiryMail.js).
+// This used to start a Pipedream workflow. Never throws.
+function emailOfficeAboutProject(project, user, files) {
+  const enquiryMail = require('./enquiryMail');
+  enquiryMail.emailOffice({
+    source: 'portal',
+    name: user.full_name,
+    email: user.email,
+    phone: user.phone || '',
+    company: user.company || '',
+    projectType: project.project_type,
+    siteAddress: project.location || '',
+    message: project.description || project.title,
+  }, files.map(f => ({ name: f.original_name, path: path.join(uploadsDir, f.filename), size: f.file_size })))
+    .then(r => { if (!r.ok) console.error('[Projects] office email not sent:', r.reason, r.error || ''); })
+    .catch(() => {});
 }
 
 router.get('/files/download/:filename', (req, res) => {
@@ -2086,7 +2079,7 @@ router.post('/projects', authMiddleware, upload.array('drawings', 10), (req, res
     }
     const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId);
     const files = db.prepare('SELECT * FROM files WHERE project_id = ?').all(projectId);
-    if (!isPayg && files.length > 0) triggerPipedream(project, user, files);
+    if (!isPayg && files.length > 0) emailOfficeAboutProject(project, user, files);
     const updatedPlanInfo = getUserPlanInfo(user);
     logActivity({ event_type: 'project_created', title: (user.full_name || user.email) + ' submitted a project', detail: title + (location ? ' — ' + location : '') + ' (' + (files.length || 0) + ' files)', user_id: user.id, user_name: user.full_name, user_email: user.email });
     notifyAdmin({ type: 'new_project', title: `New project: ${title}`, detail: (user.full_name || user.email) + (location ? ' — ' + location : '') + ' (' + (files.length || 0) + ' files)', icon: 'folder-plus' });
@@ -2120,7 +2113,7 @@ router.post('/projects/:id/activate', authMiddleware, (req, res) => {
     const updated = db.prepare('SELECT * FROM projects WHERE id = ?').get(project.id);
     const files = db.prepare('SELECT * FROM files WHERE project_id = ?').all(project.id);
     const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
-    if (files.length > 0) triggerPipedream(updated, user, files);
+    if (files.length > 0) emailOfficeAboutProject(updated, user, files);
     res.json({ ...updated, files });
   } catch (err) {
     console.error('Activate project error:', err);

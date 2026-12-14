@@ -248,9 +248,11 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_project_intake_user ON project_intake(user_id);
   CREATE INDEX IF NOT EXISTS idx_project_intake_session ON project_intake(session_id);
 
-  -- Drawings submitted via the in-portal "Submit Drawings" form. These mirror the
-  -- public theaiqs.co.uk form's Pipedream flow but are tied to a portal user and
-  -- consume one free_credit each.
+  -- Drawings submitted via the in-portal "Submit Drawings" form (tied to a portal
+  -- user, one BOQ credit each) and, since December 2026, the public
+  -- theaiqs.co.uk form (enquiryRoutes.js: the '__website_enquiries__' system
+  -- user, sender details in contact_*). pipedream_status now records the
+  -- office email: pending / ok / emailed: … / failed: … (enquiryMail.js).
   CREATE TABLE IF NOT EXISTS drawing_submissions (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
@@ -1151,6 +1153,13 @@ const migrations = [
   { column: 'terms_version', table: 'drawing_submissions', sql: "ALTER TABLE drawing_submissions ADD COLUMN terms_version TEXT" },
   // Site address of the job — used as the submission card title on the board.
   { column: 'site_address', table: 'drawing_submissions', sql: "ALTER TABLE drawing_submissions ADD COLUMN site_address TEXT" },
+  // Who sent a website enquiry (theaiqs.co.uk/send-drawings). Those jobs have
+  // no portal account behind them — they belong to the '__website_enquiries__'
+  // system user (enquiryRoutes.js) — so the sender's details live on the row.
+  { column: 'contact_name', table: 'drawing_submissions', sql: "ALTER TABLE drawing_submissions ADD COLUMN contact_name TEXT" },
+  { column: 'contact_email', table: 'drawing_submissions', sql: "ALTER TABLE drawing_submissions ADD COLUMN contact_email TEXT" },
+  { column: 'contact_phone', table: 'drawing_submissions', sql: "ALTER TABLE drawing_submissions ADD COLUMN contact_phone TEXT" },
+  { column: 'contact_company', table: 'drawing_submissions', sql: "ALTER TABLE drawing_submissions ADD COLUMN contact_company TEXT" },
   { column: 'terms_accepted_at', table: 'projects', sql: "ALTER TABLE projects ADD COLUMN terms_accepted_at DATETIME" },
   { column: 'terms_version', table: 'projects', sql: "ALTER TABLE projects ADD COLUMN terms_version TEXT" },
   // Wave 6 Stage 2: accumulated slip (working days) used by the schedule

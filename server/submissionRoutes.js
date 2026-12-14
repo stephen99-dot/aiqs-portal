@@ -1,10 +1,11 @@
 // ═══════════════════════════════════════════════════════════════════════════════
 // DRAWING SUBMISSION ROUTES — server/submissionRoutes.js
 //
-// Handles the in-portal "Submit Drawings" form for paying clients.
-// Mirrors the public theaiqs.co.uk Pipedream flow: forwards files to the file
-// receiver and the JSON payload to the main webhook, decrements one free_credit
-// per submission, and records the submission row for tracking.
+// Handles the in-portal "Submit Drawings" form for paying clients: keeps the
+// files on the server, records the submission row for the inbox, decrements
+// one BOQ credit, and emails the office with the drawings attached
+// (enquiryMail.js). The public theaiqs.co.uk form comes in through
+// enquiryRoutes.js and lands in the same inbox.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 const express = require('express');
@@ -27,8 +28,7 @@ const router = express.Router();
 // Terms change so acceptance records say WHICH terms were agreed.
 const TERMS_VERSION = '2026-06-18';
 
-const MAIN_WEBHOOK = process.env.PIPEDREAM_MAIN_WEBHOOK || 'https://eopd5lfexwf553m.m.pipedream.net';
-const FILE_UPLOAD_URL = process.env.PIPEDREAM_FILE_WEBHOOK || 'https://eoinyvk74gbaqvh.m.pipedream.net';
+const enquiryMail = require('./enquiryMail');
 
 // Where a customer sends drawings too big for the portal to accept. Mirrored in
 // src/pages/SubmitDrawingsPage.js.
@@ -42,8 +42,8 @@ const MAX_FILES = 20;
 // submission could pin MAX_FILES * MAX_FILE_BYTES (≈2 GB) in the heap, and
 // concurrent submissions stacked on top of each other — a real risk of the
 // Render instance OOMing. Disk storage keeps memory flat; files are streamed
-// to Pipedream from disk and cleaned up when the response finishes.
-const DATA_DIR = fs.existsSync('/data') ? '/data' : path.join(__dirname, '..', 'data');
+// from disk and the temp files cleaned up when the response finishes.
+const DATA_DIR = process.env.AIQS_DATA_DIR || (fs.existsSync('/data') ? '/data' : path.join(__dirname, '..', 'data'));
 const uploadsDir = path.join(DATA_DIR, 'submission-uploads');
 if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
 
@@ -60,8 +60,8 @@ try {
   if (stale.length) console.log('[Submissions] Purged ' + stale.length + ' stale temp upload(s)');
 } catch (e) { console.error('[Submissions] temp cleanup error:', e.message); }
 
-// Durable local copy of each submission's files, so a submission is never lost
-// when the external (Pipedream/Drive) forward fails. The submission row is
+// Durable local copy of each submission's files: the inbox downloads them from
+// here, and the office email attaches them from here. The submission row is
 // recorded regardless, so it always appears in the admin inbox.
 const submissionStoreDir = path.join(DATA_DIR, 'submission-store');
 
@@ -73,18 +73,11 @@ const submissionStoreDir = path.join(DATA_DIR, 'submission-store');
 // us at WEB_CONCURRENCY=1). Falls back to an async copy if the rename can't be
 // done (e.g. the two paths ever land on different mounts).
 //
-// Mutates file.path to the stored location so the Pipedream forward reads from
-// the copy we are keeping, and there is only ever one copy of the bytes.
-function uniqueName(name, used) {
-  if (!used.has(name)) { used.add(name); return name; }
-  const ext = path.extname(name);
-  const stem = name.slice(0, name.length - ext.length);
-  for (let n = 2; ; n++) {
-    const candidate = stem + '-' + n + ext;
-    if (!used.has(candidate)) { used.add(candidate); return candidate; }
-  }
-}
-
+// Mutates file.path to the stored location so the office email attaches the
+// copy we are keeping, and there is only ever one copy of the bytes.
+//
+// File names come from enquiryMail (safeName / uniqueName) so the inbox can
+// find each stored file again from the names on the row (storedNames).
 async function saveFilesLocally(files, submissionId) {
   const dir = path.join(submissionStoreDir, submissionId);
   await fs.promises.mkdir(dir, { recursive: true });
@@ -94,7 +87,7 @@ async function saveFilesLocally(files, submissionId) {
   // the duplicates instead.
   const used = new Set();
   for (const f of files) {
-    const safe = uniqueName((f.originalname || 'file').replace(/[^a-zA-Z0-9._-]/g, '_'), used);
+    const safe = enquiryMail.uniqueName(enquiryMail.safeName(f.originalname), used);
     const dest = path.join(dir, safe);
     try {
       await fs.promises.rename(f.path, dest);
@@ -120,7 +113,7 @@ const upload = multer({
 
 // Delete the temp files multer wrote for this request, whatever the outcome.
 // Wired to res 'finish' so every return path (validation rejects, credit
-// checks, Pipedream errors, success) cleans up without scattering unlink calls.
+// checks, email errors, success) cleans up without scattering unlink calls.
 function cleanupUploads(req) {
   if (!req.files || req.files.length === 0) return;
   for (const f of req.files) {
@@ -189,93 +182,23 @@ function uploadFiles(req, res, next) {
   });
 }
 
-// How many files to forward to Pipedream at once. Files are buffered in memory
-// (up to MAX_FILE_BYTES each), so we cap concurrency to avoid spiking memory and
-// outbound bandwidth while still turning a slow N-file serial upload into a few
-// parallel batches.
-const FORWARD_CONCURRENCY = 4;
-// Hard ceiling per file so a single stalled connection to Pipedream can't hang
-// the whole request indefinitely. Generous enough for a 100 MB file on a slow
-// link; a timeout surfaces as a clean 502 rather than a silent hang.
-const FORWARD_TIMEOUT_MS = 120000;
-
-async function forwardFile(file, submissionId) {
-  const fd = new FormData();
-  // openAsBlob backs the Blob with the file on disk, so fetch streams it out
-  // without loading the whole file into memory. Fall back to a buffered read on
-  // older Node where openAsBlob isn't available.
-  const type = file.mimetype || 'application/octet-stream';
-  const blob = fs.openAsBlob
-    ? await fs.openAsBlob(file.path, { type })
-    : new Blob([fs.readFileSync(file.path)], { type });
-  fd.append('file', blob, file.originalname);
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FORWARD_TIMEOUT_MS);
-  try {
-    const resp = await fetch(FILE_UPLOAD_URL, {
-      method: 'POST',
-      headers: { 'X-Submission-Id': submissionId },
-      body: fd,
-      signal: controller.signal,
-    });
-    if (!resp.ok) throw new Error('Pipedream file upload failed: ' + resp.status);
-  } catch (err) {
-    if (err.name === 'AbortError') {
-      throw new Error('Pipedream file upload timed out after ' + (FORWARD_TIMEOUT_MS / 1000) + 's: ' + file.originalname);
-    }
-    throw err;
-  } finally {
-    clearTimeout(timer);
-  }
+// The office email for a job, as { name, path, size } per file — the stored
+// copy when there is one, else multer's temp file.
+function mailFiles(files) {
+  return files.map(f => ({ name: f.originalname, path: f.path, size: f.size }));
 }
 
-// Forward files to Pipedream in parallel, capped at FORWARD_CONCURRENCY in
-// flight. Workers pull from a shared cursor so a mix of large and small files
-// stays balanced. The first failure rejects (so the route still reports a clean
-// error and charges no credit) without leaving later uploads to drag on.
-async function forwardFiles(files, submissionId) {
-  let cursor = 0;
-  const worker = async () => {
-    while (cursor < files.length) {
-      const file = files[cursor++];
-      await forwardFile(file, submissionId);
-    }
-  };
-  const workers = Array.from(
-    { length: Math.min(FORWARD_CONCURRENCY, files.length) },
-    () => worker()
-  );
-  await Promise.all(workers);
-}
-
-async function postMainWebhook(payload) {
-  const resp = await fetch(MAIN_WEBHOOK, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  if (!resp.ok) throw new Error('Pipedream main webhook failed: ' + resp.status);
-}
-
-// Run the Pipedream forward after the customer has already been told the
-// submission is in. Never throws — the worst case is a row left marked
-// 'failed: …', which the admin inbox already surfaces, with the files sitting
-// safely in the local store.
-function forwardInBackgroundTask(files, submissionId, payload, rowId) {
+// Email the office after the customer has already been told the submission is
+// in. Never throws — the worst case is a row marked 'failed: …', with the
+// files sitting safely in the local store and the job in the inbox.
+function emailOfficeInBackground(job, files, rowId) {
   (async () => {
-    let status = 'ok';
+    const result = await enquiryMail.emailOffice(job, files);
+    if (!result.ok) console.error('[Submissions] office email not sent:', result.reason, result.error || '');
     try {
-      await forwardFiles(files, submissionId);
-      await postMainWebhook(payload);
+      db.prepare('UPDATE drawing_submissions SET pipedream_status = ? WHERE id = ?').run(enquiryMail.deliveryStatus(result), rowId);
     } catch (err) {
-      console.error('[Submissions] Pipedream forward error (background):', err.message);
-      status = 'failed: ' + err.message;
-    }
-    try {
-      db.prepare('UPDATE drawing_submissions SET pipedream_status = ? WHERE id = ?').run(status, rowId);
-    } catch (err) {
-      console.error('[Submissions] could not record forward status:', err.message);
+      console.error('[Submissions] could not record email status:', err.message);
     }
   })();
 }
@@ -319,50 +242,39 @@ router.post('/', uploadFiles, async (req, res) => {
     const submissionId = 'sub_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
 
     // Keep a durable local copy first so the submission is never lost, even if
-    // the external forward below fails. Best-effort.
+    // the office email below fails. Best-effort.
     let localSaved = false;
     try { await saveFilesLocally(files, submissionId); localSaved = true; }
     catch (e) { console.error('[Submissions] local save failed:', e.message); }
 
-    const payload = {
+    const job = {
+      submissionId,
+      source: 'portal',
       name: user.full_name,
       email: user.email,
       phone: user.phone || '',
       company: user.company || '',
-      project_type: projectType,
-      site_address: siteAddress,
+      projectType,
+      siteAddress,
       message,
-      submission_id: submissionId,
-      file_names: files.map(f => f.originalname),
-      file_count: files.length,
-      submitted_at: new Date().toISOString(),
-      source: 'aiqs-portal/submit-drawings',
-      portal_user_id: user.id,
     };
 
-    // Forwarding to Pipedream re-uploads every byte a SECOND time, out to a
-    // third party. Blocking the response on it meant the customer's browser sat
-    // on the spinner for the upload PLUS the forward — roughly double the wait,
-    // and up to FORWARD_TIMEOUT_MS per file when Pipedream was slow. Once the
-    // files are in the durable local store the submission is safe and the
-    // inbox row is authoritative, so the forward runs in the background and
-    // stamps its result on the row when it finishes.
-    let pipedreamStatus = 'ok';
-    let forwarded = true;
-    let forwardInBackground = false;
-    if (localSaved) {
-      pipedreamStatus = 'pending';
-      forwardInBackground = true;
-    } else {
-      // Nothing on our disk — the forward is the only copy, so it has to
-      // succeed before we charge a credit and tell the customer it's in.
-      try {
-        await forwardFiles(files, submissionId);
-        await postMainWebhook(payload);
-      } catch (err) {
-        console.error('[Submissions] Pipedream forward error:', err.message);
+    // The office email attaches every byte again, so the customer is not kept
+    // waiting on it: once the files are in the durable local store the
+    // submission is safe and the inbox row is authoritative, so the email goes
+    // in the background and stamps its result on the row when it finishes.
+    let deliveryStatus = 'pending';
+    let emailInBackground = true;
+    if (!localSaved) {
+      // Nothing kept on our disk — the email is the only copy, so it has to
+      // go before we charge a credit and tell the customer it's in.
+      emailInBackground = false;
+      const result = await enquiryMail.emailOffice(job, mailFiles(files));
+      if (!result.ok || result.tooBig) {
+        console.error('[Submissions] no local copy and the office email failed:', result.reason, result.error || '');
         return res.status(502).json({ error: 'Could not save your submission. Please try again — no credit has been used.' });
       }
+      deliveryStatus = enquiryMail.deliveryStatus(result);
     }
 
     let creditsRemaining = boqUnlimited ? 999 : Math.max(0, totalCredits - 1);
@@ -403,7 +315,7 @@ router.post('/', uploadFiles, async (req, res) => {
       message,
       files.length,
       JSON.stringify(files.map(f => f.originalname)),
-      pipedreamStatus,
+      deliveryStatus,
       creditsRemaining,
       receivedAt,
       TERMS_VERSION,
@@ -419,15 +331,15 @@ router.post('/', uploadFiles, async (req, res) => {
       actor: user.email || user.id,
     });
 
-    if (forwardInBackground) {
-      forwardInBackgroundTask(files, submissionId, payload, rowId);
+    if (emailInBackground) {
+      emailOfficeInBackground({ ...job, rowId, credits: boqUnlimited ? null : creditsRemaining }, mailFiles(files), rowId);
     }
 
     res.json({
       success: true,
       submission_id: submissionId,
       credits_remaining: creditsRemaining,
-      forwarded,
+      forwarded: true,
     });
   } catch (err) {
     console.error('[Submissions] Error:', err);
@@ -474,6 +386,55 @@ router.get('/', (req, res) => {
   }
 });
 
+// The customer on a job, as the inbox shows it. A website enquiry belongs to
+// the '__website_enquiries__' system user, so its sender's own details (kept
+// on the row) win; no_account tells the inbox there is no portal account to
+// send documents to.
+const CUSTOMER_COLUMNS = `
+             CASE WHEN u.role = 'system' THEN NULL ELSE u.id END AS user_id,
+             COALESCE(NULLIF(s.contact_name, ''), u.full_name) AS user_name,
+             COALESCE(NULLIF(s.contact_email, ''), u.email) AS user_email,
+             COALESCE(NULLIF(s.contact_company, ''), u.company) AS user_company,
+             COALESCE(NULLIF(s.contact_phone, ''), u.phone) AS user_phone,
+             CASE WHEN u.role = 'system' THEN 1 ELSE 0 END AS no_account`;
+
+// Which of a submission's files are still on the server (submission-store),
+// in the order of file_names. Older submissions whose copy was cleared from
+// the Storage tab are in Google Drive instead (their drive_link).
+function storedFilePath(submissionId, fileNames, index) {
+  const names = enquiryMail.storedNames(fileNames);
+  if (!(index >= 0 && index < names.length)) return null;
+  return path.join(submissionStoreDir, submissionId, names[index]);
+}
+
+function filesOnServer(submissionId, fileNames) {
+  if (!submissionId || !fileNames.length) return [];
+  const dir = path.join(submissionStoreDir, submissionId);
+  if (!fs.existsSync(dir)) return fileNames.map(() => false);
+  return fileNames.map((n, i) => fs.existsSync(storedFilePath(submissionId, fileNames, i)));
+}
+
+// Admin: download one of a submission's files from the server's copy.
+// :index is the file's position in file_names.
+router.get('/admin/:id/files/:index', (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Admin access required' });
+  try {
+    const sub = db.prepare('SELECT id, submission_id, file_names FROM drawing_submissions WHERE id = ? OR submission_id = ?').get(req.params.id, req.params.id);
+    if (!sub) return res.status(404).json({ error: 'Submission not found' });
+    let fileNames = [];
+    try { fileNames = sub.file_names ? JSON.parse(sub.file_names) : []; } catch (e) { fileNames = []; }
+    const index = Number.parseInt(req.params.index, 10);
+    const filePath = storedFilePath(sub.submission_id, fileNames, index);
+    if (!filePath || !fs.existsSync(filePath)) {
+      return res.status(404).json({ error: 'That file is no longer on the server — check the Google Drive folder for this job.' });
+    }
+    res.download(filePath, fileNames[index]);
+  } catch (err) {
+    console.error('[Submissions] file download error:', err);
+    res.status(500).json({ error: 'Could not download that file' });
+  }
+});
+
 // Admin: list every submission across all users
 router.get('/admin/all', (req, res) => {
   try {
@@ -487,19 +448,21 @@ router.get('/admin/all', (req, res) => {
              s.pipedream_status, s.credits_remaining_after, s.created_at,
              s.actioned_at, s.actioned_by, s.admin_notes, s.project_id, s.drive_link,
              s.stage, s.owner, s.source, s.received_at, s.due_at,
-             u.id AS user_id,
-             u.full_name AS user_name, u.email AS user_email,
-             u.company AS user_company, u.phone AS user_phone
+             ${CUSTOMER_COLUMNS}
       FROM drawing_submissions s
       JOIN users u ON u.id = s.user_id
       ORDER BY COALESCE(s.received_at, s.created_at) DESC
       LIMIT 500
     `).all();
 
-    const submissions = rows.map(r => decorate({
-      ...r,
-      file_names: r.file_names ? JSON.parse(r.file_names) : [],
-    }));
+    const submissions = rows.map(r => {
+      const fileNames = r.file_names ? JSON.parse(r.file_names) : [];
+      return decorate({
+        ...r,
+        file_names: fileNames,
+        files_on_server: filesOnServer(r.submission_id, fileNames),
+      });
+    });
 
     res.json({
       submissions,
@@ -525,16 +488,18 @@ router.get('/admin/all', (req, res) => {
 // shape the inbox expects back from every write.
 function loadSubmission(id) {
   const row = db.prepare(`
-    SELECT s.*, u.full_name AS user_name, u.email AS user_email,
-           u.company AS user_company, u.phone AS user_phone
+    SELECT s.*, ${CUSTOMER_COLUMNS}
     FROM drawing_submissions s
     JOIN users u ON u.id = s.user_id
     WHERE s.id = ?
   `).get(id);
   if (!row) return null;
+  let fileNames = [];
   if (row.file_names) {
-    try { row.file_names = JSON.parse(row.file_names); } catch (e) { row.file_names = []; }
+    try { fileNames = JSON.parse(row.file_names); } catch (e) { fileNames = []; }
   }
+  row.file_names = fileNames;
+  row.files_on_server = filesOnServer(row.submission_id, fileNames);
   return decorate(row);
 }
 
@@ -877,6 +842,13 @@ router.post('/admin/:id/create-project', (req, res) => {
     const sub = db.prepare('SELECT * FROM drawing_submissions WHERE id = ? OR submission_id = ?').get(req.params.id, req.params.id);
     if (!sub) return res.status(404).json({ error: 'Submission not found' });
 
+    // A website enquiry has no portal account behind it, so there is no
+    // customer portal for a job to appear in.
+    const owner = db.prepare('SELECT role FROM users WHERE id = ?').get(sub.user_id);
+    if (owner && owner.role === 'system') {
+      return res.status(400).json({ error: 'This enquiry came from the website, so the sender has no portal account to send documents to. Reply to them by email instead.' });
+    }
+
     // If we're already linked, only reuse that project when its user_id still
     // matches the submission's user. Otherwise the customer can never see the
     // deliverables — the project belongs to someone else's account. This guards
@@ -1071,3 +1043,13 @@ function driveLinkWebhookHandler(req, res) {
 
 module.exports = router;
 module.exports.driveLinkWebhookHandler = driveLinkWebhookHandler;
+// Shared with the public website form (enquiryRoutes.js): the same upload
+// limits, the same durable store, the same clean-up.
+module.exports.uploadFiles = uploadFiles;
+module.exports.saveFilesLocally = saveFilesLocally;
+module.exports.cleanupUploads = cleanupUploads;
+module.exports.mailFiles = mailFiles;
+module.exports.emailOfficeInBackground = emailOfficeInBackground;
+module.exports.MAX_FILES = MAX_FILES;
+module.exports.MAX_FILE_MB = MAX_FILE_MB;
+module.exports.OVERSIZE_EMAIL = OVERSIZE_EMAIL;
