@@ -124,7 +124,10 @@ function renderHtml(opts) {
       const lead = i === 0;
       return '<p style="margin:0 0 16px;font-family:' + font + ';'
         + 'font-size:' + (lead ? '16px' : '15px') + ';line-height:1.65;'
-        + 'color:' + (lead ? '#1E293B' : '#475569') + ';">'
+        + 'color:' + (lead ? '#1E293B' : '#475569') + ';'
+        // Opt-in: keep the line breaks inside a paragraph (a customer's own
+        // message, a list of files) instead of running them together.
+        + (opts.preserveLines ? 'white-space:pre-line;' : '') + '">'
         + escapeAndLinkify(p) + '</p>';
     })
     .join('');

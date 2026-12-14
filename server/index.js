@@ -62,12 +62,16 @@ app.get('/api/version', (req, res) => {
     marker: 'logo+sharp-status',
   });
 });
+// The theaiqs.co.uk "Send your drawings" form (no sign-in): keeps the drawings,
+// puts the job in the Submissions inbox and emails the office with them
+// attached. Replaces the Pipedream workflows. See enquiryRoutes.js.
+app.use('/api', require('./enquiryRoutes'));
 app.use('/api', routes);
 app.use('/api', chatRoutes);
 app.use('/api', webhookRoutes);
 app.use('/api', enhanceBrief);
 app.use('/api/credits', authMiddleware, creditRoutes);
-// Public Pipedream callback (no auth — secret-protected) MUST be registered
+// Public Drive-link callback (no auth — secret-protected; was used by Pipedream) MUST be registered
 // before the authMiddleware-guarded mount, otherwise the auth runs first and
 // rejects unauthenticated webhook calls.
 app.post('/api/submissions/webhook/drive-link', submissionRoutes.driveLinkWebhookHandler);

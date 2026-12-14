@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch } from '../utils/api';
+import downloadFile from '../utils/downloadFile';
 import DeliverablesPanel from '../components/DeliverablesPanel';
 import { CheckIcon, AlertTriangleIcon, ClockIcon, InboxIcon, ZapIcon, HandIcon, UserIcon } from '../components/Icons';
 import {
@@ -13,10 +14,6 @@ import {
 const sectionLabel = {
   fontSize: 11, fontWeight: 700, letterSpacing: '0.06em',
   textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: 6,
-};
-const codeChip = {
-  fontFamily: 'var(--font-mono)', background: 'var(--bg-primary)',
-  padding: '1px 4px', borderRadius: 3,
 };
 
 // Fallback stage list, used only for the flash before /admin/all responds.
@@ -284,6 +281,16 @@ export default function SubmissionsInboxPage() {
     apiFetch(`/submissions/admin/${s.id}/opened`, { method: 'POST', body: '{}' })
       .then(() => { refreshList(); loadEvents(s.id); })
       .catch(() => {});
+  }
+
+  // One of the job's drawings, from the server's copy.
+  async function downloadSubmissionFile(s, index, name) {
+    recordOpened(s);
+    try {
+      await downloadFile(`/api/submissions/admin/${s.id}/files/${index}`, name);
+    } catch (err) {
+      setError(err.message || 'Could not download that file');
+    }
   }
 
   function moveToStage(s, stageKey) {
@@ -1058,9 +1065,9 @@ export default function SubmissionsInboxPage() {
                 </div>
               </div>
 
-              {/* Drive link — files are uploaded to Google Drive (via Pipedream),
-                  not stored locally, so we keep the Drive folder URL here for one-click
-                  access from this inbox. */}
+              {/* Drive link — optional now: drawings are kept on the server and
+                  download from the Files list below. Older jobs (sent while
+                  Pipedream copied them to Google Drive) keep their folder link. */}
               <div style={{ marginBottom: 18 }}>
                 <div style={sectionLabel}>Google Drive folder</div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'stretch' }}>
@@ -1085,7 +1092,7 @@ export default function SubmissionsInboxPage() {
                   )}
                 </div>
                 <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 4, fontStyle: 'italic', lineHeight: 1.5 }}>
-                  Add a Pipedream HTTP step that POSTs <code style={codeChip}>{'{ submission_id, drive_link, secret }'}</code> to <code style={codeChip}>/api/submissions/webhook/drive-link</code> after upload — the link will appear here automatically. Or paste it manually for now (saves on blur).
+                  Optional. The drawings are kept in the portal — download them from Files below. Paste a Drive folder here if you also keep the job in Google Drive.
                 </div>
               </div>
 
@@ -1108,7 +1115,24 @@ export default function SubmissionsInboxPage() {
                   )}
                 </div>
 
-                {!selected.project_id ? (
+                {selected.no_account ? (
+                  <div style={{
+                    padding: 16, borderRadius: 10,
+                    background: 'var(--bg-primary)', border: '1px dashed var(--border)',
+                    textAlign: 'center',
+                  }}>
+                    <p style={{ margin: '0 0 12px', fontSize: 13, color: 'var(--text-primary)', lineHeight: 1.5 }}>
+                      This enquiry came from the website, so{' '}
+                      <strong>{selected.user_name || selected.user_email}</strong> has no portal account to send documents to.
+                      Reply by email with the priced documents.
+                    </p>
+                    {selected.user_email && (
+                      <Button href={`mailto:${selected.user_email}?subject=${encodeURIComponent('Your drawings — ' + (selected.project_type || 'AI QS'))}`}>
+                        Reply by email
+                      </Button>
+                    )}
+                  </div>
+                ) : !selected.project_id ? (
                   <div style={{
                     padding: 16, borderRadius: 10,
                     background: 'var(--accent-glow)', border: '1px dashed var(--border-accent)',
@@ -1148,6 +1172,22 @@ export default function SubmissionsInboxPage() {
                         color: 'var(--text-primary)', wordBreak: 'break-all',
                         textDecoration: 'none',
                       };
+                      const onServer = Array.isArray(selected.files_on_server) && selected.files_on_server[i];
+                      if (onServer) {
+                        return (
+                          <li key={i}>
+                            <button type="button"
+                              onClick={() => downloadSubmissionFile(selected, i, name)}
+                              style={{ ...baseStyle, width: '100%', textAlign: 'left', cursor: 'pointer' }}
+                              onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--info-bg)'; e.currentTarget.style.borderColor = 'color-mix(in srgb, var(--info) 35%, transparent)'; }}
+                              onMouseLeave={(e) => { e.currentTarget.style.background = 'var(--bg-primary)'; e.currentTarget.style.borderColor = 'var(--border)'; }}
+                            >
+                              <span style={{ flex: 1 }}>{name}</span>
+                              <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--info)', fontFamily: 'var(--font-body)' }}>Download ↓</span>
+                            </button>
+                          </li>
+                        );
+                      }
                       if (selected.drive_link) {
                         return (
                           <li key={i}>
@@ -1166,7 +1206,7 @@ export default function SubmissionsInboxPage() {
                       return (
                         <li key={i} style={baseStyle}>
                           <span style={{ flex: 1 }}>{name}</span>
-                          <span style={{ fontSize: 10.5, color: 'var(--text-muted)', fontFamily: 'var(--font-body)', fontStyle: 'italic' }}>Add Drive link to open</span>
+                          <span style={{ fontSize: 10.5, color: 'var(--text-muted)', fontFamily: 'var(--font-body)', fontStyle: 'italic' }}>Not on the server — add a Drive link to open</span>
                         </li>
                       );
                     })}

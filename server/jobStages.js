@@ -50,11 +50,13 @@ const LEGACY_LABELS = { checking: 'Checking drawings', takeoff: 'Take-off', pric
 const STAGE_KEYS = STAGES.map(s => s.key);
 const DEFAULT_STAGE = 'new';
 
-// Where a job arrived from. Email and phone enquiries are logged by hand, so
+// Where a job arrived from. Website enquiries arrive by themselves from the
+// theaiqs.co.uk form (enquiryRoutes.js). Email and phone enquiries are logged by hand, so
 // the queue has to be able to tell them apart from portal submissions —
 // otherwise half the work is invisible in any per-source count.
 const SOURCES = [
   { key: 'portal', label: 'Portal' },
+  { key: 'website', label: 'Website' },
   { key: 'email',  label: 'Email' },
   { key: 'phone',  label: 'Phone' },
   { key: 'manual', label: 'Added by hand' },
