@@ -37,7 +37,7 @@ function sub(id, extra) {
 const fakeStripe = {
   subscriptions: {
     retrieve: async (id) => { if (!stripeState.subs[id]) throw new Error('No such subscription: ' + id); return stripeState.subs[id]; },
-    list: async ({ customer }) => ({ data: Object.values(stripeState.subs).filter((s) => s.customer === customer) }),
+    list: async ({ customer, status }) => ({ data: Object.values(stripeState.subs).filter((s) => (!customer || s.customer === customer) && (!status || s.status === status)) }),
     update: async (id, params) => { const s = stripeState.subs[id]; if (params.cancel_at_period_end !== undefined) s.cancel_at_period_end = params.cancel_at_period_end; return s; },
   },
   customers: { retrieve: async (id) => stripeState.customers[id] || { id, email: null }, list: async () => ({ data: [] }) },
@@ -255,4 +255,96 @@ test('App Store: renewal off and on, a failed renewal and its recovery are told 
   await settle();
   assert.equal(to(cara.email).length, 0);
   assert.ok(toAdmin().some((m) => /\[sandbox\]/.test(m.subject)));
+});
+
+// ── Catch-up: failures the webhook never delivered ───────────────────────────
+// The live endpoint wasn't subscribed to invoice.payment_failed for a while, so
+// failures sat in Stripe unseen. The catch-up finds them and does what the
+// webhook would have, once.
+const catchUp = require('./stripe-webhook').catchUpFailedPayments;
+const DAY = 24 * 60 * 60 * 1000;
+for (const [id, email, name, cus] of [['d', 'dan@t.t', 'Dan Doyle', 'cus_d'], ['e', 'eve@t.t', 'Eve Egan', 'cus_e'], ['f', 'fin@t.t', 'Fin Flynn', 'cus_f']]) {
+  db.prepare("INSERT INTO users (id, email, password_hash, full_name, company, role, country) VALUES (?, ?, 'x', ?, 'Co', 'client', 'IE')").run(id, email, name);
+  stripeState.customers[cus] = { id: cus, email };
+}
+
+test('catch-up: a MAX payment failing in Stripe that we never heard about starts the reminders, once', async () => {
+  // Signed up on a trial; the card failed when it ended; no webhook reached us.
+  stripeState.subs.sub_d = sub('sub_d', { customer: 'cus_d', status: 'trialing' });
+  await event('checkout.session.completed', { id: 'cs_d', mode: 'subscription', subscription: 'sub_d', client_reference_id: 'd', customer_details: { email: 'dan@t.t' } });
+  await settle();
+  assert.equal(row('d').max_plan_status, 'trialing');
+  stripeState.subs.sub_d.status = 'past_due';
+  stripeState.subs.sub_d.latest_invoice = { id: 'in_d1', status: 'open', attempt_count: 8, amount_due: 7900, currency: 'gbp', hosted_invoice_url: 'https://invoice.stripe.test/in_d1' };
+  // Not MAX (an old plan) and failing too: left alone.
+  stripeState.subs.sub_old = { ...sub('sub_old', { customer: 'cus_e', status: 'past_due' }), items: { data: [{ id: 'si_old', price: price('p_legacy', 34700, 'month') }] }, latest_invoice: { id: 'in_old', status: 'open', attempt_count: 3, amount_due: 34700, currency: 'gbp' } };
+  sent.length = 0;
+
+  const now = Date.now();
+  const r = await catchUp({ stripeSecret: 'sk_test_fake', now });
+  await settle();
+  assert.deepEqual(r, { reminded: 1, ended: 0 });
+  const mail = to('dan@t.t');
+  assert.equal(mail.length, 1);
+  assert.match(mail[0].subject, /didn't go through/);
+  assert.match(text(mail[0]), /£79\.00/);
+  assert.match(text(mail[0]), /invoice\.stripe\.test\/in_d1/);
+  assert.equal(toAdmin().filter((m) => /MAX payment failed: Dan Doyle/.test(m.subject)).length, 1);
+  assert.equal(to('eve@t.t').length, 0, 'an old plan is not sent MAX reminders');
+  // Stripe's status is taken, so the sweep doesn't mistake the stale 'trialing' for paid.
+  assert.equal(row('d').max_plan_status, 'past_due');
+
+  // Again: nobody hears twice. The webhook arriving late changes nothing either.
+  sent.length = 0;
+  assert.deepEqual(await catchUp({ stripeSecret: 'sk_test_fake', now: now + 1000 }), { reminded: 0, ended: 0 });
+  await event('invoice.payment_failed', { id: 'in_d1', subscription: 'sub_d', customer: 'cus_d', amount_due: 7900, currency: 'gbp', attempt_count: 8 });
+  await settle();
+  assert.equal(sent.length, 0);
+
+  // The follow-ups run from today, as for any failure.
+  await notices.runReminders(now + 3 * DAY + 1000);
+  await settle();
+  assert.equal(to('dan@t.t').filter((m) => /^Reminder:/.test(m.subject)).length, 1);
+});
+
+test('catch-up: MAX that Stripe ended for non-payment in the last 30 days is told once that it is off', async () => {
+  const now = Date.now();
+  const canceledAt = Math.floor((now - 2 * DAY) / 1000);
+  stripeState.subs.sub_e = sub('sub_e', { customer: 'cus_e' });
+  await event('checkout.session.completed', { id: 'cs_e', mode: 'subscription', subscription: 'sub_e', client_reference_id: 'e', customer_details: { email: 'eve@t.t' } });
+  await settle();
+  Object.assign(stripeState.subs.sub_e, { status: 'canceled', canceled_at: canceledAt, cancellation_details: { reason: 'payment_failed' }, latest_invoice: { id: 'in_e1', status: 'open', amount_due: 5900, currency: 'gbp' } });
+  // Ended by their own cancellation, or for non-payment long ago: not chased.
+  stripeState.subs.sub_f1 = sub('sub_f1', { customer: 'cus_f', status: 'canceled', canceled_at: canceledAt, cancellation_details: { reason: 'cancellation_requested' }, latest_invoice: { id: 'in_f1' } });
+  stripeState.subs.sub_f2 = sub('sub_f2', { customer: 'cus_f', status: 'canceled', canceled_at: Math.floor((now - 60 * DAY) / 1000), cancellation_details: { reason: 'payment_failed' }, latest_invoice: { id: 'in_f2' } });
+  sent.length = 0;
+
+  const r = await catchUp({ stripeSecret: 'sk_test_fake', now });
+  await settle();
+  assert.equal(r.ended, 1);
+  const off = to('eve@t.t');
+  assert.equal(off.length, 1);
+  assert.match(off[0].subject, /switched off/);
+  assert.match(text(off[0]), /Restart MAX/);
+  assert.equal(to('fin@t.t').length, 0);
+  assert.equal(toAdmin().filter((m) => /MAX ended unpaid: Eve Egan/.test(m.subject)).length, 1);
+  assert.equal(row('e').max_plan, null, 'and the plan is off here too');
+
+  sent.length = 0;
+  assert.equal((await catchUp({ stripeSecret: 'sk_test_fake', now: now + 1000 })).ended, 0);
+  assert.equal(sent.length, 0);
+});
+
+test('a webhook saying Stripe gave up on the card tells the customer even if no failure was recorded', async () => {
+  stripeState.subs.sub_f = sub('sub_f', { customer: 'cus_f' });
+  await event('checkout.session.completed', { id: 'cs_f', mode: 'subscription', subscription: 'sub_f', client_reference_id: 'f', customer_details: { email: 'fin@t.t' } });
+  await settle();
+  sent.length = 0;
+  await event('customer.subscription.deleted', { ...stripeState.subs.sub_f, status: 'canceled', cancellation_details: { reason: 'payment_failed' }, latest_invoice: 'in_f9' });
+  await settle();
+  assert.equal(row('f').max_plan, null);
+  assert.equal(to('fin@t.t').filter((m) => /switched off/.test(m.subject)).length, 1);
+  const admin = toAdmin().find((m) => /MAX ended: Fin Flynn/.test(m.subject));
+  assert.ok(admin);
+  assert.match(text(admin), /payment never went through/);
 });

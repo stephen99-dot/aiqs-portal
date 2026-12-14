@@ -224,6 +224,8 @@ if (process.env.NODE_ENV === 'production') {
 // A3: automated payment reminders — twice-daily sweep, no-op without SMTP.
 require('./paymentReminders').start();
 require('./maxNotices').start();
+// Failed MAX payments the Stripe webhook never told us about (stripe-webhook.js).
+if (process.env.NODE_ENV !== 'test') require('./stripe-webhook').startCatchUp();
 // Rate onboarding — remind new signups to add their rates (day 3/7/14), and
 // alert the admin the moment they do. Same twice-daily sweep pattern.
 require('./rateOnboarding').start();

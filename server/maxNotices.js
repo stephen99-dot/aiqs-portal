@@ -237,9 +237,34 @@ function planEnded({ user, sandbox = false, now = Date.now() }) {
   if (!open.length) return Promise.resolve({ state: 'none' });
   db.prepare("UPDATE max_payment_issues SET resolved_at = ?, resolution = 'ended' WHERE user_id = ? AND resolved_at IS NULL").run(new Date(now).toISOString(), user.id);
   if (sandbox) return Promise.resolve({ state: 'closed' });
-  const apple = open.some((i) => i.provider === 'apple');
-  const google = open.some((i) => i.provider === 'google');
-  return mail({
+  return mail(switchedOffEmail(user, open)).then(() => ({ state: 'ended_told' }));
+}
+
+// Stripe ended the plan for non-payment but no failure was ever recorded
+// (the webhook missed it): close it off under the invoice, so this happens
+// once, and tell the customer MAX is off and how to restart it.
+function endedUnpaid({ user, key, subscriptionId, amountMinor, currency, sandbox = false, now = Date.now() }) {
+  if (!user || !key) return Promise.resolve({ state: 'skipped' });
+  const id = 'stripe:' + key;
+  if (db.prepare('SELECT 1 FROM max_payment_issues WHERE id = ?').get(id)) return Promise.resolve({ state: 'known' });
+  const at = new Date(now).toISOString();
+  db.prepare("INSERT INTO max_payment_issues (id, user_id, provider, subscription_id, amount_text, failed_at, resolved_at, resolution) VALUES (?, ?, 'stripe', ?, ?, ?, ?, 'ended')")
+    .run(id, user.id, subscriptionId || null, money(amountMinor, currency), at, at);
+  if (sandbox) return Promise.resolve({ state: 'closed' });
+  return Promise.all([
+    mailAdmin('max_admin_ended', `MAX ended unpaid: ${who(user)}`, [
+      `Stripe ended ${who(user)}'s MAX after the payment kept failing. They have been emailed that MAX is off, with a button to restart it.`,
+      `Account email: ${user.email}`,
+      countLine(),
+    ]),
+    mail(switchedOffEmail(user, [])),
+  ]).then(() => ({ state: 'ended_told' }));
+}
+
+function switchedOffEmail(user, issues) {
+  const apple = issues.some((i) => i.provider === 'apple');
+  const google = issues.some((i) => i.provider === 'google');
+  return {
     type: 'max_payment_ended', to: user.email,
     subject: 'AI QS MAX has been switched off',
     heading: 'MAX has been switched off',
@@ -250,7 +275,7 @@ function planEnded({ user, sandbox = false, now = Date.now() }) {
       apple ? 'To restart it, subscribe again in the AI QS app on your iPhone.' : google ? 'To restart it, subscribe again in the AI QS app on your Android phone.' : null,
     ].filter(Boolean),
     ...(apple || google ? {} : { ctaText: 'Restart MAX', ctaUrl: portalUrl() + '/upgrade' }),
-  }).then(() => ({ state: 'ended_told' }));
+  };
 }
 
 // ── The sweep: follow-up reminders ───────────────────────────────────────────
@@ -287,7 +312,7 @@ function start() {
 
 module.exports = {
   started, cancelled, resumed, ended,
-  paymentFailed, paymentRecovered, planEnded, runReminders, start,
+  paymentFailed, paymentRecovered, planEnded, endedUnpaid, runReminders, start,
   REMINDER_AFTER_DAYS,
   _internals: { reminderEmail, money, planText },
 };

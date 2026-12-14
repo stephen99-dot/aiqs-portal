@@ -757,12 +757,20 @@ async function handleSubscriptionCancelled(subscription) {
   if (maxUser) {
     const wasLive = maxPlans.isSubscribed(maxUser);
     const hadCancelled = !!maxUser.max_plan_cancels_at;
-    const unpaid = db.prepare('SELECT 1 FROM max_payment_issues WHERE user_id = ? AND resolved_at IS NULL').get(maxUser.id);
+    // Stripe says why: 'payment_failed' when it gave up on the card, even if
+    // the failures themselves never reached us.
+    const gaveUp = !!(subscription.cancellation_details && subscription.cancellation_details.reason === 'payment_failed');
+    const unpaid = gaveUp || db.prepare('SELECT 1 FROM max_payment_issues WHERE user_id = ? AND resolved_at IS NULL').get(maxUser.id);
     maxPlans.deactivate(maxUser, 'canceled');
     logMaxPlanEvent(maxUser, 'max_plan_ended', 'MAX package ended');
     // Told already when they cancelled; otherwise say why it ended.
     if (wasLive && !hadCancelled) maxNotices.ended({ user: maxUser, why: unpaid ? 'payment' : 'canceled' });
-    maxNotices.planEnded({ user: maxUser });
+    const told = await maxNotices.planEnded({ user: maxUser });
+    // No failure on record (missed): still tell them MAX is off and why.
+    if (gaveUp && told.state === 'none') {
+      const inv = subscription.latest_invoice;
+      await maxNotices.endedUnpaid({ user: maxUser, key: (inv && inv.id) || inv || subscription.id, subscriptionId: subscription.id });
+    }
     return;
   }
   if (maxPlans.planForSubscription(subscription)) { console.log(`[Stripe] MAX sub ${subscription.id} deleted but no user holds it`); return; }
@@ -794,6 +802,72 @@ function updateUserPlan(email, plan, msgQuota, boqQuota, subscriptionId, cycleSt
     .run(plan, msgQuota, boqQuota, subscriptionId, cycleStart, user.id);
   return user;
 }
+
+// ─── Catch-up: failed MAX payments the webhook never heard about ────────────
+// A failure only reaches us if the live endpoint is subscribed to
+// invoice.payment_failed, and for a while it wasn't. At boot and twice a day,
+// look in Stripe for MAX subscriptions that are failing right now (past_due:
+// Stripe still retrying) and start the same reminders the webhook would have;
+// and for ones Stripe ended for non-payment in the last 30 days, tell the
+// customer MAX is off. Both are keyed on the invoice in max_payment_issues, so
+// nobody hears twice, and a webhook that did arrive counts as heard.
+const CATCH_UP_ENDED_DAYS = 30;
+async function catchUpFailedPayments({ stripeSecret = process.env.STRIPE_SECRET_KEY, now = Date.now() } = {}) {
+  const out = { reminded: 0, ended: 0 };
+  if (!stripeSecret) return out;
+  const stripe = require('stripe')(stripeSecret);
+  const known = (invoiceId) => !!db.prepare('SELECT 1 FROM max_payment_issues WHERE id = ?').get('stripe:' + invoiceId);
+  const invoiceOf = (sub) => (sub.latest_invoice && typeof sub.latest_invoice === 'object' ? sub.latest_invoice : null);
+
+  const failing = await stripe.subscriptions.list({ status: 'past_due', limit: 100, expand: ['data.latest_invoice'] });
+  for (const sub of failing.data || []) {
+    const inv = invoiceOf(sub);
+    if (!maxPlans.planForSubscription(sub) || !inv || inv.status !== 'open' || !(inv.attempt_count > 0) || known(inv.id)) continue;
+    const user = await findUserForMaxSub(sub, stripeSecret);
+    if (!user) { console.log(`[Stripe] catch-up: MAX payment failing on ${sub.id} but no account matches`); continue; }
+    // The row may still say 'trialing' (the update never arrived), which the
+    // reminder sweep would read as paid. Take Stripe's word first.
+    maxPlans.syncFromStripe(user, sub);
+    const fresh = db.prepare('SELECT * FROM users WHERE id = ?').get(user.id) || user;
+    console.log(`[Stripe] catch-up: MAX payment failing for ${fresh.email} (invoice ${inv.id}, ${inv.attempt_count} attempts) — reminding`);
+    logMaxPlanEvent(fresh, 'max_payment_failed', 'MAX payment failed (found by catch-up)');
+    await maxNotices.paymentFailed({
+      user: fresh, provider: 'stripe', key: inv.id, subscriptionId: sub.id,
+      amountMinor: inv.amount_due, currency: inv.currency, payUrl: inv.hosted_invoice_url || null, now,
+    });
+    out.reminded += 1;
+  }
+
+  const ended = await stripe.subscriptions.list({ status: 'canceled', limit: 100, expand: ['data.latest_invoice'] });
+  for (const sub of ended.data || []) {
+    if (!maxPlans.planForSubscription(sub)) continue;
+    if (!sub.cancellation_details || sub.cancellation_details.reason !== 'payment_failed') continue;
+    if (!sub.canceled_at || now - sub.canceled_at * 1000 > CATCH_UP_ENDED_DAYS * 86400000) continue;
+    const inv = invoiceOf(sub);
+    const key = (inv && inv.id) || sub.latest_invoice || sub.id;
+    if (known(key)) continue;
+    const user = await findUserForMaxSub(sub, stripeSecret);
+    if (!user) continue;
+    // Back on MAX under another subscription since: nothing to say.
+    if (maxPlans.isSubscribed(user) && user.max_subscription_id && user.max_subscription_id !== sub.id) continue;
+    if (maxPlans.isSubscribed(user)) maxPlans.deactivate(user, 'canceled');
+    console.log(`[Stripe] catch-up: MAX for ${user.email} ended unpaid (${sub.id}) — telling them`);
+    await maxNotices.endedUnpaid({ user, key, subscriptionId: sub.id, amountMinor: inv && inv.amount_due, currency: inv && inv.currency, now });
+    out.ended += 1;
+  }
+  return out;
+}
+
+function startCatchUp() {
+  const run = () => catchUpFailedPayments().catch((e) => console.error('[Stripe] catch-up failed:', e.message));
+  const boot = setTimeout(run, 90 * 1000);
+  if (boot.unref) boot.unref();
+  const timer = setInterval(run, 12 * 60 * 60 * 1000);
+  if (timer.unref) timer.unref();
+}
+
+module.exports.catchUpFailedPayments = catchUpFailedPayments;
+module.exports.startCatchUp = startCatchUp;
 
 // The buyer's purchase confirmation, also sent for packs bought in the iPhone
 // app (appleIap.js).
