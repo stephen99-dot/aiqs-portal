@@ -116,7 +116,9 @@ export default function Layout() {
     window.addEventListener(WHATS_NEW_OPEN_EVENT, open);
     return () => window.removeEventListener(WHATS_NEW_OPEN_EVENT, open);
   }, []);
-  const popupsHeld = outageShown || whatsNewDue || whatsNewShown;
+  // Onboarding fills the screen, one question at a time: nothing pops over it.
+  const onboarding = location.pathname.startsWith('/onboarding');
+  const popupsHeld = outageShown || whatsNewDue || whatsNewShown || onboarding;
 
   useEffect(() => { setMobileOpen(false); }, [location.pathname]);
   useEffect(() => {
@@ -513,7 +515,7 @@ export default function Layout() {
       {deleteOpen && <DeleteAccountModal onClose={() => setDeleteOpen(false)} />}
 
       {/* MAX — renders nothing for accounts it is not switched on for. */}
-      <MaxPanel />
+      {!onboarding && <MaxPanel />}
     </div>
   );
 }

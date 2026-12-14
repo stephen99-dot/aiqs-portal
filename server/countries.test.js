@@ -11,7 +11,7 @@ const Database = require('better-sqlite3');
 const countries = require('./lib/countries');
 const { priceLockedQuantities, BASE_RATES } = require('./deterministicPricer');
 const { resetOnboarding } = require('./onboardingReset');
-const { localiseQuestions, localiseRateItems, localiseRateSheet, zaDayRate } = require('./onboardingLocale');
+const { localiseQuestions, localiseRateItems, localiseRateSheet, zaDayRate, ieDayRate } = require('./onboardingLocale');
 const tradeCatalog = require('./tradeCatalog');
 
 const ZA_USER = { country: 'ZA', region: null };
@@ -180,6 +180,35 @@ test('a South African rate sheet derives labour from the Rand day rate and leave
   const fee = localiseRateSheet('qs', ZA_USER).flatMap((g) => g.items).find((i) => i.key === 'fee_pct_contract');
   assert.strictEqual(fee.unit, '%');
   assert.strictEqual(fee.typical, 2.5);
+});
+
+test('onboarding asks an Irish builder in euro, with Irish schemes and kilometres', () => {
+  const IE_USER = { country: 'IE', region: null };
+  const qs = localiseQuestions(tradeCatalog.getQuestionsForTrade('Electrician'), 'Electrician', IE_USER);
+  const day = qs.find((q) => q.id === 'day_rate');
+  assert.strictEqual(day.unit, '€/day');
+  // The UK figure through the pricer's own Irish uplift and euro rate (360 × 1.10 × 1.17), to the €10.
+  assert.strictEqual(day.default, 460);
+  assert.strictEqual(ieDayRate('Electrician'), 460);
+  const certs = qs.find((q) => q.id === 'certifications').options;
+  assert.ok(certs.includes('Safe Electric registered (RECI / ECSSA)'));
+  assert.ok(!certs.includes('NICEIC') && !certs.includes('CSCS card'), 'no UK-only schemes');
+  assert.deepStrictEqual(qs.find((q) => q.id === 'typical_job_value').options, ['Under €5k', '€5k – €25k', '€25k – €100k', '€100k – €500k', '€500k+']);
+  assert.ok(qs.find((q) => q.id === 'travel_radius').options.every((o) => !/mile/.test(o)), 'distances in km');
+  assert.ok(qs.every((q) => !JSON.stringify(q).includes('£')), 'no pound sign anywhere');
+
+  const sheet = localiseRateSheet('Electrician', IE_USER);
+  const items = sheet.flatMap((g) => g.items);
+  assert.ok(items.every((i) => i.unit === '%' || i.unit.startsWith('€/')), 'every money row in euro');
+  // Labour derives from the euro day rate once — not converted again on top.
+  const hourly = sheet[0].items.find((i) => i.key === 'hourly_rate');
+  assert.ok(Math.abs(hourly.typical - 460 / 8) <= 5);
+  // Other £ figures go through the same uplift.
+  const skip = items.find((i) => i.key === 'skip_hire_8yd');
+  const ukSkip = tradeCatalog.getRateItemsForTrade('Electrician').find((i) => i.key === 'skip_hire_8yd').typical;
+  assert.ok(Math.abs(skip.typical / ukSkip - 1.287) < 0.05, 'skip ' + skip.typical + ' vs £' + ukSkip);
+  // A trade the catalogue doesn't know still gets a euro day rate.
+  assert.strictEqual(ieDayRate('Thatcher'), Math.round(tradeCatalog.DEFAULT_DAY_RATE * 1.287 / 10) * 10);
 });
 
 // ── Onboarding reset ───────────────────────────────────────────────────────
