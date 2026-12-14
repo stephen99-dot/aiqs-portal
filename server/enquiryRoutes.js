@@ -8,7 +8,13 @@
 //   1. the drawings are kept on the server (submission-store/<sub id>),
 //   2. the job lands in the Submissions inbox, marked "Website",
 //   3. the office is emailed with the drawings attached and reply-to set to
-//      the sender (enquiryMail.js), and the admin bell rings.
+//      the sender (enquiryMail.js), and the admin bell rings,
+//   4. the sender is emailed a thank-you (replies go to the office).
+//
+// When the office presses "Create job" on it, the sender gets a portal
+// account (or their existing one is used) and the job goes into it; uploading
+// the priced documents then emails them that their job is ready, with a
+// sign-in link if they have never set a password (deliverableRoutes.js).
 //
 // Fields: name*, email*, project_type*, message* (20+ characters), phone,
 // company, site_address, files* (field name "files", up to MAX_FILES files of
@@ -134,12 +140,15 @@ router.post('/public/enquiries', limiter, submissions.uploadFiles, async (req, r
       });
     } catch (e) { /* the bell is a nicety; the inbox row and email are what matter */ }
 
-    submissions.emailOfficeInBackground({
+    const job = {
       rowId,
       submissionId,
       source: 'website',
       name, email, phone, company, projectType, siteAddress, message,
-    }, submissions.mailFiles(files), rowId);
+    };
+    submissions.emailOfficeInBackground(job, submissions.mailFiles(files), rowId);
+    // "Thank you, we've got your drawings" to the sender.
+    submissions.thankCustomerInBackground(job, submissions.mailFiles(files), rowId);
 
     res.json({ success: true, submission_id: submissionId });
   } catch (err) {

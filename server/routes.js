@@ -1278,6 +1278,27 @@ router.get('/admin/users', authMiddleware, adminMiddleware, (req, res) => {
   }) });
 });
 
+// A customer account the office makes on someone's behalf — today, for a
+// website enquiry whose job is being put into a portal (submissionRoutes.js
+// create-project). Made like an admin-added account: a random password nobody
+// knows and force_password_change set, so the first sign-in is by the link in
+// the "your job is ready" email (deliverableRoutes.js), which asks them to
+// choose a password. Default rates and signup credits (messages, no free BOQ
+// — the job being delivered is their free one) as for any new account. No
+// email is sent here. Returns the users row.
+async function createClientAccount({ email, fullName, company, phone, via }) {
+  const addr = String(email || '').trim().toLowerCase();
+  const id = uuidv4();
+  const passwordHash = await bcrypt.hash(crypto.randomBytes(24).toString('hex'), 12);
+  const name = String(fullName || '').trim() || addr.split('@')[0];
+  db.prepare("INSERT INTO users (id, email, password_hash, full_name, company, phone, role, plan, monthly_quota, monthly_boq_quota, force_password_change) VALUES (?, ?, ?, ?, ?, ?, 'client', 'starter', 0, 0, 1)")
+    .run(id, addr, passwordHash, name, company || null, phone || null);
+  seedDefaultRates(id);
+  grantSignupCredits({ id, email: addr, role: 'client' }, { freeBoq: false });
+  logActivity({ event_type: 'signup', title: name + ' — account made ' + (via || 'by the office'), detail: company ? company + ' — ' + addr : addr, user_id: id, user_name: name, user_email: addr });
+  return db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+}
+
 router.post('/admin/users', authMiddleware, adminMiddleware, async (req, res) => {
   try {
     const { email, fullName, company, phone, role, sendInvite } = req.body;
@@ -2332,3 +2353,7 @@ module.exports.sendEmail = sendEmail;
 // Admin bell notifications, same table the header bell reads — reused by other
 // route modules (e.g. the suitability-survey completion alert).
 module.exports.notifyAdmin = notifyAdmin;
+// One-shot sign-in links (the "your job is ready" email for an account that
+// has never set a password) and accounts made for website enquiries.
+module.exports.issueMagicLink = issueMagicLink;
+module.exports.createClientAccount = createClientAccount;

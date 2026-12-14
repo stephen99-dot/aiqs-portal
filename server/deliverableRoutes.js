@@ -213,8 +213,13 @@ router.post('/projects/:projectId/deliverables', authMiddleware, upload.array('f
     // uploading to had better belong to the same customer. Otherwise the files
     // land in someone else's portal and the intended recipient sees nothing.
     if (submissionId) {
-      const sub = db.prepare('SELECT user_id FROM drawing_submissions WHERE id = ? OR submission_id = ?').get(submissionId, submissionId);
-      if (sub && sub.user_id && sub.user_id !== project.user_id) {
+      const sub = db.prepare('SELECT user_id, contact_email FROM drawing_submissions WHERE id = ? OR submission_id = ?').get(submissionId, submissionId);
+      // A website enquiry belongs to the '__website_enquiries__' system user;
+      // its customer is the portal account with the sender's email.
+      const projOwner = db.prepare('SELECT email FROM users WHERE id = ?').get(project.user_id);
+      const websiteCustomer = !!(sub && sub.contact_email && projOwner && projOwner.email
+        && projOwner.email.toLowerCase() === String(sub.contact_email).trim().toLowerCase());
+      if (sub && sub.user_id && sub.user_id !== project.user_id && !websiteCustomer) {
         return res.status(409).json({
           error: 'Recipient mismatch: this project belongs to a different customer than the submission. Re-link the submission and try again.',
           submission_user_id: sub.user_id,
@@ -368,7 +373,7 @@ router.post('/projects/:projectId/deliverables', authMiddleware, upload.array('f
     // a mail hiccup never fails the delivery itself. Skipped when the QS is
     // uploading into their own account (no point emailing yourself).
     try {
-      const owner = db.prepare('SELECT id, email, full_name FROM users WHERE id = ?').get(project.user_id);
+      const owner = db.prepare('SELECT id, email, full_name, force_password_change FROM users WHERE id = ?').get(project.user_id);
       if (owner && owner.email && owner.id !== req.user.id) {
         const KIND_WORDS = {
           boq: 'Bill of Quantities', findings: 'Findings Report', marked_drawing: 'Marked-up drawings',
@@ -382,6 +387,22 @@ router.post('/projects/:projectId/deliverables', authMiddleware, upload.array('f
         // not delivered for the first time — say so, and name the version.
         const ver = Math.max(1, ...inserted.map((x) => x.version || 1));
         const isUpdate = ver > 1;
+        // An account the office made for them (a website enquiry, or added on
+        // the Users page) has a password nobody knows until they choose one.
+        // Their email carries a one-time sign-in link instead of a plain
+        // "open your project" — it signs them in and asks for a password.
+        let signIn = null;
+        if (owner.force_password_change) {
+          try {
+            signIn = require('./routes').issueMagicLink(owner.id, 7 * 24 * 60 * 60 * 1000);
+          } catch (e) { console.error('[Deliverables] sign-in link error:', e.message); }
+        }
+        const signInParas = signIn
+          ? [
+            'We\'ve set up your AI QS portal account for ' + owner.email + '. The button below signs you straight in and asks you to choose a password, so you can log in any time after.',
+            'The link works once, for 7 days. After that, use "Forgot password" on the login page with this email address.',
+          ]
+          : [];
         require('./mailer').sendMail({
           platform: true,
           type: isUpdate ? 'deliverables_updated' : 'deliverables_ready',
@@ -395,14 +416,16 @@ router.post('/projects/:projectId/deliverables', authMiddleware, upload.array('f
               '"' + title + '" has been revised and the updated documents (V' + ver + ') are now in your portal.',
               'Updated: ' + docList + '. The previous versions have been superseded — please work from the latest documents.',
               'Open the project to download the revised documents; your Builder Pack will pick up the new figures automatically.',
+              ...signInParas,
             ]
             : [
               'Good news — "' + title + '" has been priced and delivered to your portal.',
               'Now available to download: ' + docList + '.',
               'Open the project to download your documents, build the client copy, or share the quote with your client.',
+              ...signInParas,
             ],
-          ctaText: isUpdate ? 'See what changed' : 'Open your project',
-          ctaUrl: require('./mailer').BASE_URL + '/project/' + project.id,
+          ctaText: signIn ? 'Sign in & see your documents' : (isUpdate ? 'See what changed' : 'Open your project'),
+          ctaUrl: signIn ? signIn.url : require('./mailer').BASE_URL + '/project/' + project.id,
         }).catch(() => {});
         // The same news to their iPhone, if they use the app. An extra to the
         // email, never instead of it; does nothing when push is not set up.
