@@ -13,4 +13,15 @@ export const tapMedium = () => run(() => Haptics.impact({ style: ImpactStyle.Med
 export const notifySuccess = () => run(() => Haptics.notification({ type: NotificationType.Success }));
 export const notifyWarning = () => run(() => Haptics.notification({ type: NotificationType.Warning }));
 export const notifyError = () => run(() => Haptics.notification({ type: NotificationType.Error }));
-export const selectionChanged = () => run(() => Haptics.selectionChanged());
+
+// The selection tick only fires between selectionStart and selectionEnd, on
+// iOS and Android alike (a bare selectionChanged does nothing), so the first
+// tick opens a selection and leaves it open for the next.
+let selecting = false;
+async function selectionTick() {
+  if (!selecting) { selecting = true; await Haptics.selectionStart(); }
+  await Haptics.selectionChanged();
+}
+export const selectionChanged = () => run(selectionTick);
+// The faintest tick: one every couple of letters as a line types itself out.
+export const typeTick = () => run(selectionTick);

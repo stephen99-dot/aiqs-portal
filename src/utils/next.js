@@ -26,6 +26,11 @@ export function rememberNext(path) {
   return p;
 }
 
+// Whether a destination is waiting, without using it up.
+export function peekNext() {
+  try { return safePath(sessionStorage.getItem(KEY)); } catch (e) { return null; }
+}
+
 // Use the remembered destination, once.
 export function takeNext(fallback) {
   let p = null;

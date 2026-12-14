@@ -15,6 +15,7 @@ import './styles/max.css';
 import './styles/materials.css';
 import './styles/survey.css';
 import './styles/learn.css';
+import './styles/onboarding.css';
 
 const root = ReactDOM.createRoot(document.getElementById('root'));
 root.render(<App />);
