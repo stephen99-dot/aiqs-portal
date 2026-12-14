@@ -12,7 +12,9 @@
 //   - per-IP rate limit, tighter than the other public routes
 //   - the transcript is re-sanitised server-side every turn (siteChat.js)
 //   - the cheapest model in the registry, with a small output ceiling
-//   - no database writes, no PII stored, nothing logged but a failure reason
+//   - no database writes, no PII stored, nothing logged but a failure reason;
+//     the one read is the approved answers an admin marked "website too"
+//     (chatLearning.js), matched to the visitor's question
 // ═══════════════════════════════════════════════════════════════════════════════
 
 const express = require('express');
@@ -43,7 +45,14 @@ router.post('/site-chat', async (req, res) => {
   // after the cache breakpoint so every visitor still reads the prompt from cache.
   // While the Black Friday sale runs its prices go in the same way, and the
   // free first job is paused (server/blackFriday.js).
-  const extras = [require('./blackFriday').chatNote(), marketNote(req.body && req.body.market)].filter(Boolean);
+  let learned = '';
+  try {
+    const db = require('./database');
+    const chatLearning = require('./chatLearning');
+    const lastAsk = messages[messages.length - 1].content;
+    learned = chatLearning.approvedNote(chatLearning.approvedFor(db, { audience: 'website', query: lastAsk }), { plain: true });
+  } catch (e) { learned = ''; /* the answers are a bonus, never a failure */ }
+  const extras = [require('./blackFriday').chatNote(), marketNote(req.body && req.body.market), learned.trim()].filter(Boolean);
   const note = extras.join('\n\n');
   const system = note
     ? [{ type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }, { type: 'text', text: note }]

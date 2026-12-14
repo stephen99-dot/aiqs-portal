@@ -118,6 +118,9 @@ app.use('/api/estimator', require('./estimatorAssistantRoutes'));
 // items and client-copy controls by chat. Auth-only, same project access rule
 // as the other /projects/:id/builder-pack routes.
 app.use('/api', require('./builderPackAssistantRoutes'));
+// Admin → Chat learning: questions the AI Chat could not answer well, grouped
+// with drafted answers for an admin to approve (chatLearning.js).
+app.use('/api', require('./chatLearningRoutes'));
 app.use('/api/finance', financeRoutes);
 // Wave 4: Variations / Change Orders. Owner side is /api/change-orders to
 // avoid colliding with the BOQ-pipeline /api/variations/:projectId routes.
@@ -228,6 +231,8 @@ if (process.env.NODE_ENV === 'production') {
 // A3: automated payment reminders — twice-daily sweep, no-op without SMTP.
 require('./paymentReminders').start();
 require('./maxNotices').start();
+// Chat learning: group the week's unanswered chat questions and draft answers.
+require('./chatLearning').start();
 // Failed MAX payments the Stripe webhook never told us about (stripe-webhook.js).
 if (process.env.NODE_ENV !== 'test') require('./stripe-webhook').startCatchUp();
 // One-off "come back on MAX" to old-plan accounts Stripe cancelled unpaid.

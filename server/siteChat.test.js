@@ -30,7 +30,18 @@ test('the prompt forbids pricing an unseen job and forbids markdown', () => {
 
 test('the fallback never dead-ends the visitor', () => {
   assert.ok(FALLBACK_REPLY.includes('Send Drawings'));
-  assert.ok(FALLBACK_REPLY.includes('hello@crmwizardai.com'));
+  assert.ok(FALLBACK_REPLY.includes('hello@theaiqs.com'));
+});
+
+test('the website and the portal chat share one set of facts', () => {
+  const facts = require('./productFacts');
+  assert.strictEqual(PRICING, facts.BOQ_PRICING, 'one price table, not two');
+  assert.ok(SYSTEM_PROMPT.includes(facts.TURNAROUND.text), 'the same turnaround as the portal');
+  assert.ok(/by 4pm UK time/.test(SYSTEM_PROMPT));
+  assert.ok(!/around 2 hours/.test(SYSTEM_PROMPT), 'the old turnaround is gone');
+  assert.ok(SYSTEM_PROMPT.includes('hello@theaiqs.com') && SYSTEM_PROMPT.includes('07446 901398'));
+  assert.ok(!/crmwizard/i.test(SYSTEM_PROMPT + FALLBACK_REPLY), 'no other company address');
+  assert.ok(/AI Trades Pilot/.test(SYSTEM_PROMPT));
 });
 
 test('the prompt covers work outside the UK and Ireland', () => {

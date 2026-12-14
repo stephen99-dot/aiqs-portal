@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useTheme } from '../context/ThemeContext';
+import { useLocation } from 'react-router-dom';
 import { apiFetch, getToken, resolveUrl } from '../utils/api';
 import { saveBlob, saveText } from '../native/saveFile';
 import StorageTab from '../components/admin/StorageTab';
+import ChatLearningTab from '../components/admin/ChatLearningTab';
 import { ClientsIcon, FileTextIcon, PoundIcon, ZapIcon, KeyIcon, CheckCircleIcon, XCircleIcon, XIcon, EditIcon, MailIcon, TrashIcon, AlertTriangleIcon, BookIcon, InboxIcon, UploadIcon, SearchIcon, CheckIcon, UserIcon, ClipboardIcon, CreditCardIcon, PaperclipIcon, BarChartIcon, InfoIcon, RefreshIcon } from '../components/Icons';
 
 const PLAN_OPTIONS = [
@@ -1269,8 +1271,11 @@ function MaxTab({ t }) {
 
 export default function AdminPage() {
   const { t } = useTheme();
-  const [tab, setTab] = useState('overview');
-  const tabs = [{ key: 'overview', label: 'Overview' }, { key: 'max', label: 'MAX' }, { key: 'clients', label: 'Clients' }, { key: 'submissions', label: 'Submissions' }, { key: 'onboarding', label: 'Onboarding' }, { key: 'feedback', label: 'Feedback' }, { key: 'costs', label: 'Costs' }, { key: 'rates', label: 'Rate Libraries' }, { key: 'playbooks', label: 'Playbooks' }, { key: 'logs', label: 'Activity Log' }, { key: 'storage', label: 'Storage' }, { key: 'settings', label: 'Settings' }];
+  // ?tab=… opens a tab directly (the bell's chat-learning notification links here).
+  const location = useLocation();
+  const [tab, setTab] = useState(() => new URLSearchParams(location.search).get('tab') || 'overview');
+  useEffect(() => { const q = new URLSearchParams(location.search).get('tab'); if (q) setTab(q); }, [location.search]);
+  const tabs = [{ key: 'overview', label: 'Overview' }, { key: 'max', label: 'MAX' }, { key: 'clients', label: 'Clients' }, { key: 'submissions', label: 'Submissions' }, { key: 'onboarding', label: 'Onboarding' }, { key: 'feedback', label: 'Feedback' }, { key: 'chat-learning', label: 'Chat learning' }, { key: 'costs', label: 'Costs' }, { key: 'rates', label: 'Rate Libraries' }, { key: 'playbooks', label: 'Playbooks' }, { key: 'logs', label: 'Activity Log' }, { key: 'storage', label: 'Storage' }, { key: 'settings', label: 'Settings' }];
 
   return (
     <div style={{ padding: '28px', maxWidth: 1440, margin: '0 auto' }}>
@@ -1287,6 +1292,7 @@ export default function AdminPage() {
       {tab === 'submissions' && <SubmissionsTab t={t} />}
       {tab === 'onboarding' && <OnboardingTab t={t} />}
       {tab === 'feedback' && <SurveyTab t={t} />}
+      {tab === 'chat-learning' && <ChatLearningTab t={t} />}
       {tab === 'costs' && <CostsTab t={t} />}
       {tab === 'rates' && <RatesTab t={t} />}
       {tab === 'playbooks' && <PlaybooksTab t={t} />}
