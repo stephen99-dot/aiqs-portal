@@ -345,7 +345,12 @@ export default function SubmissionsInboxPage() {
         const proj = await apiFetch(`/projects/${data.project_id}`);
         setLinkedProject(proj);
         loadEvents(selected.id);
-        setStatusMsg({ kind: 'ok', text: data.created ? 'Job created — ready to upload' : 'Linked to existing job' });
+        setStatusMsg({
+          kind: 'ok',
+          text: data.account_created
+            ? 'Portal account made for ' + data.customer_email + ' — job ready to upload'
+            : data.created ? 'Job created — ready to upload' : 'Linked to existing job',
+        });
       }
     } catch (err) {
       setError(err.message || 'Could not create job');
@@ -1115,42 +1120,34 @@ export default function SubmissionsInboxPage() {
                   )}
                 </div>
 
-                {selected.no_account ? (
-                  <div style={{
-                    padding: 16, borderRadius: 10,
-                    background: 'var(--bg-primary)', border: '1px dashed var(--border)',
-                    textAlign: 'center',
-                  }}>
-                    <p style={{ margin: '0 0 12px', fontSize: 13, color: 'var(--text-primary)', lineHeight: 1.5 }}>
-                      This enquiry came from the website, so{' '}
-                      <strong>{selected.user_name || selected.user_email}</strong> has no portal account to send documents to.
-                      Reply by email with the priced documents.
-                    </p>
-                    {selected.user_email && (
-                      <Button href={`mailto:${selected.user_email}?subject=${encodeURIComponent('Your drawings — ' + (selected.project_type || 'AI QS'))}`}>
-                        Reply by email
-                      </Button>
-                    )}
-                  </div>
-                ) : !selected.project_id ? (
+                {!selected.project_id ? (
                   <div style={{
                     padding: 16, borderRadius: 10,
                     background: 'var(--accent-glow)', border: '1px dashed var(--border-accent)',
                     textAlign: 'center',
                   }}>
-                    <p style={{ margin: '0 0 12px', fontSize: 13, color: 'var(--text-primary)', lineHeight: 1.5 }}>
-                      No job exists for this submission yet. Create one to send priced BOQs, drawings, or supplier quotes to{' '}
-                      <strong>{selected.user_name || selected.user_email}</strong>.
-                    </p>
+                    {selected.no_account ? (
+                      <p style={{ margin: '0 0 12px', fontSize: 13, color: 'var(--text-primary)', lineHeight: 1.5 }}>
+                        This enquiry came from the website. Creating the job makes a portal account for{' '}
+                        <strong>{selected.user_email}</strong> (or uses theirs, if they already have one) and puts the job in it.
+                      </p>
+                    ) : (
+                      <p style={{ margin: '0 0 12px', fontSize: 13, color: 'var(--text-primary)', lineHeight: 1.5 }}>
+                        No job exists for this submission yet. Create one to send priced BOQs, drawings, or supplier quotes to{' '}
+                        <strong>{selected.user_name || selected.user_email}</strong>.
+                      </p>
+                    )}
                     <Button
                       onClick={createJobFromSubmission}
                       disabled={creatingProject}
                       busyLabel="Creating job…"
                     >
-                      {creatingProject ? 'Creating job…' : 'Create job & start upload'}
+                      {creatingProject ? 'Creating job…' : (selected.no_account ? 'Create portal account & job' : 'Create job & start upload')}
                     </Button>
                     <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 8, fontStyle: 'italic' }}>
-                      The job will appear in the customer's portal immediately. Status: In progress.
+                      {selected.no_account
+                        ? 'Nothing is emailed yet. When you upload the priced documents, they get a "your job is ready" email (with a link to sign in and choose a password, if the account is new).'
+                        : 'The job will appear in the customer\'s portal immediately. Status: In progress.'}
                     </div>
                   </div>
                 ) : (

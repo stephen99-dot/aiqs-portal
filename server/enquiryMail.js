@@ -10,6 +10,10 @@
 // The job is also in the Submissions inbox, with the files kept on the
 // server; the email's button opens it there.
 //
+// emailCustomerThanks is the customer's side: "thank you, we've received your
+// drawings", sent to website senders and to portal customers who spent no
+// credit (the rest get creditNotifications' "Your job is in").
+//
 // Size: Gmail refuses a message over 25 MB, and attachments grow by a third
 // when encoded, so attachments are capped at ENQUIRY_ATTACH_LIMIT_MB (17 MB by
 // default) in all. Files past the cap are listed in the email as "too big to
@@ -155,6 +159,46 @@ async function emailOffice(job, files) {
   }
 }
 
+// The customer's "thank you, we've got your drawings" email, sent when a job
+// with drawings comes in. Replies go to the office address. Never throws.
+//   job: { name, email, projectType, siteAddress, source }   files: [{ name }]
+// Returns { ok, reason?, error? }.
+async function emailCustomerThanks(job, files) {
+  try {
+    if (!job || !job.email) return { ok: false, reason: 'NO_RECIPIENT' };
+    const mailer = require('./mailer');
+    const firstName = String(job.name || '').trim().split(/\s+/)[0] || 'there';
+    const received = ['Project type: ' + (job.projectType || '—')];
+    if (job.siteAddress) received.push('Site address: ' + job.siteAddress);
+    const names = (files || []).map(f => f.name).filter(Boolean);
+    if (names.length) received.push('Files (' + names.length + '):\n' + names.map(n => '• ' + n).join('\n'));
+    const inPortal = job.source === 'portal';
+
+    const result = await mailer.sendMail({
+      platform: true,
+      type: 'drawings_received',
+      to: job.email,
+      replyTo: officeAddress(),
+      subject: 'Thank you — we\'ve received your drawings',
+      heading: 'Thanks, ' + firstName + ' — we\'ve got your drawings',
+      paragraphs: [
+        'Thank you for sending your drawings to AI QS. Our QS team has them and is now pricing your job.',
+        'What we received:\n' + received.join('\n'),
+        inPortal
+          ? 'We\'ll email you as soon as your documents are ready in your portal.'
+          : 'We\'ll email you as soon as your Bill of Quantities is ready, usually within 24 hours.',
+        'Need to add anything, or have a question? Just reply to this email.',
+      ],
+      preserveLines: true,
+      ...(inPortal ? { ctaText: 'View your projects', ctaUrl: mailer.BASE_URL + '/dashboard' } : {}),
+    });
+    return result.ok ? { ok: true } : { ok: false, reason: result.reason, error: result.error };
+  } catch (err) {
+    console.error('[ThanksEmail] failed:', err.message);
+    return { ok: false, reason: 'SEND_FAILED', error: err.message };
+  }
+}
+
 // What goes in drawing_submissions.pipedream_status once the email has been
 // tried. The column keeps its old name; diskUsage.js treats 'ok' — and only
 // 'ok' — as "the drawings are safe somewhere else too", which is now true
@@ -170,6 +214,7 @@ function deliveryStatus(result) {
 
 module.exports = {
   emailOffice,
+  emailCustomerThanks,
   deliveryStatus,
   storedNames,
   safeName,

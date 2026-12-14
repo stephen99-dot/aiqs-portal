@@ -203,6 +203,22 @@ function emailOfficeInBackground(job, files, rowId) {
   })();
 }
 
+// The customer's "thank you, we've got your drawings" email, in the
+// background, with the outcome on the job's history.
+function thankCustomerInBackground(job, files, rowId) {
+  (async () => {
+    const result = await enquiryMail.emailCustomerThanks(job, files);
+    logEvent({
+      submission_id: rowId,
+      event_type: 'email',
+      detail: result.ok
+        ? 'Thank-you email sent to ' + job.email
+        : 'Thank-you email NOT sent to ' + job.email + ' (' + (result.reason || 'error') + ')',
+      actor: 'system',
+    });
+  })();
+}
+
 router.post('/', uploadFiles, async (req, res) => {
   // Clean up the temp upload files once the response is sent, regardless of
   // which branch below returns (validation, credit check, error, or success).
@@ -333,6 +349,12 @@ router.post('/', uploadFiles, async (req, res) => {
 
     if (emailInBackground) {
       emailOfficeInBackground({ ...job, rowId, credits: boqUnlimited ? null : creditsRemaining }, mailFiles(files), rowId);
+    }
+    // Customers who spent a credit were just sent "Your job is in" with their
+    // balance (notifyCreditSpent). Unlimited-plan customers spend none, so
+    // they get the thank-you instead of nothing.
+    if (boqUnlimited && !isAdmin) {
+      thankCustomerInBackground(job, mailFiles(files), rowId);
     }
 
     res.json({
@@ -836,33 +858,63 @@ router.get('/admin/:id/events', (req, res) => {
 // Admin: turn a submission into a project (so deliverables can be uploaded
 // against it). Idempotent — if the submission is already linked, returns the
 // existing project_id.
-router.post('/admin/:id/create-project', (req, res) => {
+router.post('/admin/:id/create-project', async (req, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Admin access required' });
   try {
     const sub = db.prepare('SELECT * FROM drawing_submissions WHERE id = ? OR submission_id = ?').get(req.params.id, req.params.id);
     if (!sub) return res.status(404).json({ error: 'Submission not found' });
 
-    // A website enquiry has no portal account behind it, so there is no
-    // customer portal for a job to appear in.
+    // Whose portal the job goes into: the submitter's — or, for a website
+    // enquiry (owned by the '__website_enquiries__' system user), the portal
+    // account with the sender's email, made now if there is none. The
+    // submission row itself stays with the system user, so it never counts
+    // against the customer's credits.
+    let customerId = sub.user_id;
+    let accountCreated = false;
+    let customerEmail = null;
     const owner = db.prepare('SELECT role FROM users WHERE id = ?').get(sub.user_id);
     if (owner && owner.role === 'system') {
-      return res.status(400).json({ error: 'This enquiry came from the website, so the sender has no portal account to send documents to. Reply to them by email instead.' });
+      customerEmail = String(sub.contact_email || '').trim().toLowerCase();
+      if (!customerEmail) {
+        return res.status(400).json({ error: 'This enquiry has no email address, so there is no one to make a portal account for.' });
+      }
+      let customer = db.prepare("SELECT id, suspended FROM users WHERE LOWER(email) = ? AND role != 'system'").get(customerEmail);
+      if (customer && customer.suspended) {
+        return res.status(400).json({ error: 'The portal account for ' + customerEmail + ' is suspended. Reinstate it on the Users page first.' });
+      }
+      if (!customer) {
+        customer = await require('./routes').createClientAccount({
+          email: customerEmail,
+          fullName: sub.contact_name,
+          company: sub.contact_company,
+          phone: sub.contact_phone,
+          via: 'from their website enquiry',
+        });
+        accountCreated = true;
+        logEvent({
+          submission_id: sub.id,
+          event_type: 'account',
+          detail: 'Portal account made for ' + customerEmail + ' — they get a sign-in link when the job is ready',
+          actor: req.user.email || req.user.id,
+        });
+      }
+      customerId = customer.id;
     }
 
     // If we're already linked, only reuse that project when its user_id still
-    // matches the submission's user. Otherwise the customer can never see the
+    // matches the customer's account. Otherwise the customer can never see the
     // deliverables — the project belongs to someone else's account. This guards
     // against stale links (e.g. project_id pasted in by hand via PATCH, or the
     // original customer's user_id changing). Re-create cleanly in that case.
     if (sub.project_id) {
       const existing = db.prepare('SELECT id, user_id FROM projects WHERE id = ?').get(sub.project_id);
-      if (existing && existing.user_id === sub.user_id) {
-        return res.json({ ok: true, project_id: sub.project_id, created: false });
+      if (existing && existing.user_id === customerId) {
+        return res.json({ ok: true, project_id: sub.project_id, created: false, account_created: false, customer_email: customerEmail });
       }
-      if (existing && existing.user_id !== sub.user_id) {
+      if (existing && existing.user_id !== customerId) {
         console.warn(
           '[Submissions] stale link: submission %s pointed at project %s owned by %s, but submission belongs to %s — re-creating',
-          sub.id, existing.id, existing.user_id, sub.user_id
+          sub.id, existing.id, existing.user_id, customerId
         );
       }
     }
@@ -881,7 +933,7 @@ router.post('/admin/:id/create-project', (req, res) => {
     db.prepare(`
       INSERT INTO projects (id, user_id, title, project_type, description, location, status, source)
       VALUES (?, ?, ?, ?, ?, ?, 'in_progress', 'submission')
-    `).run(projectId, sub.user_id, title, sub.project_type || 'Other', description, siteAddress || null);
+    `).run(projectId, customerId, title, sub.project_type || 'Other', description, siteAddress || null);
 
     db.prepare('UPDATE drawing_submissions SET project_id = ? WHERE id = ?').run(projectId, sub.id);
 
@@ -893,7 +945,7 @@ router.post('/admin/:id/create-project', (req, res) => {
     });
     markStarted(sub.id, req.user.email || req.user.id, 'job created in the portal');
 
-    res.json({ ok: true, project_id: projectId, created: true });
+    res.json({ ok: true, project_id: projectId, created: true, account_created: accountCreated, customer_email: customerEmail });
   } catch (err) {
     console.error('[Submissions] create-project error:', err);
     res.status(500).json({ error: 'Failed to create project: ' + err.message });
@@ -1050,6 +1102,7 @@ module.exports.saveFilesLocally = saveFilesLocally;
 module.exports.cleanupUploads = cleanupUploads;
 module.exports.mailFiles = mailFiles;
 module.exports.emailOfficeInBackground = emailOfficeInBackground;
+module.exports.thankCustomerInBackground = thankCustomerInBackground;
 module.exports.MAX_FILES = MAX_FILES;
 module.exports.MAX_FILE_MB = MAX_FILE_MB;
 module.exports.OVERSIZE_EMAIL = OVERSIZE_EMAIL;
