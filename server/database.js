@@ -848,6 +848,18 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_max_payment_open ON max_payment_issues(resolved_at, user_id);
 
+  -- "Come back on MAX" (server/maxWinback.js): one row per email address the
+  -- one-off invitation went to ('sent') or was decided against ('skipped'),
+  -- so nobody hears twice, however many Stripe customers they have.
+  CREATE TABLE IF NOT EXISTS max_winback (
+    email TEXT PRIMARY KEY,
+    status TEXT NOT NULL,
+    reason TEXT,
+    customer_ids TEXT,
+    subscription_ids TEXT,
+    at TEXT NOT NULL
+  );
+
   -- Connect your email (server/emailConnection.js): a builder's own Gmail or
   -- Outlook mailbox, used instead of the shared SMTP account for the mail they
   -- send to their clients. One per builder. Tokens are sealed (AES-256-GCM).

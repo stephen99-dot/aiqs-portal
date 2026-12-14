@@ -868,6 +868,8 @@ function startCatchUp() {
 
 module.exports.catchUpFailedPayments = catchUpFailedPayments;
 module.exports.startCatchUp = startCatchUp;
+// The old AI QS plans' prices (maxWinback.js invites those who lost one).
+module.exports.PRICE_TO_PLAN = PRICE_TO_PLAN;
 
 // The buyer's purchase confirmation, also sent for packs bought in the iPhone
 // app (appleIap.js).
