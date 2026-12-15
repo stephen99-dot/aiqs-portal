@@ -534,6 +534,12 @@ router.post('/auth/register', async (req, res) => {
     if (!countryInput || countryInput.country !== 'ZA') seedDefaultRates(id);
     // 150 message credits, plus 1 free BOQ credit unless they bought a pack first.
     grantSignupCredits({ id, email: email.toLowerCase(), role });
+    // Came through someone's referral link: link the two before any pack
+    // bought ahead of the account is claimed, so that purchase counts.
+    if (req.body.referral_code) {
+      try { require('./referrals').attach({ userId: id, code: req.body.referral_code, source: req.body.referral_source === 'app' ? 'app' : 'register' }); }
+      catch (e) { console.warn('[signup] referral not attached:', e.message); }
+    }
 
     // If they paid for a BOQ pack before creating their account, grant it now.
     claimPendingCredits({ id, email: email.toLowerCase(), full_name: fullName });
@@ -1286,13 +1292,15 @@ router.get('/admin/users', authMiddleware, adminMiddleware, (req, res) => {
 // choose a password. Default rates and signup credits (messages, no free BOQ
 // — the job being delivered is their free one) as for any new account. No
 // email is sent here. Returns the users row.
-async function createClientAccount({ email, fullName, company, phone, via }) {
+// With `password` (the affiliate application form) the account is theirs to
+// sign in to straight away; without it they choose one from the email.
+async function createClientAccount({ email, fullName, company, phone, via, password }) {
   const addr = String(email || '').trim().toLowerCase();
   const id = uuidv4();
-  const passwordHash = await bcrypt.hash(crypto.randomBytes(24).toString('hex'), 12);
+  const passwordHash = await bcrypt.hash(password || crypto.randomBytes(24).toString('hex'), 12);
   const name = String(fullName || '').trim() || addr.split('@')[0];
-  db.prepare("INSERT INTO users (id, email, password_hash, full_name, company, phone, role, plan, monthly_quota, monthly_boq_quota, force_password_change) VALUES (?, ?, ?, ?, ?, ?, 'client', 'starter', 0, 0, 1)")
-    .run(id, addr, passwordHash, name, company || null, phone || null);
+  db.prepare("INSERT INTO users (id, email, password_hash, full_name, company, phone, role, plan, monthly_quota, monthly_boq_quota, force_password_change) VALUES (?, ?, ?, ?, ?, ?, 'client', 'starter', 0, 0, ?)")
+    .run(id, addr, passwordHash, name, company || null, phone || null, password ? 0 : 1);
   seedDefaultRates(id);
   grantSignupCredits({ id, email: addr, role: 'client' }, { freeBoq: false });
   logActivity({ event_type: 'signup', title: name + ' — account made ' + (via || 'by the office'), detail: company ? company + ' — ' + addr : addr, user_id: id, user_name: name, user_email: addr });

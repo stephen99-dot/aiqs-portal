@@ -1172,6 +1172,9 @@ const migrations = [
   { column: 'contact_email', table: 'drawing_submissions', sql: "ALTER TABLE drawing_submissions ADD COLUMN contact_email TEXT" },
   { column: 'contact_phone', table: 'drawing_submissions', sql: "ALTER TABLE drawing_submissions ADD COLUMN contact_phone TEXT" },
   { column: 'contact_company', table: 'drawing_submissions', sql: "ALTER TABLE drawing_submissions ADD COLUMN contact_company TEXT" },
+  // A website enquiry sent from someone's referral link (?ref=CODE): linked
+  // to the referrer when the office makes the sender's account (referrals.js).
+  { column: 'referral_code', table: 'drawing_submissions', sql: "ALTER TABLE drawing_submissions ADD COLUMN referral_code TEXT" },
   { column: 'terms_accepted_at', table: 'projects', sql: "ALTER TABLE projects ADD COLUMN terms_accepted_at DATETIME" },
   { column: 'terms_version', table: 'projects', sql: "ALTER TABLE projects ADD COLUMN terms_version TEXT" },
   // Wave 6 Stage 2: accumulated slip (working days) used by the schedule

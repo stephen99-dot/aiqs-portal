@@ -139,6 +139,10 @@ app.use('/api/public/quotes', quotePublicRoutes);
 // The website's MAX buttons and the page after checkout (billingRoutes.js).
 // Mounted before the site chat, whose rate limit covers all of /api/public.
 app.use('/api/public/max', require('./billingRoutes').publicRouter);
+// Referral links (/r/CODE) and the affiliate application, plus the signed-in
+// referral and affiliate pages and the admin tab (referrals.js).
+app.use('/api/public', require('./referralRoutes').publicRouter);
+app.use('/api/referrals', authMiddleware, require('./referralRoutes').router);
 // The chat widget on the marketing site (theaiqs.co.uk). Unauthenticated by
 // design — a stranger asking a question before they sign up — and rate-limited
 // per IP inside the router.
@@ -241,6 +245,9 @@ require('./rateChanges').start();
 // Credit top-up drip — chase zero-balance accounts on day 2/4/6/8/10 after
 // running out, then one final sign-off on day 12. Stops itself on top-up.
 require('./creditNotifications').start();
+// Referral rewards whose holding period is over: free jobs land, commission
+// becomes payable (every 6 hours).
+require('./referrals').start();
 // Trustpilot reviews — read the public profile shortly after boot and every
 // few hours, so the sign-in page shows the real reviews and keeps up.
 require('./trustpilotReviews').start();

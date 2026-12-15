@@ -1,0 +1,362 @@
+// Referrals and affiliates: a link brings a friend in once, the referrer earns
+// free jobs (or, as an approved affiliate, commission) on what the friend pays,
+// held first and voided by a refund, and the sign-up, claim, website-enquiry,
+// Stripe and App Store paths all reach the same engine.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'aiqs-referrals-'));
+process.env.AIQS_DATA_DIR = TMP;
+process.env.JWT_SECRET = 'test-secret';
+process.env.NODE_ENV = 'test';
+process.env.STRIPE_SECRET_KEY = 'sk_test_fake';
+delete process.env.STRIPE_WEBHOOK_SECRET;
+delete process.env.STRIPE_CONNECT_WEBHOOK_SECRET;
+
+const db = require('./database');
+require('./routes');
+const express = require('express');
+const { generateToken, authMiddleware } = require('./auth');
+const referrals = require('./referrals');
+
+const app = express();
+app.post('/api/stripe/webhook', express.raw({ type: '*/*' }), require('./stripe-webhook'));
+app.use(express.json());
+app.use('/api/public', require('./referralRoutes').publicRouter);
+app.use('/api/referrals', authMiddleware, require('./referralRoutes').router);
+app.use('/api/submissions', authMiddleware, require('./submissionRoutes'));
+app.use('/api', require('./routes'));
+const server = app.listen(0);
+const BASE = 'http://127.0.0.1:' + server.address().port;
+test.after(() => server.close());
+
+let n = 0;
+function makeUser({ name = 'Test User', email, company = null, phone = null, role = 'client', createdAt = null } = {}) {
+  n += 1;
+  const id = 'u-' + n + '-' + Math.random().toString(36).slice(2, 8);
+  db.prepare("INSERT INTO users (id, email, password_hash, full_name, company, phone, role, free_credits, bonus_docs) VALUES (?, ?, 'x', ?, ?, ?, ?, 0, 0)")
+    .run(id, email || ('user' + n + '@example' + n + '.test'), name, company, phone, role);
+  if (createdAt) db.prepare('UPDATE users SET created_at = ? WHERE id = ?').run(createdAt, id);
+  return db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+}
+const user = (id) => db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+const rewardsOf = (id) => db.prepare('SELECT * FROM referral_rewards WHERE referrer_id = ? ORDER BY created_at, rowid').all(id);
+const later = (days) => new Date(Date.now() + days * 86400000).toISOString();
+async function call(method, url, body, token) {
+  const r = await fetch(BASE + url, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  return { status: r.status, body: await r.json().catch(() => null) };
+}
+
+test('codes: one per account, looked up by first name only, visits counted', () => {
+  const dave = makeUser({ name: 'Dave Smith', company: 'Smith Build' });
+  const code = referrals.codeFor(dave.id);
+  assert.match(code, /^[A-Z0-9]{4,}$/);
+  assert.strictEqual(referrals.codeFor(dave.id), code, 'the same code every time');
+  const out = referrals.lookup(code.toLowerCase());
+  assert.deepStrictEqual(out, { valid: true, code, name: 'Dave', company: 'Smith Build' });
+  assert.strictEqual(referrals.lookup('NOPE123').valid, false);
+  referrals.recordVisit(code); referrals.recordVisit(code);
+  assert.strictEqual(referrals.summaryFor(dave.id).visits, 2);
+  assert.ok(referrals.linkFor(code).endsWith('/r/' + code));
+});
+
+test('attach: refuses self, gmail variants, repeats, old accounts and paying customers', () => {
+  const ref = makeUser({ name: 'Rita Ref', email: 'rita.ref@gmail.com' });
+  const code = referrals.codeFor(ref.id);
+  assert.strictEqual(referrals.attach({ userId: ref.id, code, source: 'register' }).reason, 'self');
+  const alias = makeUser({ email: 'ritaref+test@googlemail.com' });
+  assert.strictEqual(referrals.attach({ userId: alias.id, code, source: 'register' }).reason, 'self');
+
+  const friend = makeUser({ name: 'Fred Friend' });
+  const ok = referrals.attach({ userId: friend.id, code, source: 'register' });
+  assert.ok(ok.ok);
+  assert.strictEqual(ok.referral.reward_type, 'jobs');
+  assert.strictEqual(ok.referral.status, 'active');
+  assert.strictEqual(referrals.attach({ userId: friend.id, code, source: 'claim' }).reason, 'already_referred');
+  // Fred cannot now refer Rita back.
+  assert.strictEqual(referrals.attach({ userId: ref.id, code: referrals.codeFor(friend.id), source: 'claim' }).reason, 'circular');
+
+  const old = makeUser({ createdAt: '2020-01-01 10:00:00' });
+  assert.strictEqual(referrals.attach({ userId: old.id, code, source: 'claim' }).reason, 'too_late');
+  const payer = makeUser();
+  db.prepare("INSERT INTO usage_log (id, user_id, action, detail) VALUES ('ul_t1', ?, 'doc_paid', 'Stripe checkout cs_x')").run(payer.id);
+  assert.strictEqual(referrals.attach({ userId: payer.id, code, source: 'claim' }).reason, 'already_customer');
+  assert.strictEqual(referrals.attach({ userId: makeUser().id, code: '!!', source: 'claim' }).reason, 'no_code');
+});
+
+test('attach: same company domain or phone is flagged for review, not refused', () => {
+  const boss = makeUser({ email: 'boss@acmebuild.co.uk', phone: '07700 900123' });
+  const mate = makeUser({ email: 'mate@acmebuild.co.uk' });
+  const r = referrals.attach({ userId: mate.id, code: referrals.codeFor(boss.id), source: 'register' });
+  assert.ok(r.ok);
+  assert.strictEqual(r.referral.status, 'flagged');
+  assert.match(r.referral.flag_reason, /same company email domain/);
+  const phoneMate = makeUser({ email: 'other@elsewhere.test', phone: '+44 7700 900123' });
+  const r2 = referrals.attach({ userId: phoneMate.id, code: referrals.codeFor(boss.id), source: 'register' });
+  assert.match(r2.referral.flag_reason, /same phone/);
+  // A reward on a flagged referral waits for the admin.
+  referrals.recordPayment({ userId: mate.id, ref: 'stripe:cs:flag1', kind: 'pack', credits: 5, amountPence: 34900, currency: 'gbp', source: 'stripe' });
+  const [rw] = rewardsOf(boss.id);
+  assert.strictEqual(rw.status, 'review');
+  assert.ok(referrals.decideReferral(r.referral.id, 'clear', 'admin').ok);
+  assert.strictEqual(db.prepare('SELECT status FROM referral_rewards WHERE id = ?').get(rw.id).status, 'held');
+});
+
+test('jobs: a single BoQ earns nothing, the first pack earns once, held then landed', () => {
+  const ref = makeUser({ name: 'Paula Pack' });
+  const friend = makeUser({ name: 'Sam Builder' });
+  referrals.attach({ userId: friend.id, code: referrals.codeFor(ref.id), source: 'register' });
+
+  referrals.recordPayment({ userId: friend.id, ref: 'stripe:cs:single', kind: 'pack', credits: 1, amountPence: 15000, currency: 'gbp', source: 'stripe' });
+  assert.strictEqual(rewardsOf(ref.id).length, 0, 'single BoQ: nothing');
+
+  const first = referrals.recordPayment({ userId: friend.id, ref: 'stripe:cs:ten', kind: 'pack', credits: 10, amountPence: 58000, currency: 'gbp', source: 'stripe' });
+  assert.ok(first.recorded);
+  assert.strictEqual(first.reward.jobs, 2);
+  assert.strictEqual(first.reward.status, 'held');
+  assert.strictEqual(referrals.recordPayment({ userId: friend.id, ref: 'stripe:cs:ten', kind: 'pack', credits: 10, amountPence: 58000, source: 'stripe' }).recorded, false, 'a repeat webhook counts once');
+  referrals.recordPayment({ userId: friend.id, ref: 'stripe:cs:twenty', kind: 'pack', credits: 20, amountPence: 98000, currency: 'gbp', source: 'stripe' });
+  assert.strictEqual(rewardsOf(ref.id).length, 1, 'only the first qualifying purchase earns');
+
+  referrals.release();
+  assert.strictEqual(user(ref.id).bonus_docs, 0, 'still held');
+  referrals.release({ now: later(15) });
+  assert.strictEqual(user(ref.id).bonus_docs, 2);
+  assert.strictEqual(rewardsOf(ref.id)[0].status, 'granted');
+  referrals.release({ now: later(16) });
+  assert.strictEqual(user(ref.id).bonus_docs, 2, 'lands once');
+
+  const s = referrals.summaryFor(ref.id);
+  assert.strictEqual(s.joined, 1);
+  assert.strictEqual(s.paying, 1);
+  assert.strictEqual(s.jobs_earned, 2);
+  assert.strictEqual(s.people[0].name, 'Sam B.');
+  assert.strictEqual(s.people[0].state, 'earned');
+});
+
+test('jobs: monthly MAX earns after the 2nd payment, yearly at once; a free trial is not a payment', () => {
+  const ref = makeUser();
+  const monthly = makeUser();
+  referrals.attach({ userId: monthly.id, code: referrals.codeFor(ref.id), source: 'register' });
+  assert.strictEqual(referrals.recordPayment({ userId: monthly.id, ref: 'stripe:inv:trial', kind: 'subscription', plan: 'max', interval: 'month', amountPence: 0, source: 'stripe' }).recorded, false);
+  referrals.recordPayment({ userId: monthly.id, ref: 'stripe:inv:m1', kind: 'subscription', plan: 'max', interval: 'month', amountPence: 5900, currency: 'gbp', source: 'stripe' });
+  assert.strictEqual(rewardsOf(ref.id).length, 0);
+  referrals.recordPayment({ userId: monthly.id, ref: 'stripe:inv:m2', kind: 'subscription', plan: 'max', interval: 'month', amountPence: 5900, currency: 'gbp', source: 'stripe' });
+  assert.strictEqual(rewardsOf(ref.id).length, 1);
+  assert.strictEqual(rewardsOf(ref.id)[0].jobs, 1);
+
+  const ref2 = makeUser();
+  const yearly = makeUser();
+  referrals.attach({ userId: yearly.id, code: referrals.codeFor(ref2.id), source: 'register' });
+  referrals.recordPayment({ userId: yearly.id, ref: 'stripe:inv:y1', kind: 'subscription', plan: 'max_visualiser', interval: 'year', amountPence: 79000, currency: 'gbp', source: 'stripe' });
+  assert.strictEqual(rewardsOf(ref2.id)[0].jobs, 3);
+});
+
+test('refunds: a held reward is voided; landed jobs go to the admin', () => {
+  const ref = makeUser();
+  const friend = makeUser();
+  referrals.attach({ userId: friend.id, code: referrals.codeFor(ref.id), source: 'register' });
+  referrals.recordPayment({ userId: friend.id, ref: 'stripe:cs:r1', refundRef: 'pi_r1', kind: 'pack', credits: 5, amountPence: 34900, currency: 'gbp', source: 'stripe' });
+  const out = referrals.voidPayment({ refundRef: 'pi_r1' });
+  assert.strictEqual(out.voided, 1);
+  assert.strictEqual(rewardsOf(ref.id)[0].status, 'void');
+  referrals.release({ now: later(30) });
+  assert.strictEqual(user(ref.id).bonus_docs, 0);
+  // The voided reward does not block the next qualifying purchase.
+  referrals.recordPayment({ userId: friend.id, ref: 'stripe:cs:r2', refundRef: 'pi_r2', kind: 'pack', credits: 5, amountPence: 34900, currency: 'gbp', source: 'stripe' });
+  referrals.release({ now: later(30) });
+  assert.strictEqual(user(ref.id).bonus_docs, 1);
+  const late = referrals.voidPayment({ refundRef: 'pi_r2' });
+  assert.strictEqual(late.review, 1);
+  assert.strictEqual(user(ref.id).bonus_docs, 1, 'landed jobs are not taken back automatically');
+});
+
+test('jobs: over the monthly cap goes to review', () => {
+  referrals.writeSetting('ref_jobs_monthly_cap', 3, 'admin');
+  try {
+    const ref = makeUser();
+    for (let i = 0; i < 2; i++) {
+      const f = makeUser();
+      referrals.attach({ userId: f.id, code: referrals.codeFor(ref.id), source: 'register' });
+      referrals.recordPayment({ userId: f.id, ref: 'stripe:cs:cap' + i, kind: 'pack', credits: 10, amountPence: 58000, currency: 'gbp', source: 'stripe' });
+    }
+    const rows = rewardsOf(ref.id);
+    assert.deepStrictEqual(rows.map((r) => r.status), ['held', 'review']);
+    assert.match(rows[1].review_reason, /monthly limit/);
+    assert.ok(referrals.decideReward(rows[1].id, 'void', 'admin').ok);
+  } finally {
+    db.prepare("DELETE FROM app_settings WHERE key = 'ref_jobs_monthly_cap'").run();
+  }
+});
+
+test('affiliates: apply, approve, earn 20% for 12 months, clawback after payout', async () => {
+  const aff = makeUser({ name: 'Alice Affiliate', email: 'alice@promo.test' });
+  assert.strictEqual(referrals.apply(aff.id, { website: 'https://promo.test', terms: false }).ok, false, 'terms needed');
+  assert.strictEqual(referrals.apply(aff.id, { website: 'https://promo.test', audience: 'roofers', terms: true }).status, 'pending');
+  // Pending: a friend joining now still earns jobs, not cash.
+  const early = makeUser();
+  referrals.attach({ userId: early.id, code: referrals.codeFor(aff.id), source: 'register' });
+  assert.strictEqual(db.prepare('SELECT reward_type FROM referrals WHERE referred_id = ?').get(early.id).reward_type, 'jobs');
+
+  assert.strictEqual(referrals.review(aff.id, 'approve', 'admin').status, 'approved');
+  const friend = makeUser();
+  referrals.attach({ userId: friend.id, code: referrals.codeFor(aff.id), source: 'register' });
+  const p1 = referrals.recordPayment({ userId: friend.id, ref: 'stripe:cs:a1', refundRef: 'pi_a1', kind: 'pack', credits: 5, amountPence: 34900, currency: 'gbp', source: 'stripe' });
+  assert.strictEqual(p1.reward.type, 'cash');
+  assert.strictEqual(p1.reward.amount_pence, 6980);
+  // Every payment earns, not just the first.
+  referrals.recordPayment({ userId: friend.id, ref: 'stripe:inv:a2', kind: 'subscription', plan: 'max', interval: 'month', amountPence: 5900, currency: 'gbp', source: 'stripe' });
+  // An App Store sale is worked on the GBP list price less the store's cut.
+  const p3 = referrals.recordPayment({ userId: friend.id, ref: 'apple:tx3', kind: 'subscription', plan: 'max', interval: 'month', amountPence: 699, currency: 'USD', source: 'apple' });
+  assert.strictEqual(p3.reward.amount_pence, Math.round(Math.round(5900 * 0.85) * 0.2));
+  assert.deepStrictEqual(referrals.balances(aff.id), { held: 6980 + 1180 + 1003, payable: 0, paid: 0 });
+
+  // A payment more than 12 months after the referral earns nothing.
+  const p4 = referrals.recordPayment({ userId: friend.id, ref: 'stripe:inv:late', kind: 'subscription', plan: 'max', interval: 'month', amountPence: 5900, currency: 'gbp', source: 'stripe', paidAt: later(400) });
+  assert.ok(p4.recorded);
+  assert.strictEqual(p4.reward, null);
+
+  referrals.release({ now: later(31) });
+  assert.strictEqual(referrals.balances(aff.id).payable, 9163);
+  // Pretend the first commission was paid out, then the pack is refunded in part.
+  db.prepare("UPDATE referral_rewards SET status = 'paid' WHERE referrer_id = ? AND payment_ref = 'stripe:cs:a1'").run(aff.id);
+  const out = referrals.voidPayment({ refundRef: 'pi_a1' }, { refundedPence: 17450 });
+  assert.strictEqual(out.clawed, 1);
+  const claw = rewardsOf(aff.id).find((r) => r.amount_pence < 0);
+  assert.strictEqual(claw.amount_pence, -3490);
+  assert.strictEqual(claw.status, 'payable');
+
+  // A per-affiliate rate overrides the default.
+  assert.strictEqual(referrals.setCommission(aff.id, 25).commission_pct, 25);
+  assert.strictEqual(referrals.affiliateSummary(aff.id).commission_pct, 25);
+});
+
+test('payouts: refused on live keys, below the minimum, or without Stripe', async () => {
+  const aff = makeUser({ email: 'payme@promo.test' });
+  referrals.apply(aff.id, { terms: true });
+  referrals.review(aff.id, 'approve', 'admin');
+  let out = await referrals.payout(aff.id, 'admin');
+  assert.match(out.error, /connecting Stripe/);
+  db.prepare("UPDATE affiliates SET stripe_account_id = 'acct_test', stripe_ready = 1 WHERE user_id = ?").run(aff.id);
+  out = await referrals.payout(aff.id, 'admin');
+  assert.match(out.error, /minimum payout/);
+  const before = process.env.STRIPE_SECRET_KEY;
+  process.env.STRIPE_SECRET_KEY = 'sk_live_fake';
+  try {
+    out = await referrals.payout(aff.id, 'admin');
+    assert.strictEqual(out.code, 'LIVE_BLOCKED');
+    const link = await referrals.connectLink(aff.id);
+    assert.strictEqual(link.code, 'LIVE_BLOCKED');
+  } finally { process.env.STRIPE_SECRET_KEY = before; }
+});
+
+test('HTTP: register with a code, the landing lookup, claim and the referral page', async () => {
+  const ref = makeUser({ name: 'Harry Host' });
+  const code = referrals.codeFor(ref.id);
+  const look = await call('GET', '/api/public/referrals/' + code);
+  assert.strictEqual(look.body.name, 'Harry');
+
+  const reg = await call('POST', '/api/auth/register', { email: 'newbie@freshco.test', password: 'password123', fullName: 'New Bie', company: 'Fresh Co', referral_code: code });
+  assert.strictEqual(reg.status, 201);
+  const row = db.prepare('SELECT * FROM referrals WHERE referred_id = ?').get(reg.body.user.id);
+  assert.strictEqual(row.referrer_id, ref.id);
+  assert.strictEqual(row.source, 'register');
+  // Their free first BoQ is still there.
+  assert.strictEqual(require('./boqCredits').getBoqBalance(reg.body.user.id).total, 1);
+
+  const google = makeUser({ name: 'Gina Google' });
+  const tok = generateToken(google);
+  const claim = await call('POST', '/api/referrals/claim', { code, source: 'google' }, tok);
+  assert.strictEqual(claim.status, 200);
+  assert.strictEqual(claim.body.name, 'Harry');
+  const again = await call('POST', '/api/referrals/claim', { code }, tok);
+  assert.strictEqual(again.status, 409);
+  assert.match(again.body.error, /already has a referral code/);
+
+  const me = await call('GET', '/api/referrals/me', null, generateToken(ref));
+  assert.strictEqual(me.body.code, code);
+  assert.strictEqual(me.body.joined, 2);
+  assert.ok(Array.isArray(me.body.rewards) && me.body.rewards.length === 7);
+  assert.strictEqual(me.body.affiliate.status, 'none');
+
+  const notAdmin = await call('GET', '/api/referrals/admin', null, generateToken(ref));
+  assert.strictEqual(notAdmin.status, 403);
+});
+
+test('HTTP: public affiliate application makes an account with no free BoQ and signs them in', async () => {
+  const r = await call('POST', '/api/public/affiliates/apply', { fullName: 'Pat Promoter', email: 'pat@promoter.test', password: 'password123', website: 'https://pat.test', audience: 'builders on TikTok', how_promote: 'videos', terms: true });
+  assert.strictEqual(r.status, 201);
+  assert.ok(r.body.token);
+  assert.strictEqual(r.body.status, 'pending');
+  const u = db.prepare("SELECT * FROM users WHERE email = 'pat@promoter.test'").get();
+  assert.strictEqual(u.force_password_change, 0);
+  assert.strictEqual(require('./boqCredits').getBoqBalance(u.id).total, 0);
+  assert.strictEqual(referrals.affiliateRow(u.id).status, 'pending');
+  const dup = await call('POST', '/api/public/affiliates/apply', { fullName: 'Pat', email: 'pat@promoter.test', password: 'password123', terms: true });
+  assert.strictEqual(dup.status, 409);
+
+  const adminUser = makeUser({ role: 'admin', email: 'boss@aiqs.test' });
+  const adminTok = generateToken(adminUser);
+  const ov = await call('GET', '/api/referrals/admin', null, adminTok);
+  assert.strictEqual(ov.status, 200);
+  assert.ok(ov.body.affiliates.some((a) => a.user_id === u.id && a.status === 'pending'));
+  const ok = await call('POST', '/api/referrals/admin/affiliates/' + u.id, { decision: 'approve' }, adminTok);
+  assert.strictEqual(ok.body.status, 'approved');
+  const set = await call('PUT', '/api/referrals/admin/settings', { ref_jobs_pack5: 2, bogus: 9 }, adminTok);
+  assert.strictEqual(set.body.saved.ref_jobs_pack5, 2);
+  assert.strictEqual(referrals.setting('ref_jobs_pack5'), 2);
+  db.prepare("DELETE FROM app_settings WHERE key = 'ref_jobs_pack5'").run();
+});
+
+test('website enquiry: the ref travels to the account the office makes', async () => {
+  require('./enquiryRoutes'); // makes the website system user
+  const ref = makeUser({ name: 'Wendy Web' });
+  const code = referrals.codeFor(ref.id);
+  const subId = 'sub-ref-' + Date.now();
+  db.prepare(`INSERT INTO drawing_submissions (id, user_id, submission_id, project_type, message, file_count, file_names, contact_name, contact_email, source, referral_code)
+    VALUES (?, '__website_enquiries__', ?, 'Extension', 'A rear extension please', 1, '[]', 'Eddie Enquirer', 'eddie@enquiry.test', 'website', ?)`).run(subId, subId, code);
+  const adminUser = makeUser({ role: 'admin', email: 'office@aiqs.test' });
+  const r = await call('POST', '/api/submissions/admin/' + subId + '/create-project', {}, generateToken(adminUser));
+  assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+  assert.strictEqual(r.body.account_created, true);
+  const eddie = db.prepare("SELECT id FROM users WHERE email = 'eddie@enquiry.test'").get();
+  const row = db.prepare('SELECT * FROM referrals WHERE referred_id = ?').get(eddie.id);
+  assert.strictEqual(row.referrer_id, ref.id);
+  assert.strictEqual(row.source, 'website');
+});
+
+test('Stripe webhook: a pack checkout counts for the referrer, a refund voids it', async () => {
+  const ref = makeUser();
+  const friend = makeUser({ email: 'buyer@stripe.test' });
+  referrals.attach({ userId: friend.id, code: referrals.codeFor(ref.id), source: 'register' });
+  const post = (event) => fetch(BASE + '/api/stripe/webhook', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(event) });
+  await post({ type: 'checkout.session.completed', data: { object: { id: 'cs_test_ref1', mode: 'payment', payment_status: 'paid', amount_total: 98000, currency: 'gbp', client_reference_id: friend.id, customer_email: 'buyer@stripe.test', payment_intent: 'pi_test_ref1' } } });
+  assert.strictEqual(user(friend.id).free_credits, 20);
+  const [rw] = rewardsOf(ref.id);
+  assert.strictEqual(rw.jobs, 4);
+  assert.strictEqual(rw.status, 'held');
+  await post({ type: 'charge.refunded', data: { object: { id: 'ch_1', payment_intent: 'pi_test_ref1', amount: 98000, amount_refunded: 98000, refunded: true } } });
+  assert.strictEqual(rewardsOf(ref.id)[0].status, 'void');
+});
+
+test('App Store: a paid pack counts, a sandbox one does not', () => {
+  const apple = require('./appleIap');
+  const ref = makeUser();
+  const friend = makeUser();
+  referrals.attach({ userId: friend.id, code: referrals.codeFor(ref.id), source: 'app' });
+  const p = { id: 'uk.co.theaiqs.portal.boq5', kind: 'credits', credits: 5, name: '5 BOQ credits' };
+  apple.grantCredits({ transactionId: 'sbx1', originalTransactionId: 'sbx1', environment: 'Sandbox', price: 349000, currency: 'GBP', purchaseDate: Date.now() }, friend, p, 'test');
+  assert.strictEqual(rewardsOf(ref.id).length, 0);
+  apple.grantCredits({ transactionId: 'prod1', originalTransactionId: 'prod1', environment: 'Production', price: 349000, currency: 'GBP', purchaseDate: Date.now() }, friend, p, 'test');
+  const [rw] = rewardsOf(ref.id);
+  assert.strictEqual(rw.jobs, 1);
+  apple.refundCredits({ transactionId: 'prod1', revocationDate: Date.now() });
+  assert.strictEqual(rewardsOf(ref.id)[0].status, 'void');
+});

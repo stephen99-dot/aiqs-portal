@@ -271,6 +271,24 @@ module.exports = async function stripeWebhook(req, res) {
         break;
       }
 
+      // A refund (full or part) or a dispute: referral rewards the payment
+      // earned are voided or reduced (referrals.js). Credits and plans are
+      // left to the existing flows and the admin.
+      case 'charge.refunded': {
+        const charge = event.data.object;
+        await require('./referrals').quietly('refund', () => require('./referrals').stripeRefund(charge, require('stripe')(STRIPE_SECRET), 'refunded'));
+        break;
+      }
+      case 'charge.dispute.created': {
+        const dispute = event.data.object;
+        const stripe = require('stripe')(STRIPE_SECRET);
+        await require('./referrals').quietly('dispute', async () => {
+          const charge = typeof dispute.charge === 'string' ? await stripe.charges.retrieve(dispute.charge) : dispute.charge;
+          return require('./referrals').stripeRefund(charge, stripe, 'disputed');
+        });
+        break;
+      }
+
       // One-time payment completed (PAYG)
       case 'payment_intent.succeeded': {
         console.log('[Stripe] Payment intent succeeded:', event.data.object.id);
@@ -379,6 +397,16 @@ async function handleCheckoutComplete(session, stripeSecret) {
         }
         maxEmails.sendStarted({ user, sub: maxSub });
         maxNotices.started({ user, sub: maxSub, source: 'website' });
+        // Paid at checkout (no trial): count it for a referral now, keyed on
+        // the invoice so invoice.paid does not count it again.
+        if (session.invoice && session.amount_total > 0) {
+          const referrals = require('./referrals');
+          referrals.quietly('MAX checkout', () => referrals.recordPayment({
+            userId: user.id, ref: 'stripe:inv:' + (typeof session.invoice === 'string' ? session.invoice : session.invoice.id),
+            refundRef: session.payment_intent || null, kind: 'subscription', plan: maxSub.plan, interval: maxSub.interval,
+            amountPence: session.amount_total, currency: session.currency, source: 'stripe',
+          }));
+        }
       } else {
         // Bought on the website with an email that has no account. The
         // subscription waits at Stripe under that email and attaches when an
@@ -565,6 +593,13 @@ function grantPackCredits(session, customerEmail) {
   db.prepare('UPDATE users SET free_credits = COALESCE(free_credits, 0) + ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
     .run(credits, user.id);
   console.log(`[Stripe] Granted ${credits} BOQ credit(s) to ${user.email} (£${(session.amount_total / 100).toFixed(2)}, session ${session.id})`);
+  {
+    const referrals = require('./referrals');
+    referrals.quietly('pack', () => referrals.recordPayment({
+      userId: user.id, ref: 'stripe:cs:' + session.id, refundRef: session.payment_intent || null,
+      kind: 'pack', credits, amountPence: session.amount_total, currency: session.currency, source: 'stripe',
+    }));
+  }
 
   // Both sides of the sale get told. The BUYER gets the branded purchase
   // confirmation; the ADMIN inbox gets the sale notification with the
@@ -662,6 +697,8 @@ async function handleInvoicePaid(invoice, stripeSecret) {
       const stripe = require('stripe')(stripeSecret);
       const subscription = await stripe.subscriptions.retrieve(invoice.subscription);
       maxPlans.syncFromStripe(maxUser, subscription);
+      const referrals = require('./referrals');
+      referrals.quietly('MAX invoice', () => referrals.recordStripeInvoice(invoice, maxUser.id, maxPlans.planForSubscription(subscription)));
     } catch (err) { console.error('[Stripe] MAX renewal sync failed:', err.message); }
     maxNotices.paymentRecovered({ user: maxUser });
     return;
