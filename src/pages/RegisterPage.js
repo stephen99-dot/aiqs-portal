@@ -6,6 +6,8 @@ import { useAuth } from '../context/AuthContext';
 import { isNative } from '../native/platform';
 import { resolveUrl } from '../utils/api';
 import AuthMaxPanel from '../components/AuthMaxPanel';
+import { apiFetch } from '../utils/api';
+import { normaliseCode, pendingRef, rememberRef, clearRef } from '../utils/referral';
 
 const GoogleIcon = () => (
   <svg width="18" height="18" viewBox="0 0 48 48">
@@ -24,7 +26,11 @@ export default function RegisterPage() {
   const [form, setForm] = useState(() => ({
     fullName: '', password: '', company: '', phone: '',
     email: new URLSearchParams(window.location.search).get('email') || '',
+    // From someone's referral link (/r/CODE or ?ref=CODE), or typed below.
+    referral_code: normaliseCode(new URLSearchParams(window.location.search).get('ref')) || pendingRef(),
   }));
+  const [referrer, setReferrer] = useState(null);
+  const [showCode, setShowCode] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   // Started MAX on the website first: the plan is waiting for this email.
@@ -40,10 +46,25 @@ export default function RegisterPage() {
   // through registration and onboarding.
   useEffect(() => { try { rememberNext(new URLSearchParams(window.location.search).get('next')); } catch (e) { /* no url */ } }, []);
 
+  // Who sent them, for the "Dave sent you a free BoQ" line. A link's code is
+  // also kept for Google sign-in, which leaves this page.
+  useEffect(() => {
+    const code = normaliseCode(form.referral_code);
+    if (!code || code.length < 4) { setReferrer(null); return undefined; }
+    let live = true;
+    const timer = setTimeout(() => {
+      apiFetch('/public/referrals/' + encodeURIComponent(code) + '?visit=0')
+        .then((r) => { if (!live) return; setReferrer(r.valid ? r : null); if (r.valid) rememberRef(r.code); })
+        .catch(() => { if (live) setReferrer(null); });
+    }, 350);
+    return () => { live = false; clearTimeout(timer); };
+  }, [form.referral_code]);
+
   async function handleSubmit(e) {
     e.preventDefault(); setError(''); setLoading(true);
     try {
-      await register(form);
+      await register({ ...form, referral_code: normaliseCode(form.referral_code) || undefined, referral_source: isNative() ? 'app' : 'register' });
+      clearRef();
       // Straight into onboarding — new signups tell us their trade before
       // they see the dashboard or the tour. Skippable from there.
       navigate('/onboarding');
@@ -88,6 +109,11 @@ export default function RegisterPage() {
             {fromMax && (
               <div style={{ margin: '0 0 18px', padding: '12px 14px', borderRadius: 10, background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.35)', fontSize: 14, lineHeight: 1.55 }}>
                 <strong>Your MAX plan is waiting.</strong> Create your account with the email you used at checkout and it switches on straight away.
+              </div>
+            )}
+            {referrer && (
+              <div style={{ margin: '0 0 18px', padding: '12px 14px', borderRadius: 10, background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.35)', fontSize: 14, lineHeight: 1.55 }}>
+                <strong>{referrer.name} sent you a free BoQ.</strong> Create your account and your first Bill of Quantities is on us.
               </div>
             )}
             {error && <div className="auth-error">{error}</div>}
@@ -151,6 +177,14 @@ export default function RegisterPage() {
                   <input type="password" value={form.password} onChange={e => updateField('password', e.target.value)} placeholder="Min 8 characters" required minLength={8} />
                 </div>
               </div>
+              {(showCode || form.referral_code) ? (
+                <div className="form-field">
+                  <label>Referral code</label>
+                  <input type="text" value={form.referral_code} onChange={e => updateField('referral_code', normaliseCode(e.target.value))} placeholder="e.g. DAVE42" autoCapitalize="characters" />
+                </div>
+              ) : (
+                <button type="button" onClick={() => setShowCode(true)} style={{ background: 'none', border: 'none', padding: 0, margin: '0 0 14px', color: 'var(--text-muted)', fontSize: 13, textDecoration: 'underline', cursor: 'pointer' }}>Have a referral code?</button>
+              )}
               <button type="submit" className="btn-primary full-width" disabled={loading}>
                 {loading ? 'Creating account...' : 'Create Account'}
               </button>

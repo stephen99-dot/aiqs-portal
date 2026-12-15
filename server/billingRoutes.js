@@ -145,6 +145,10 @@ async function attachByEmail(user) {
       if (!match) continue;
       plans.activate(user, match);
       logEvent(user, 'max_plan_started', plans.PLANS[match.plan].name + ' started (found at Stripe under ' + user.email + ')');
+      // Bought on the website before the account: payments already taken
+      // count for the person who referred them.
+      const referrals = require('./referrals');
+      await referrals.quietly('MAX history', () => referrals.recordStripeSubscriptionHistory(stripe, user.id, sub));
       return match;
     }
   }

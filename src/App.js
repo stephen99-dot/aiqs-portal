@@ -45,6 +45,10 @@ import LearnPage from './pages/LearnPage';
 import SurveyPage from './pages/SurveyPage';
 import SurveyRoomPage from './pages/SurveyRoomPage';
 import SurveyFloorPage from './pages/SurveyFloorPage';
+import ReferralLandingPage from './pages/ReferralLandingPage';
+import AffiliatesPage from './pages/AffiliatesPage';
+import ReferPage from './pages/ReferPage';
+import AffiliatePage from './pages/AffiliatePage';
 import WhatsAppWidget from './components/WhatsAppWidget';
 import AdminNotifications from './components/AdminNotifications';
 import OfflineBanner from './components/OfflineBanner';
@@ -121,6 +125,9 @@ function AppInner() {
         {/* Public contract signing — the builder's client, no account. */}
         <Route path="/c/:token" element={<ContractSignPage />} />
         <Route path="/i/:token" element={<InvoicePublicPage />} />
+        {/* Someone's referral link, and the affiliate application: public. */}
+        <Route path="/r/:code" element={<ReferralLandingPage />} />
+        <Route path="/affiliates" element={<AffiliatesPage />} />
         {/* Protected routes */}
         <Route element={<ProtectedRoute><Layout /></ProtectedRoute>}>
           <Route path="/dashboard" element={<DashboardPage />} />
@@ -144,6 +151,8 @@ function AppInner() {
           <Route path="/surveys/:id/floor-plan" element={<SurveyFloorPage />} />
           <Route path="/my-rates" element={<MyRatesPage />} />
           <Route path="/ai-memory" element={<AIMemoryPage />} />
+          <Route path="/refer" element={<ReferPage />} />
+          <Route path="/affiliate" element={<AffiliatePage />} />
           <Route path="/onboarding" element={<OnboardingPage />} />
           <Route path="/admin" element={<AdminPage />} />
           <Route path="/admin/users" element={<UserManagementPage theme={t} />} />

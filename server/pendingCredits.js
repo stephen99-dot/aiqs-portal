@@ -49,6 +49,13 @@ function claimPendingCredits(user) {
       db.prepare('UPDATE pending_credits SET claimed_at = CURRENT_TIMESTAMP, claimed_by = ? WHERE id = ?')
         .run(user.id, row.id);
       granted += row.credits;
+      try {
+        const referrals = require('./referrals');
+        referrals.quietly('pending pack', () => referrals.recordPayment({
+          userId: user.id, ref: 'stripe:cs:' + row.stripe_session_id, kind: 'pack', credits: row.credits,
+          amountPence: row.amount_total, currency: 'gbp', source: 'stripe',
+        }));
+      } catch (e) { /* referrals never block a claim */ }
       console.log(`[PendingCredits] Auto-claimed ${row.credits} BOQ credit(s) for ${user.email} (session ${row.stripe_session_id})`);
       // Close the loop with the admin: the earlier "needs review" payment has
       // resolved itself, so they know NOT to also add the credits by hand.

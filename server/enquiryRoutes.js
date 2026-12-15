@@ -85,6 +85,8 @@ router.post('/public/enquiries', limiter, submissions.uploadFiles, async (req, r
     const projectType = field(req.body, 'project_type', 120);
     const siteAddress = field(req.body, 'site_address', 300);
     const message = field(req.body, 'message', 20000);
+    // From a referral link (?ref=CODE), kept by the page for 60 days.
+    const referralCode = require('./referrals').normaliseCode(field(req.body, 'ref', 40)) || null;
 
     if (!name || !email || !projectType) {
       return res.status(400).json({ error: 'Please fill in all required fields (Name, Email, Project Type).' });
@@ -115,13 +117,13 @@ router.post('/public/enquiries', limiter, submissions.uploadFiles, async (req, r
       INSERT INTO drawing_submissions
         (id, user_id, submission_id, project_type, site_address, message, file_count, file_names,
          pipedream_status, contact_name, contact_email, contact_phone, contact_company,
-         stage, source, received_at, due_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, 'website', ?, ?)
+         stage, source, received_at, due_at, referral_code)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, 'website', ?, ?, ?)
     `).run(
       rowId, WEBSITE_USER_ID, submissionId, projectType, siteAddress || null, message,
       files.length, JSON.stringify(files.map(f => f.originalname)),
       name, email, phone || null, company || null,
-      DEFAULT_STAGE, receivedAt, defaultDueAt(receivedAt)
+      DEFAULT_STAGE, receivedAt, defaultDueAt(receivedAt), referralCode
     );
 
     logEvent({

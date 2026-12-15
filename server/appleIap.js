@@ -198,6 +198,7 @@ function grantCredits(tx, user, p, source) {
   })();
   if (!granted) return { state: 'already', credits: 0 };
   console.log(`[Apple IAP] ${credits} BOQ credit(s) to ${user.email} (transaction ${tx.transactionId}, via ${source})${sandboxTag(tx)}`);
+  referralPayment(tx, user, { kind: 'pack', credits });
 
   const paid = priceText(tx);
   const name = credits === 1 ? 'BOQ Credit Pack (1 credit)' : `BOQ Credit Pack (${credits} credits)`;
@@ -223,8 +224,26 @@ function grantCredits(tx, user, p, source) {
   return { state: 'granted', credits };
 }
 
+// A paying App Store purchase counts for whoever referred the buyer. Sandbox
+// (test and App Review) purchases never do.
+function referralPayment(tx, user, what) {
+  if (tx.environment === 'Sandbox') return;
+  const referrals = require('./referrals');
+  const amount = Number(tx.price) > 0 ? Math.round(Number(tx.price) / 10) : 0;
+  referrals.quietly('App Store', () => referrals.recordPayment({
+    userId: user.id, ref: 'apple:' + tx.transactionId, refundRef: 'apple:' + tx.transactionId,
+    kind: what.kind, credits: what.credits, plan: what.plan, interval: what.interval,
+    amountPence: amount, currency: tx.currency, source: 'apple', paidAt: isoMs(tx.purchaseDate),
+  }));
+}
+function referralRefund(tx) {
+  const referrals = require('./referrals');
+  referrals.quietly('App Store refund', () => referrals.voidPayment({ ref: 'apple:' + tx.transactionId }, { reason: 'refunded by Apple' }));
+}
+
 // A refunded pack: take the credits back (never below zero), once.
 function refundCredits(tx) {
+  referralRefund(tx);
   const row = recorded(tx.transactionId);
   if (!row || row.kind !== 'credits' || row.refunded_credits > 0) return { state: row ? 'already' : 'unknown' };
   const user = userById(row.user_id);
@@ -291,7 +310,7 @@ function applySubscription(tx, user, p, ctx = {}) {
     }
     return { state: why };
   };
-  if (tx.revocationDate) return end('canceled', 'refunded');
+  if (tx.revocationDate) { referralRefund(tx); return end('canceled', 'refunded'); }
 
   const grace = Number(ctx.renewal && ctx.renewal.gracePeriodExpiresDate) || 0;
   const expires = Number(tx.expiresDate) || 0;
@@ -301,6 +320,7 @@ function applySubscription(tx, user, p, ctx = {}) {
   const inGrace = expires <= now && grace > now;
   const trial = tx.offerDiscountType === 'FREE_TRIAL' || (Number(tx.offerType) === 1 && !(Number(tx.price) > 0));
   const status = inGrace ? 'past_due' : trial ? 'trialing' : 'active';
+  if (!trial && Number(tx.price) > 0) referralPayment(tx, user, { kind: 'subscription', plan: p.plan, interval: p.interval });
   let cancelsAt = null;
   if (ctx.renewal && Number(ctx.renewal.autoRenewStatus) === 0) cancelsAt = isoMs(expires);
   else if (!ctx.renewal && holds && !isNew) cancelsAt = user.max_plan_cancels_at || null;

@@ -316,6 +316,7 @@ function grantCredits(purchase, user, p, source) {
   })();
   if (!granted) return { state: 'already', credits: 0 };
   console.log(`[Google Play] ${credits} BOQ credit(s) to ${user.email} (order ${purchase.orderId || '?'}, via ${source})${testTag(purchase)}`);
+  referralPayment(purchase, user, { kind: 'pack', credits });
 
   const name = credits === 1 ? 'BOQ Credit Pack (1 credit)' : `BOQ Credit Pack (${credits} credits)`;
   if (!purchase.test) {
@@ -339,8 +340,26 @@ function grantCredits(purchase, user, p, source) {
   return { state: 'granted', credits };
 }
 
+// A paying Google Play purchase counts for whoever referred the buyer.
+// Licence-tester purchases never do. Google gives the price only as text in
+// the buyer's currency, so the GBP list price stands in for it.
+function referralPayment(purchase, user, what) {
+  if (purchase.test || !purchase.orderId) return;
+  const referrals = require('./referrals');
+  referrals.quietly('Google Play', () => referrals.recordPayment({
+    userId: user.id, ref: 'google:' + purchase.orderId, refundRef: 'google-token:' + purchase.token,
+    kind: what.kind, credits: what.credits, plan: what.plan, interval: what.interval,
+    amountPence: referrals.listPence(what), currency: 'gbp', source: 'google',
+  }));
+}
+function referralRefund(token, orderId) {
+  const referrals = require('./referrals');
+  referrals.quietly('Google Play refund', () => referrals.voidPayment({ ref: orderId ? 'google:' + orderId : null, refundRef: 'google-token:' + token }, { reason: 'refunded by Google' }));
+}
+
 // A refunded (voided) pack: take the credits back (never below zero), once.
 function refundCredits(token) {
+  referralRefund(token);
   const row = recorded(token);
   if (!row || row.kind !== 'credits' || row.refunded_credits > 0) return { state: row ? 'already' : 'unknown' };
   const user = userById(row.user_id);
@@ -398,6 +417,7 @@ function applySubscription(purchase, user, p, ctx = {}) {
 
   const inGrace = purchase.state === 'SUBSCRIPTION_STATE_IN_GRACE_PERIOD';
   const status = inGrace ? 'past_due' : purchase.trial ? 'trialing' : 'active';
+  if (!purchase.trial && !inGrace) referralPayment(purchase, user, { kind: 'subscription', plan: p.plan, interval: p.interval });
   const expires = new Date(purchase.expiresAt).toISOString();
   const wasLive = plans.isSubscribed(user);
   const before = { plan: wasLive ? user.max_plan : null, sub: user.max_subscription_id };
@@ -537,6 +557,7 @@ async function voidedEvent(v) {
   const row = recorded(v.purchaseToken);
   if (!row) return { state: 'unknown' };
   if (row.kind === 'credits') return refundCredits(row.purchase_token);
+  referralRefund(row.purchase_token, v.orderId);
   const user = userById(row.user_id);
   if (!user) return { state: 'unknown' };
   const before = user;

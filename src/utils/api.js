@@ -138,7 +138,7 @@ async function apiFetch(endpoint, options = {}) {
     // opens /q (quote), /v (variation), /i (invoice) and /magic links with no
     // portal account — a stale token left in the browser must not turn a
     // tokened public link into a login wall.
-    const onPublicPage = /^\/(q|v|i|c)\/|^\/magic/.test(window.location.pathname);
+    const onPublicPage = /^\/(q|v|i|c|r)\/|^\/magic|^\/affiliates/.test(window.location.pathname);
     if (!isAuthRequest && !onPublicPage) {
       clearToken();
       window.location.href = '/login';

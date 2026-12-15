@@ -24,6 +24,8 @@ import DeleteAccountModal from './DeleteAccountModal';
 import { selectionChanged } from '../native/haptics';
 import { canBuy } from '../utils/purchases';
 import { pushAvailable, sendTestPush } from '../native/push';
+import { claimPendingRef } from '../utils/referral';
+import { isNative } from '../native/platform';
 
 // Nav groups ("Settings") — expandable parents containing workflow pages.
 // Clicking the header toggles expand/collapse; clicking a child navigates.
@@ -120,6 +122,13 @@ export default function Layout() {
   const onboarding = location.pathname.startsWith('/onboarding');
   const popupsHeld = outageShown || whatsNewDue || whatsNewShown || onboarding;
 
+  // A referral code picked up from someone's link before signing in (Google
+  // sign-in, the app): add it to the account once. The server refuses
+  // accounts that are not new.
+  useEffect(() => {
+    if (userId) claimPendingRef(isNative() ? 'app' : 'claim');
+  }, [userId]);
+
   useEffect(() => { setMobileOpen(false); }, [location.pathname]);
   useEffect(() => {
     document.body.style.overflow = mobileOpen ? 'hidden' : '';
@@ -138,8 +147,9 @@ export default function Layout() {
     { path: '/ai-memory', label: 'AI Memory' },
     { path: '/branding', label: 'Branding & Logo' },
     { path: '/upgrade', label: 'My plan' },
+    { path: '/refer', label: 'Refer a builder' },
   ];
-  const settingsRoutePrefixes = ['/my-rates', '/ai-memory', '/branding', '/onboarding', '/upgrade'];
+  const settingsRoutePrefixes = ['/my-rates', '/ai-memory', '/branding', '/onboarding', '/upgrade', '/refer', '/affiliate'];
   const isSettingsRouteActive = settingsRoutePrefixes.some(p => location.pathname === p || location.pathname.startsWith(p + '/'));
 
   const navItems = [
