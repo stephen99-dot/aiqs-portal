@@ -403,6 +403,16 @@ router.post('/projects/:projectId/deliverables', authMiddleware, upload.array('f
             'The link works once, for 7 days. After that, use "Forgot password" on the login page with this email address.',
           ]
           : [];
+        // One line about their referral link, on a first delivery only. It is
+        // in this email to the builder, never on the documents themselves.
+        let referralParas = [];
+        if (!isUpdate) {
+          try {
+            const referrals = require('./referrals');
+            const link = referrals.linkFor(referrals.codeFor(owner.id));
+            referralParas = ['Know another builder who needs a BoQ? Send them your link and their first one is free. You get free jobs when they buy: ' + link];
+          } catch (e) { referralParas = []; }
+        }
         require('./mailer').sendMail({
           platform: true,
           type: isUpdate ? 'deliverables_updated' : 'deliverables_ready',
@@ -423,6 +433,7 @@ router.post('/projects/:projectId/deliverables', authMiddleware, upload.array('f
               'Now available to download: ' + docList + '.',
               'Open the project to download your documents, build the client copy, or share the quote with your client.',
               ...signInParas,
+              ...referralParas,
             ],
           ctaText: signIn ? 'Sign in & see your documents' : (isUpdate ? 'See what changed' : 'Open your project'),
           ctaUrl: signIn ? signIn.url : require('./mailer').BASE_URL + '/project/' + project.id,

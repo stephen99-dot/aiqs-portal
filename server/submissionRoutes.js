@@ -899,6 +899,15 @@ router.post('/admin/:id/create-project', async (req, res) => {
         });
       }
       customerId = customer.id;
+      // Sent from someone's referral link: link the new account to them now
+      // (attach refuses an account that is older or has already paid).
+      if (sub.referral_code) {
+        const referrals = require('./referrals');
+        const linked = referrals.quietly('website enquiry', () => referrals.attach({ userId: customer.id, code: sub.referral_code, source: 'website' }));
+        if (linked && linked.ok) {
+          logEvent({ submission_id: sub.id, event_type: 'account', detail: 'Referred by code ' + sub.referral_code, actor: req.user.email || req.user.id });
+        }
+      }
     }
 
     // If we're already linked, only reuse that project when its user_id still

@@ -8,6 +8,7 @@ import { CREDITS_CHANGED } from '../utils/creditsEvents';
 import NativePurchaseNotice from '../components/NativePurchaseNotice';
 import AskMaxBox from '../components/max/AskMaxBox';
 import LearnCard from '../components/learn/LearnCard';
+import ReferralCard from '../components/ReferralCard';
 import {
   Button, IconButton, Card, Banner, Badge, StatusBadge,
   Input, PageHeader, Stat, EmptyState, SkeletonRows, ProgressBar, useToast,
@@ -562,6 +563,7 @@ export default function DashboardPage() {
       <MessageUsageBar usage={usage} />
       <LearnCard />
       <SubmissionsTracker submissions={submissions} />
+      <ReferralCard />
 
       <div className="stats-row" data-tour="stats">
         <Stat icon={FolderIcon} tone="accent"

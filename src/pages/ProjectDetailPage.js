@@ -3,6 +3,7 @@ import { useParams, Link } from 'react-router-dom';
 import { apiFetch, resolveUrl } from '../utils/api';
 import { saveBlob } from '../native/saveFile';
 import DeliverablesPanel from '../components/DeliverablesPanel';
+import ReferralCard from '../components/ReferralCard';
 import { EditIcon } from '../components/Icons';
 import PROJECT_TYPE_SUGGESTIONS from '../utils/projectTypes';
 import {
@@ -311,6 +312,7 @@ export default function ProjectDetailPage() {
 
       {/* Deliverables — files the QS sends back into the customer's portal */}
       <DeliverablesPanel projectId={id} project={project} />
+      {(project.status === 'delivered' || project.status === 'completed') && <ReferralCard variant="delivered" />}
 
       {/* Documents */}
       <Card style={{ marginBottom: 18 }}>
