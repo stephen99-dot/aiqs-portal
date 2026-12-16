@@ -71,7 +71,7 @@ export default function AffiliatePage() {
           <div style={{ flex: '1 1 320px', minWidth: 0 }}>
             <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 6 }}>Your affiliate link</div>
             <div style={{ fontSize: '1.05rem', fontWeight: 700, wordBreak: 'break-all', marginBottom: 6 }}>{data.link}</div>
-            <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: 14 }}>Code <strong style={{ color: 'var(--text-primary)' }}>{data.code}</strong> · {data.commission_pct}% of what they pay for {data.months} months</div>
+            <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: 14 }}>Code <strong style={{ color: 'var(--text-primary)' }}>{data.code}</strong> · {data.commission_pct}% of the cash collected for {data.months} months, after VAT and card or app store fees</div>
             <ShareButtons link={data.link} />
           </div>
           <QrCode value={data.link} size={140} title="QR code for your affiliate link" />
@@ -84,7 +84,9 @@ export default function AffiliatePage() {
         <Stat value={data.joined} label="Sign-ups" />
         <Stat value={data.paying} label="Paying customers" />
         <Stat value={money(b.held)} label={'Held (' + data.hold_days + ' days)'} />
-        <Stat value={money(b.payable)} label="Payable" accent />
+        {b.payable < 0
+          ? <Stat value={money(-b.payable)} label="Comes off your next payout" />
+          : <Stat value={money(b.payable)} label="Payable" accent />}
         <Stat value={money(b.paid)} label="Paid to you" />
       </div>
 
@@ -113,7 +115,10 @@ export default function AffiliatePage() {
         {(!data.recent || !data.recent.length) ? (
           <p style={{ margin: 0, color: 'var(--text-muted)' }}>No commission yet. It appears here when a builder you sent pays for something.</p>
         ) : data.recent.map((r, i) => {
-          const s = REWARD_STATUS[r.status] || { label: r.status, tone: 'neutral' };
+          // A refund after payout: owed back, then taken off a payout.
+          const s = r.amount_pence < 0
+            ? (r.status === 'paid' ? { label: 'Deducted', tone: 'neutral' } : { label: 'Off next payout', tone: 'warning' })
+            : (REWARD_STATUS[r.status] || { label: r.status, tone: 'neutral' });
           return (
             <div key={i} style={{ display: 'flex', gap: 12, alignItems: 'center', padding: '9px 0', borderTop: i ? '1px solid var(--border)' : 'none' }}>
               <div style={{ flex: 1, minWidth: 0 }}>
