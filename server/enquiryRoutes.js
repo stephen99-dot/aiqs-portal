@@ -147,6 +147,8 @@ router.post('/public/enquiries', limiter, submissions.uploadFiles, async (req, r
       submissionId,
       source: 'website',
       name, email, phone, company, projectType, siteAddress, message,
+      // Who sent them, so the office knows the job is a free referral BoQ.
+      referral: referralCode ? require('./referrals').quietly('enquiry email', () => require('./referrals').referralForJob({ code: referralCode, email })) : null,
     };
     submissions.emailOfficeInBackground(job, submissions.mailFiles(files), rowId);
     // "Thank you, we've got your drawings" to the sender.

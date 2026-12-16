@@ -480,13 +480,57 @@ test('website enquiry: the ref travels to the account the office makes', async (
   db.prepare(`INSERT INTO drawing_submissions (id, user_id, submission_id, project_type, message, file_count, file_names, contact_name, contact_email, source, referral_code)
     VALUES (?, '__website_enquiries__', ?, 'Extension', 'A rear extension please', 1, '[]', 'Eddie Enquirer', 'eddie@enquiry.test', 'website', ?)`).run(subId, subId, code);
   const adminUser = makeUser({ role: 'admin', email: 'office@aiqs.test' });
-  const r = await call('POST', '/api/submissions/admin/' + subId + '/create-project', {}, generateToken(adminUser));
+  const adminTok = generateToken(adminUser);
+  // The office sees who sent it before anything is linked.
+  const inboxRow = async () => (await call('GET', '/api/submissions/admin/all', null, adminTok)).body.submissions.find((x) => x.id === subId);
+  let seen = await inboxRow();
+  assert.deepStrictEqual(seen.referral, { code, kind: 'customer', name: 'Wendy Web', email: ref.email, linked: false, already_customer: false });
+  const r = await call('POST', '/api/submissions/admin/' + subId + '/create-project', {}, adminTok);
   assert.strictEqual(r.status, 200, JSON.stringify(r.body));
   assert.strictEqual(r.body.account_created, true);
   const eddie = db.prepare("SELECT id FROM users WHERE email = 'eddie@enquiry.test'").get();
   const row = db.prepare('SELECT * FROM referrals WHERE referred_id = ?').get(eddie.id);
   assert.strictEqual(row.referrer_id, ref.id);
   assert.strictEqual(row.source, 'website');
+  seen = await inboxRow();
+  assert.strictEqual(seen.referral.linked, true);
+  assert.strictEqual(seen.referral.name, 'Wendy Web');
+});
+
+test('office email: says who referred a job, and what not to charge', () => {
+  const { referralLines } = require('./enquiryMail');
+  const ref = makeUser({ name: 'Rita Referrer', email: 'rita@ref.test' });
+  const code = referrals.codeFor(ref.id);
+  const fresh = referrals.referralForJob({ code, email: 'new@builder.test' });
+  assert.strictEqual(fresh.kind, 'customer');
+  assert.strictEqual(fresh.linked, false);
+  const lines = referralLines(fresh, { source: 'website', email: 'new@builder.test' }).join(' ');
+  assert.match(lines, /REFERRAL: sent by Rita Referrer \(customer\), code /);
+  assert.match(lines, /do not charge for this job/);
+  assert.match(lines, /Create portal account & job/);
+
+  // Typed codes that credit no one.
+  assert.strictEqual(referrals.referralForJob({ code: 'NOPE999', email: 'x@y.test' }).kind, 'unknown');
+  assert.match(referralLines(referrals.referralForJob({ code: 'NOPE999' }), {}).join(' '), /not a code we know/);
+  assert.strictEqual(referrals.referralForJob({ code, email: 'Rita+site@ref.test' }).kind, 'own_code');
+  assert.strictEqual(referrals.referralForJob({ code: '', email: 'x@y.test' }), null);
+  assert.strictEqual(referrals.referralForJob({}), null);
+
+  // Someone who has paid before: the code will not link.
+  const payer = makeUser({ name: 'Paid Before', email: 'paid@before.test' });
+  db.prepare("INSERT INTO usage_log (id, user_id, action, detail) VALUES ('ul_office', ?, 'doc_paid', 'Stripe checkout cs_office')").run(payer.id);
+  const paid = referrals.referralForJob({ code, email: 'paid@before.test' });
+  assert.strictEqual(paid.already_customer, true);
+  assert.match(referralLines(paid, { email: 'paid@before.test' }).join(' '), /has paid us before/);
+
+  // A portal account already linked: found by the account, with no code.
+  const friend = makeUser({ name: 'Frank Friend' });
+  assert.strictEqual(referrals.attach({ userId: friend.id, code, source: 'register' }).ok, true);
+  const linked = referrals.referralForJob({ userId: friend.id });
+  assert.strictEqual(linked.linked, true);
+  assert.strictEqual(linked.code, code);
+  assert.match(referralLines(linked, { source: 'portal' }).join(' '), /Their account is linked, so Rita Referrer earns/);
+  assert.strictEqual(referrals.referralForJob({ userId: makeUser().id }), null);
 });
 
 test('Stripe webhook: a pack checkout counts for the referrer, a refund voids it', async () => {
