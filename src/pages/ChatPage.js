@@ -27,6 +27,7 @@ import { currencySymbol } from '../utils/money';
 import { gbp } from '../utils/planPrice';
 import { useBlackFriday } from '../utils/blackFriday';
 import { BlackFridayDealList } from '../components/BlackFriday';
+import { platform as appPlatform } from '../native/platform';
 
 // AI Chat no longer prices work: pricing is MAX's job (the AI QS MAX package)
 // and the QS team's (Submit Drawings). The server refuses a price, cost,
@@ -669,7 +670,7 @@ export default function ChatPage() {
     if (!CHAT_PRICING && files.length > 0) {
       const hasMax = !!(user && user.maxEnabled);
       const userMsg = { role: 'user', content: textToSend || ('Uploaded ' + files.length + ' file' + (files.length === 1 ? '' : 's') + '.'), files: files.map(f => ({ name: f.name, size: f.size })), timestamp: new Date().toISOString() };
-      const reply = "I don't measure or price drawings in this chat any more. For a priced bill of quantities from drawings, use **Submit Drawings** — the AI QS team measures and prices it and it comes back to your portal, usually within 24 hours. "
+      const reply = "I don't measure or price drawings in this chat any more. For a priced bill of quantities from drawings, use **Submit Drawings** — the AI QS team measures and prices it and it comes back to your portal the same day if it reaches us by 4pm UK time on a working day. "
         + (hasMax ? 'For a small job, **Ask MAX** and it prices from your rates in minutes.' : 'For small jobs there is **MAX**, the AI estimator in the AI QS MAX package, which prices from your own rates in minutes.')
         + '\n\nDescribe what is on the drawings in words and I can still help with the specification, the method or the regulations.';
       setMessages([...baseMessages, userMsg, { role: 'assistant', content: reply, maxUpsell: true, maxEnabled: hasMax, timestamp: new Date().toISOString() }]);
@@ -703,6 +704,9 @@ export default function ChatPage() {
     const fd = new FormData();
     fd.append('message', savedInput);
     fd.append('history', JSON.stringify(history));
+    // web / ios / android: inside the app the assistant quotes no prices and
+    // points to nothing outside the app (App Store guideline 3.1.1).
+    fd.append('platform', appPlatform());
 
     // ── CRITICAL: always send session_id and takeoff_id ──────────
     if (currentSessionId) fd.append('session_id', currentSessionId);
@@ -1429,7 +1433,7 @@ export default function ChatPage() {
                   border:'1px solid rgba(245,158,11,0.25)',
                 }}>
                   <span style={{ fontSize: mobile?12.5:13, color:c.text, lineHeight:1.55, flex:1, minWidth:220, textAlign:'left' }}>
-                    Need a BOQ you can rely on? Submit your drawings and our QS team will deliver it back to your portal — typically within 24 hours.
+                    Need a BOQ you can rely on? Submit your drawings and our QS team will deliver it back to your portal — the same day if it reaches us by 4pm UK time on a working day.
                   </span>
                   <Link to="/submit-drawings" style={{
                     padding:'8px 14px', borderRadius:8, whiteSpace:'nowrap',
