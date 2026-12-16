@@ -100,9 +100,35 @@ const SOURCE_LABEL = {
   portal: 'the portal (Submit Drawings)',
 };
 
+// The lines that tell the office a job came from someone's referral code.
+// ref is referrals.referralForJob's answer (or null). Pure.
+function referralLines(ref, job) {
+  if (!ref) return [];
+  if (ref.kind === 'unknown') {
+    return ['Referral code typed: ' + ref.code + '. It is not a code we know, so no one is credited and no free BoQ was promised.'];
+  }
+  if (ref.kind === 'own_code') {
+    return ['Referral code ' + ref.code + ' is their own code, so no one is credited.'];
+  }
+  const who = ref.name + (ref.kind === 'affiliate' ? ' (affiliate)' : ' (customer)');
+  if (ref.linked) {
+    return ['REFERRAL: referred by ' + who + ', code ' + ref.code + '. Their account is linked, so ' + ref.name + ' earns on what they buy.'];
+  }
+  if (ref.already_customer) {
+    return ['Referral code ' + ref.code + ' (' + who + '), but ' + (job.email || 'this sender') + ' has paid us before, so it will not link and no one is credited.'];
+  }
+  // Not linked yet: a website enquiry (portal jobs come from accounts, which
+  // are either linked or have no referral).
+  return [
+    'REFERRAL: sent by ' + who + ', code ' + ref.code + '. The website told them their first BoQ is free, so do not charge for this job.',
+    'Their account is linked to ' + ref.name + ' when you press "Create portal account & job" in the Submissions inbox. From then on, ' + ref.name + ' earns on what they buy.',
+  ];
+}
+
 // Email the office about one job. Never throws.
 //   job: { rowId, submissionId, source, name, email, phone, company,
-//          projectType, siteAddress, message, credits }
+//          projectType, siteAddress, message, credits,
+//          referral }   referrals.referralForJob's answer, or null
 //   files: [{ name, path, size? }]
 // Returns { ok, attached, tooBig, reason?, error? }.
 async function emailOffice(job, files) {
@@ -110,12 +136,16 @@ async function emailOffice(job, files) {
     const mailer = require('./mailer');
     const { attached, tooBig } = splitAttachments(files || []);
     const who = job.name || job.email || 'a customer';
+    const ref = job.referral || null;
+    const credited = ref && (ref.kind === 'affiliate' || ref.kind === 'customer') && !ref.already_customer;
     const subject = 'New drawings: ' + (job.projectType || 'Enquiry') + ' — ' + who
-      + (job.siteAddress ? ' — ' + job.siteAddress : '');
+      + (job.siteAddress ? ' — ' + job.siteAddress : '')
+      + (credited ? ' — referred by ' + ref.name : '');
 
     const lines = [
       'New drawings from ' + who + (job.company ? ' (' + job.company + ')' : '')
         + ', sent through ' + (SOURCE_LABEL[job.source] || job.source || 'the portal') + '.',
+      ...referralLines(ref, job),
       'Email: ' + (job.email || '—'),
     ];
     if (job.phone) lines.push('Phone: ' + job.phone);
@@ -214,6 +244,7 @@ function deliveryStatus(result) {
 
 module.exports = {
   emailOffice,
+  referralLines,
   emailCustomerThanks,
   deliveryStatus,
   storedNames,

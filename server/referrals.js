@@ -313,6 +313,47 @@ function ownerOfCode(code) {
   return u;
 }
 
+// Who sent a job in, for the office: the new-drawings email and the
+// Submissions inbox. A website enquiry carries the code the sender typed or
+// kept from a link (code, plus their email); a portal job comes from an
+// account that may already be linked (userId). Returns null when there is no
+// referral, else:
+//   { code, kind: 'affiliate' | 'customer' | 'unknown' | 'own_code',
+//     name, email,      the referrer, when the code is known
+//     linked }          true once the customer's account is tied to them
+function referralForJob({ code, userId, email } = {}) {
+  const describe = (referrer, c, linked) => ({
+    code: c,
+    kind: isApprovedAffiliate(referrer.id) ? 'affiliate' : 'customer',
+    name: referrer.full_name || referrer.email,
+    email: referrer.email,
+    linked,
+  });
+  const linkedTo = (customerId) => {
+    const r = customerId && db.prepare("SELECT referrer_id, code FROM referrals WHERE referred_id = ? AND status != 'void'").get(customerId);
+    const referrer = r && userById(r.referrer_id);
+    return referrer ? describe(referrer, r.code, true) : null;
+  };
+
+  const viaAccount = linkedTo(userId);
+  if (viaAccount) return viaAccount;
+  const c = normaliseCode(code);
+  if (!c) return null;
+  // A website sender whose portal account (made from the enquiry, or one
+  // they already had) is now linked.
+  const account = email && db.prepare("SELECT id FROM users WHERE LOWER(email) = ? AND role != 'system'").get(String(email).trim().toLowerCase());
+  const viaEmail = account && linkedTo(account.id);
+  if (viaEmail) return viaEmail;
+  const referrer = ownerOfCode(c);
+  if (!referrer) return { code: c, kind: 'unknown', name: null, email: null, linked: false };
+  if (email && canonicalEmail(referrer.email) === canonicalEmail(email)) {
+    return { code: c, kind: 'own_code', name: referrer.full_name || referrer.email, email: referrer.email, linked: false };
+  }
+  // Someone who has paid before cannot be linked (attach refuses them).
+  const existing = account && userById(account.id);
+  return { ...describe(referrer, c, false), already_customer: !!(existing && hasPaid(existing)) };
+}
+
 // What the landing page shows for a code: who sent it, or nothing.
 function lookup(code) {
   const u = ownerOfCode(code);
@@ -1204,4 +1245,5 @@ module.exports = {
   firstName, shortName, TERMS_VERSION,
   quietly, isReferred, recordStripeInvoice, recordStripeSubscriptionHistory, stripeRefund, recordClaimedPending,
   cashCollected, stripeNetFor, settleStripePayment, settleStripeEstimates, earningsExamples, addCodeState,
+  referralForJob,
 };

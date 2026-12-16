@@ -16,6 +16,48 @@ const sectionLabel = {
   textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: 6,
 };
 
+// A referral that credits someone: the code is known and is not the
+// sender's own, and the sender has not paid us before.
+function creditedReferral(r) {
+  return !!(r && (r.kind === 'affiliate' || r.kind === 'customer') && !r.already_customer);
+}
+
+// Who sent this job's customer, from the server's referralForJob answer.
+function ReferralNote({ referral: r }) {
+  const who = r.name ? <><strong>{r.name}</strong>{r.kind === 'affiliate' ? ' (affiliate)' : r.kind === 'customer' ? ' (customer)' : ''}</> : null;
+  const code = <span style={{ fontFamily: 'var(--font-mono)' }}>{r.code}</span>;
+  let title;
+  let body;
+  if (r.kind === 'unknown') {
+    title = <>Referral code typed: {code}</>;
+    body = 'Not a code we know, so no one is credited and no free BoQ was promised.';
+  } else if (r.kind === 'own_code') {
+    title = <>Their own referral code: {code}</>;
+    body = 'No one is credited.';
+  } else if (r.linked) {
+    title = <>Referred by {who} · {code}</>;
+    body = 'Their account is linked, so ' + r.name + ' earns on what they buy.';
+  } else if (r.already_customer) {
+    title = <>Referral code {code} from {who}</>;
+    body = 'They have paid us before, so the code will not link and no one is credited.';
+  } else {
+    title = <>Referral from {who} · {code}</>;
+    body = 'The website told them their first BoQ is free, so do not charge for this job. Pressing "Create portal account & job" links their account to ' + r.name + ', who then earns on what they buy.';
+  }
+  const credited = creditedReferral(r);
+  return (
+    <div data-testid="referral-note" style={{
+      padding: '12px 14px', borderRadius: 8, marginBottom: 18, fontSize: 13, lineHeight: 1.55,
+      background: credited ? 'var(--accent-glow)' : 'var(--bg-primary)',
+      border: '1px solid ' + (credited ? 'var(--accent)' : 'var(--border)'),
+      color: 'var(--text-primary)',
+    }}>
+      <div style={{ marginBottom: 2 }}>{title}</div>
+      <div style={{ color: 'var(--text-muted)' }}>{body}</div>
+    </div>
+  );
+}
+
 // Fallback stage list, used only for the flash before /admin/all responds.
 // The server's list (server/jobStages.js) is authoritative and replaces this.
 const FALLBACK_STAGES = [{ key: 'new', label: 'New', tone: 'warning' }];
@@ -875,6 +917,7 @@ export default function SubmissionsInboxPage() {
                   <span style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--text-primary)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {title}
                   </span>
+                  {creditedReferral(s.referral) && <Badge tone="accent" size="sm">Referral</Badge>}
                   {s.overdue && <Badge tone="danger" size="sm">Late</Badge>}
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4, flexWrap: 'wrap' }}>
@@ -1055,6 +1098,8 @@ export default function SubmissionsInboxPage() {
                 <span><span style={{ color: 'var(--text-muted)' }}>Files</span>{' '}<strong>{selected.file_count}</strong></span>
                 <span style={{ fontFamily: 'var(--font-mono)', opacity: 0.6 }}>{selected.submission_id}</span>
               </div>
+
+              {selected.referral && <ReferralNote referral={selected.referral} />}
 
               {/* Full message */}
               <div style={{ marginBottom: 18 }}>

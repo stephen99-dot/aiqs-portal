@@ -273,6 +273,8 @@ router.post('/', uploadFiles, async (req, res) => {
       projectType,
       siteAddress,
       message,
+      // Linked to a referrer? The office email says so.
+      referral: require('./referrals').quietly('portal job email', () => require('./referrals').referralForJob({ userId: user.id })),
     };
 
     // The office email attaches every byte again, so the customer is not kept
@@ -469,7 +471,7 @@ router.get('/admin/all', (req, res) => {
       SELECT s.id, s.submission_id, s.project_type, s.site_address, s.message, s.file_count, s.file_names,
              s.pipedream_status, s.credits_remaining_after, s.created_at,
              s.actioned_at, s.actioned_by, s.admin_notes, s.project_id, s.drive_link,
-             s.stage, s.owner, s.source, s.received_at, s.due_at,
+             s.stage, s.owner, s.source, s.received_at, s.due_at, s.referral_code,
              ${CUSTOMER_COLUMNS}
       FROM drawing_submissions s
       JOIN users u ON u.id = s.user_id
@@ -483,6 +485,7 @@ router.get('/admin/all', (req, res) => {
         ...r,
         file_names: fileNames,
         files_on_server: filesOnServer(r.submission_id, fileNames),
+        referral: referralFor(r),
       });
     });
 
@@ -522,7 +525,18 @@ function loadSubmission(id) {
   }
   row.file_names = fileNames;
   row.files_on_server = filesOnServer(row.submission_id, fileNames);
+  row.referral = referralFor(row);
   return decorate(row);
+}
+
+// Who referred a job's customer, for the inbox: the code a website sender
+// gave, or the referrer a portal account is linked to. Null when no one did.
+function referralFor(row) {
+  if (!row.referral_code && !row.user_id) return null;
+  const referrals = require('./referrals');
+  return referrals.quietly('inbox referral', () => referrals.referralForJob({
+    code: row.referral_code, userId: row.user_id, email: row.user_email,
+  })) || null;
 }
 
 // Everyone a job can be handed to. Admins are the people who can open the

@@ -181,6 +181,28 @@ test('two drawings with the same name are both kept and both downloadable', asyn
   assert.deepStrictEqual(officeMail().attachmentBodies, ['FIRST', 'SECOND']);
 });
 
+test('a website enquiry sent with a referral code tells the office who sent it', async () => {
+  const referrals = require('./referrals');
+  db.prepare("INSERT INTO users (id, email, password_hash, full_name, role) VALUES ('u-enq-ref', 'rory@referrer.test', 'x', 'Rory Referrer', 'client')").run();
+  const code = referrals.codeFor('u-enq-ref');
+  sent.length = 0;
+  const res = await post('/public/enquiries', website({ email: 'ref.sender@example.com', ref: code.toLowerCase() }));
+  assert.strictEqual(res.status, 200, JSON.stringify(res.body));
+  const row = await settled(res.body.submission_id);
+  assert.strictEqual(row.referral_code, code);
+  const mail = officeMail();
+  assert.match(mail.subject, / — referred by Rory Referrer$/);
+  assert.match(mail.text, /REFERRAL: sent by Rory Referrer \(customer\), code /);
+  assert.match(mail.text, /do not charge for this job/);
+
+  // A code nobody owns is still shown, but credits no one.
+  sent.length = 0;
+  const bad = await post('/public/enquiries', website({ email: 'bad.code@example.com', ref: 'NOSUCH42' }));
+  await settled(bad.body.submission_id);
+  assert.doesNotMatch(officeMail().subject, /referred by/);
+  assert.match(officeMail().text, /Referral code typed: NOSUCH42\. It is not a code we know/);
+});
+
 test('a website enquiry is refused without the essentials, and nothing is kept', async () => {
   const before = db.prepare('SELECT COUNT(*) AS c FROM drawing_submissions').get().c;
   assert.strictEqual((await post('/public/enquiries', website({}, []))).status, 400);
