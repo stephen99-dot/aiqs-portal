@@ -29,7 +29,7 @@
 /* Hero */
 .aff-hero { position: relative; overflow: hidden; background: #0A0F1C; color: #F1F5F9; padding: 72px 0 84px; }
 .aff-hero::before { content: ''; position: absolute; inset: -40% -10% auto auto; width: 820px; height: 820px; background: radial-gradient(circle, rgba(245,158,11,0.20), rgba(245,158,11,0) 62%); pointer-events: none; }
-.aff-hero .aff-wrap { position: relative; display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 48px; align-items: center; }
+.aff-hero .aff-wrap { position: relative; display: grid; grid-template-columns: 1fr 0.92fr; gap: 48px; align-items: start; }
 .aff-hero h1 { font-family: var(--font-display); font-weight: 400; font-size: clamp(36px, 5.2vw, 58px); line-height: 1.06; margin: 0 0 18px; letter-spacing: -0.015em; }
 .aff-hero h1 em { font-style: normal; color: #F59E0B; }
 .aff-hero p { font-size: 18px; line-height: 1.7; color: #CBD5E1; margin: 0 0 26px; max-width: 580px; }
@@ -38,9 +38,19 @@
 .aff-chips { display: flex; gap: 10px; flex-wrap: wrap; }
 .aff-chip { display: inline-flex; align-items: baseline; gap: 6px; padding: 9px 14px; border-radius: 12px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.10); font-size: 14px; color: #CBD5E1; }
 .aff-chip strong { color: #FBBF24; font-size: 16px; }
+/* The apply form sits in the hero, so nobody has to scroll for it. Its text
+   is the card's, not the hero's light-on-dark. */
+.aff-hero-form { color: var(--text-primary); padding: 28px; border-color: rgba(255,255,255,0.14); box-shadow: 0 30px 80px rgba(0,0,0,0.45); }
+.aff-hero .aff-hero-form p { font-size: 14.5px; line-height: 1.6; color: var(--text-secondary); max-width: none; margin: 0 0 14px; }
+.aff-hero-form h3 { color: var(--text-primary); }
+.aff-next--hero { margin: 28px 0 18px; }
+.aff-hero .aff-next--hero li { color: #CBD5E1; }
+.aff-hero .aff-next--hero li::before { color: #FBBF24; }
+.aff-hero-link { color: #FBBF24 !important; font-weight: 600; font-size: 15px; text-decoration: none; }
+.aff-hero-link:hover { text-decoration: underline; }
 
 /* The example dashboard in the hero */
-.aff-demo { background: linear-gradient(180deg, rgba(30,42,64,0.95), rgba(20,28,46,0.95)); border: 1px solid rgba(255,255,255,0.10); border-radius: 20px; padding: 22px; box-shadow: 0 30px 80px rgba(0,0,0,0.45); }
+.aff-demo { color: #F1F5F9; background: linear-gradient(180deg, rgba(30,42,64,0.95), rgba(20,28,46,0.95)); border: 1px solid rgba(255,255,255,0.10); border-radius: 20px; padding: 22px; box-shadow: 0 30px 80px rgba(0,0,0,0.45); }
 .aff-demo-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; font-size: 13px; color: #94A3B8; }
 .aff-demo-tag { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; padding: 3px 9px; border-radius: 999px; background: rgba(255,255,255,0.08); color: #CBD5E1; }
 .aff-demo-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
@@ -76,6 +86,9 @@
 .aff-result-grid span { font-size: 12px; color: #94A3B8; }
 .aff-fine { font-size: 12.5px; color: #94A3B8; line-height: 1.6; margin-top: auto; }
 .aff-table { width: 100%; border-collapse: collapse; margin-top: 28px; font-size: 14.5px; }
+/* What each purchase earns, beside an example dashboard */
+.aff-paid { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 28px; align-items: start; margin-top: 28px; }
+.aff-paid .aff-table { margin-top: 0; }
 .aff-table th, .aff-table td { padding: 12px 14px; text-align: left; border-bottom: 1px solid var(--border); }
 .aff-table th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); font-weight: 700; }
 .aff-table td:last-child, .aff-table th:last-child { text-align: right; }
@@ -118,8 +131,7 @@
 .aff-faq details[open] summary::after { content: '−'; }
 .aff-faq details p { margin: 0 0 18px; color: var(--text-secondary); line-height: 1.7; font-size: 15px; }
 
-/* Apply */
-.aff-apply { display: grid; grid-template-columns: 0.85fr 1.15fr; gap: 40px; align-items: start; }
+/* Apply form */
 .aff-form label.aff-f { display: block; font-size: 13.5px; font-weight: 600; margin: 14px 0 6px; }
 .aff-form input[type="text"], .aff-form input[type="email"], .aff-form input[type="password"], .aff-form input[type="tel"], .aff-form input[type="url"], .aff-form textarea {
   width: 100%; box-sizing: border-box; padding: 12px 13px; border-radius: 10px; border: 1.5px solid var(--border-input); background: var(--bg-input); color: var(--text-primary); font: 15px var(--font-body); }
@@ -149,7 +161,7 @@
 /* Phone: one column, and a sticky apply bar */
 .aff-sticky { display: none; }
 @media (max-width: 900px) {
-  .aff-hero .aff-wrap, .aff-calc, .aff-offer, .aff-apply { grid-template-columns: 1fr; }
+  .aff-hero .aff-wrap, .aff-calc, .aff-offer, .aff-paid { grid-template-columns: 1fr; }
   .aff-grid { grid-template-columns: 1fr 1fr; }
   .aff-top nav a.aff-hide-sm { display: none; }
   .aff-section { padding: 56px 0; }
@@ -159,6 +171,10 @@
   .aff-row2 { grid-template-columns: 1fr; }
   .aff-hero { padding: 44px 0 56px; }
   .aff-hero p { font-size: 16.5px; }
+  /* Phone: straight from the offer to the form. How it works is further down. */
+  .aff-next--hero, .aff-hero-link { display: none; }
+  .aff-hero .aff-wrap { gap: 28px; }
+  .aff-hero-form { padding: 22px 18px; }
   .aff-demo-stats { grid-template-columns: repeat(3, 1fr); }
   .aff-demo-stat b { font-size: 19px; }
   .aff-table th:nth-child(2), .aff-table td:nth-child(2) { display: none; }

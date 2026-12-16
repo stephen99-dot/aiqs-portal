@@ -1,7 +1,7 @@
 /* /r/CODE — the referral landing page (ReferralLandingPage.js). Builds on the
    affiliates page styles (AffiliatesPage.css): the same top bar, hero, tiles,
    FAQ and footer. */
-.rl-hero .aff-wrap { grid-template-columns: 1.15fr 0.85fr; }
+.rl-hero .aff-wrap { grid-template-columns: 1.15fr 0.85fr; align-items: center; }
 .rl-hero h1 { font-size: clamp(34px, 5vw, 54px); }
 .rl-signin { font-size: 14px; color: #94A3B8; }
 .rl-signin a { color: #FBBF24 !important; font-weight: 600; }
