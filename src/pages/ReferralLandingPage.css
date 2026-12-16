@@ -1,0 +1,25 @@
+/* /r/CODE — the referral landing page (ReferralLandingPage.js). Builds on the
+   affiliates page styles (AffiliatesPage.css): the same top bar, hero, tiles,
+   FAQ and footer. */
+.rl-hero .aff-wrap { grid-template-columns: 1.15fr 0.85fr; }
+.rl-hero h1 { font-size: clamp(34px, 5vw, 54px); }
+.rl-signin { font-size: 14px; color: #94A3B8; }
+.rl-signin a { color: #FBBF24 !important; font-weight: 600; }
+.rl-ticket b { letter-spacing: 0.08em; font-family: var(--font-body); font-weight: 800; font-size: clamp(30px, 4.4vw, 42px); word-break: break-all; }
+.aff-hero .rl-ticket p { color: #1F2937; font-weight: 500; font-size: 15.5px; line-height: 1.6; margin: 0; max-width: none; }
+.aff-hero .rl-ticket p strong { color: #0A0F1C; }
+.rl-copy { margin-top: 18px; display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 10px; border: 2px dashed rgba(10,15,28,0.45); background: rgba(255,255,255,0.18); color: #0A0F1C; font: 700 14px var(--font-body); cursor: pointer; }
+.rl-copy:hover { background: rgba(255,255,255,0.3); }
+.rl-ctas { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; margin-top: 22px; }
+.rl-btn-plain { border: 1px solid var(--border-light); color: var(--text-primary) !important; background: var(--bg-card); }
+.aff-band .rl-btn-plain { background: transparent; }
+.rl-simple { min-height: calc(100vh - 64px); display: flex; align-items: center; justify-content: center; padding: 32px 16px; }
+.rl-simple-card { max-width: 540px; width: 100%; text-align: center; padding: 36px 30px; }
+.rl-simple-card h1 { font-family: var(--font-display); font-weight: 400; font-size: 30px; margin: 0 0 12px; }
+.rl-simple-card p { color: var(--text-secondary); line-height: 1.7; margin: 0; }
+@media (max-width: 900px) {
+  .rl-hero .aff-wrap { grid-template-columns: 1fr; }
+}
+@media (max-width: 600px) {
+  .rl-hero .aff-hero-ctas .aff-btn { flex: 1 1 100%; }
+}

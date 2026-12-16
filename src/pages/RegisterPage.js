@@ -30,7 +30,8 @@ export default function RegisterPage() {
     referral_code: normaliseCode(new URLSearchParams(window.location.search).get('ref')) || pendingRef(),
   }));
   const [referrer, setReferrer] = useState(null);
-  const [showCode, setShowCode] = useState(false);
+  // '' nothing typed, 'checking', 'ok' or 'bad' (no such code).
+  const [codeState, setCodeState] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   // Started MAX on the website first: the plan is waiting for this email.
@@ -50,12 +51,13 @@ export default function RegisterPage() {
   // also kept for Google sign-in, which leaves this page.
   useEffect(() => {
     const code = normaliseCode(form.referral_code);
-    if (!code || code.length < 4) { setReferrer(null); return undefined; }
+    if (!code || code.length < 4) { setReferrer(null); setCodeState(''); return undefined; }
     let live = true;
+    setCodeState('checking');
     const timer = setTimeout(() => {
       apiFetch('/public/referrals/' + encodeURIComponent(code) + '?visit=0')
-        .then((r) => { if (!live) return; setReferrer(r.valid ? r : null); if (r.valid) rememberRef(r.code); })
-        .catch(() => { if (live) setReferrer(null); });
+        .then((r) => { if (!live) return; setReferrer(r.valid ? r : null); setCodeState(r.valid ? 'ok' : 'bad'); if (r.valid) rememberRef(r.code); })
+        .catch(() => { if (live) { setReferrer(null); setCodeState(''); } });
     }, 350);
     return () => { live = false; clearTimeout(timer); };
   }, [form.referral_code]);
@@ -177,14 +179,14 @@ export default function RegisterPage() {
                   <input type="password" value={form.password} onChange={e => updateField('password', e.target.value)} placeholder="Min 8 characters" required minLength={8} />
                 </div>
               </div>
-              {(showCode || form.referral_code) ? (
-                <div className="form-field">
-                  <label>Referral code</label>
-                  <input type="text" value={form.referral_code} onChange={e => updateField('referral_code', normaliseCode(e.target.value))} placeholder="e.g. DAVE42" autoCapitalize="characters" />
+              <div className="form-field">
+                <label htmlFor="reg-ref">Referral code <span style={{ fontWeight: 400, color: 'var(--text-muted)' }}>(optional)</span></label>
+                <input id="reg-ref" type="text" value={form.referral_code} onChange={e => updateField('referral_code', normaliseCode(e.target.value))} placeholder="Got a code from someone? Type it here" autoCapitalize="characters" autoComplete="off" aria-describedby="reg-ref-note" />
+                <div id="reg-ref-note" aria-live="polite" style={{ fontSize: 12.5, marginTop: 5, minHeight: 16, color: codeState === 'bad' ? 'var(--danger)' : codeState === 'ok' ? 'var(--success)' : 'var(--text-muted)' }}>
+                  {codeState === 'ok' && referrer ? '✓ ' + referrer.name + "'s code. Your first BoQ is on us." : null}
+                  {codeState === 'bad' ? "We don't recognise that code. Check it, or leave it blank." : null}
                 </div>
-              ) : (
-                <button type="button" onClick={() => setShowCode(true)} style={{ background: 'none', border: 'none', padding: 0, margin: '0 0 14px', color: 'var(--text-muted)', fontSize: 13, textDecoration: 'underline', cursor: 'pointer' }}>Have a referral code?</button>
-              )}
+              </div>
               <button type="submit" className="btn-primary full-width" disabled={loading}>
                 {loading ? 'Creating account...' : 'Create Account'}
               </button>

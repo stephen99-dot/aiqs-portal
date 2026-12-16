@@ -43,7 +43,8 @@ const applyLimiter = rateLimit({ windowMs: 60 * 60_000, max: 5 });
 publicRouter.get('/referrals/:code', lookupLimiter, (req, res) => {
   const out = referrals.lookup(req.params.code);
   if (out.valid && req.query.visit !== '0') referrals.recordVisit(out.code);
-  res.json(out);
+  // What the free first BoQ is worth, for the landing page.
+  res.json(out.valid ? { ...out, free_boq_pence: referrals.listPence({ kind: 'pack', credits: 1 }) } : out);
 });
 
 // The programme's terms in numbers, for the public page.
@@ -54,6 +55,10 @@ publicRouter.get('/affiliates/info', lookupLimiter, (req, res) => {
     hold_days: referrals.setting('ref_cash_hold_days'),
     min_payout_pence: referrals.setting('ref_min_payout_pence'),
     terms_version: referrals.TERMS_VERSION,
+    // What one builder earns you, product by product, and what they get free.
+    examples: referrals.earningsExamples(),
+    free_boq_pence: referrals.listPence({ kind: 'pack', credits: 1 }),
+    attach_days: referrals.setting('ref_attach_days'),
   });
 });
 
