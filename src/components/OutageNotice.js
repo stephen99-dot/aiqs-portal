@@ -18,7 +18,7 @@ import './outage.css';
 export const SUBMISSIONS_EMAIL = 'submissions@theaiqs.com';
 const FROM = Date.parse('2026-12-04T00:00:00Z');   // Fri 4 Dec (UK is on GMT)
 const BACK = Date.parse('2026-12-12T00:00:00Z');   // after Fri 11 Dec, when we expect to be back
-const SHOW_UNTIL = Date.parse('2026-12-18T00:00:00Z');
+const SHOW_UNTIL = Date.parse('2026-12-16T00:00:00Z');   // taken down early, on 16 Dec
 const SEEN_KEY = 'aiqs_outage_2026_12_seen_';
 export const OUTAGE_OPEN_EVENT = 'aiqs:outage-open';
 
