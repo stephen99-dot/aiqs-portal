@@ -66,7 +66,7 @@ export default function ReferPage() {
       <PageHeader
         title="Refer a builder"
         subtitle={cash
-          ? 'Builders you send get their first BoQ free. As an affiliate, you earn commission on what they pay.'
+          ? 'Builders you send get their first BoQ free. As an affiliate, you earn commission on the cash we collect from them, after card or app store fees.'
           : 'Builders you send get their first BoQ free. When they buy, you get free jobs.'}
       />
 

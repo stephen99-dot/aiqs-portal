@@ -163,7 +163,7 @@ export default function ReferralsTab({ t }) {
           {data.settings.map((s) => (
             <label key={s.key} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, fontSize: 13, color: t.text }}>
               <span>{s.label}</span>
-              <input style={{ ...input, width: 90 }} type="number" min={s.min} max={s.max} value={settings[s.key] ?? ''} onChange={(e) => setSettings((x) => ({ ...x, [s.key]: e.target.value }))} />
+              <input style={{ ...input, width: 90 }} type="number" min={s.min} max={s.max} step={s.step || 1} value={settings[s.key] ?? ''} onChange={(e) => setSettings((x) => ({ ...x, [s.key]: e.target.value }))} />
             </label>
           ))}
         </div>

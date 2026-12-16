@@ -1,5 +1,6 @@
 // Referrals and affiliates: a link brings a friend in once, the referrer earns
-// free jobs (or, as an approved affiliate, commission) on what the friend pays,
+// free jobs (or, as an approved affiliate, commission on the cash collected
+// from the friend, after card and app store fees),
 // held first and voided by a refund, and the sign-up, claim, website-enquiry,
 // Stripe and App Store paths all reach the same engine.
 const test = require('node:test');
@@ -196,7 +197,7 @@ test('jobs: over the monthly cap goes to review', () => {
   }
 });
 
-test('affiliates: apply, approve, earn 20% for 12 months, clawback after payout', async () => {
+test('affiliates: apply, approve, earn 20% of cash collected for 12 months, clawback after payout', async () => {
   const aff = makeUser({ name: 'Alice Affiliate', email: 'alice@promo.test' });
   assert.strictEqual(referrals.apply(aff.id, { website: 'https://promo.test', terms: false }).ok, false, 'terms needed');
   assert.strictEqual(referrals.apply(aff.id, { website: 'https://promo.test', audience: 'roofers', terms: true }).status, 'pending');
@@ -210,13 +211,19 @@ test('affiliates: apply, approve, earn 20% for 12 months, clawback after payout'
   referrals.attach({ userId: friend.id, code: referrals.codeFor(aff.id), source: 'register' });
   const p1 = referrals.recordPayment({ userId: friend.id, ref: 'stripe:cs:a1', refundRef: 'pi_a1', kind: 'pack', credits: 5, amountPence: 34900, currency: 'gbp', source: 'stripe' });
   assert.strictEqual(p1.reward.type, 'cash');
-  assert.strictEqual(p1.reward.amount_pence, 6980);
-  // Every payment earns, not just the first.
-  referrals.recordPayment({ userId: friend.id, ref: 'stripe:inv:a2', kind: 'subscription', plan: 'max', interval: 'month', amountPence: 5900, currency: 'gbp', source: 'stripe' });
-  // An App Store sale is worked on the GBP list price less the store's cut.
+  // £349 by card: Stripe's fee estimate (1.5% + 20p = £5.44) comes off first,
+  // £343.56 collected, 20% = £68.71.
+  assert.strictEqual(p1.reward.amount_pence, 6871);
+  assert.match(p1.reward.reason, /^20% of £343\.56 collected from .+'s 5-job pack$/);
+  // Every payment earns, not just the first. £59 less £1.09 = £57.91, 20% = £11.58.
+  const p2 = referrals.recordPayment({ userId: friend.id, ref: 'stripe:inv:a2', kind: 'subscription', plan: 'max', interval: 'month', amountPence: 5900, currency: 'gbp', source: 'stripe' });
+  assert.strictEqual(p2.reward.amount_pence, 1158);
+  // An App Store sale paid in dollars is worked on the GBP list price, less
+  // the VAT Apple deducts and Apple's commission: 5900 / 1.2 x 85% = 4179.
   const p3 = referrals.recordPayment({ userId: friend.id, ref: 'apple:tx3', kind: 'subscription', plan: 'max', interval: 'month', amountPence: 699, currency: 'USD', source: 'apple' });
-  assert.strictEqual(p3.reward.amount_pence, Math.round(Math.round(5900 * 0.85) * 0.2));
-  assert.deepStrictEqual(referrals.balances(aff.id), { held: 6980 + 1180 + 1003, payable: 0, paid: 0 });
+  assert.strictEqual(p3.reward.amount_pence, Math.round(Math.round(5900 / 1.2 * 0.85) * 0.2));
+  assert.strictEqual(p3.reward.amount_pence, 836);
+  assert.deepStrictEqual(referrals.balances(aff.id), { held: 6871 + 1158 + 836, payable: 0, paid: 0 });
 
   // A payment more than 12 months after the referral earns nothing.
   const p4 = referrals.recordPayment({ userId: friend.id, ref: 'stripe:inv:late', kind: 'subscription', plan: 'max', interval: 'month', amountPence: 5900, currency: 'gbp', source: 'stripe', paidAt: later(400) });
@@ -224,18 +231,91 @@ test('affiliates: apply, approve, earn 20% for 12 months, clawback after payout'
   assert.strictEqual(p4.reward, null);
 
   referrals.release({ now: later(31) });
-  assert.strictEqual(referrals.balances(aff.id).payable, 9163);
-  // Pretend the first commission was paid out, then the pack is refunded in part.
+  assert.strictEqual(referrals.balances(aff.id).payable, 6871 + 1158 + 836);
+  // Pretend the first commission was paid out, then the pack is refunded in
+  // part. Stripe keeps its fee, so £343.56 - £174.50 = £169.06 is left
+  // collected: commission should have been £33.81, so £34.90 comes back.
   db.prepare("UPDATE referral_rewards SET status = 'paid' WHERE referrer_id = ? AND payment_ref = 'stripe:cs:a1'").run(aff.id);
   const out = referrals.voidPayment({ refundRef: 'pi_a1' }, { refundedPence: 17450 });
   assert.strictEqual(out.clawed, 1);
   const claw = rewardsOf(aff.id).find((r) => r.amount_pence < 0);
+  assert.strictEqual(claw.amount_pence, -(6871 - Math.round(6871 * (34356 - 17450) / 34356)));
   assert.strictEqual(claw.amount_pence, -3490);
   assert.strictEqual(claw.status, 'payable');
 
   // A per-affiliate rate overrides the default.
   assert.strictEqual(referrals.setCommission(aff.id, 25).commission_pct, 25);
   assert.strictEqual(referrals.affiliateSummary(aff.id).commission_pct, 25);
+});
+
+test('cash collected: card fee, app store commission and VAT come off first', () => {
+  const cc = referrals.cashCollected;
+  // Card, estimated until Stripe says: 1.5% + 20p.
+  assert.deepStrictEqual(cc({ source: 'stripe', kind: 'pack', credits: 5, amount: 34900, currency: 'gbp' }), { base: 34356, net_source: 'estimate' });
+  // Card, Stripe's own net.
+  assert.deepStrictEqual(cc({ source: 'stripe', kind: 'pack', credits: 5, amount: 34900, currency: 'gbp', netPence: 34100 }), { base: 34100, net_source: 'stripe' });
+  // App Store in pounds: the price paid, less 20% VAT, less Apple's 15%.
+  assert.deepStrictEqual(cc({ source: 'apple', kind: 'pack', credits: 5, amount: 34900, currency: 'GBP' }), { base: Math.round(34900 / 1.2 * 0.85), net_source: 'apple_estimate' });
+  assert.strictEqual(cc({ source: 'apple', kind: 'pack', credits: 5, amount: 34900, currency: 'GBP' }).base, 24721);
+  // App Store in another currency, and Google Play: the GBP list price.
+  assert.strictEqual(cc({ source: 'apple', kind: 'pack', credits: 10, amount: 69900, currency: 'USD' }).base, Math.round(58000 / 1.2 * 0.85));
+  assert.strictEqual(cc({ source: 'google', kind: 'subscription', plan: 'max_visualiser', interval: 'year', amount: 0 }).base, Math.round(79000 / 1.2 * 0.85));
+  // The rates are admin settings: Apple at 30% (outside the Small Business Program).
+  referrals.writeSetting('ref_apple_keep_pct', 70, 'admin');
+  try {
+    assert.strictEqual(cc({ source: 'apple', kind: 'pack', credits: 5, amount: 34900, currency: 'GBP' }).base, Math.round(34900 / 1.2 * 0.7));
+  } finally { db.prepare("DELETE FROM app_settings WHERE key = 'ref_apple_keep_pct'").run(); }
+  // Decimals are kept for percentages.
+  assert.strictEqual(referrals.writeSetting('ref_stripe_fee_pct', 1.75, 'admin'), 1.75);
+  try {
+    assert.strictEqual(cc({ source: 'stripe', kind: 'pack', credits: 5, amount: 34900, currency: 'gbp' }).base, 34900 - Math.round(34900 * 0.0175) - 20);
+  } finally { db.prepare("DELETE FROM app_settings WHERE key = 'ref_stripe_fee_pct'").run(); }
+});
+
+test("cash collected: Stripe's real fee replaces the estimate before payout", async () => {
+  const aff = makeUser({ name: 'Sam Settle', email: 'sam@settle.test' });
+  referrals.apply(aff.id, { terms: true });
+  referrals.review(aff.id, 'approve', 'admin');
+  const friend = makeUser({ name: 'Fred Friend' });
+  referrals.attach({ userId: friend.id, code: referrals.codeFor(aff.id), source: 'register' });
+  const calls = [];
+  const fakeStripe = {
+    checkout: { sessions: { retrieve: async (id) => { calls.push('cs:' + id); return { id, payment_intent: 'pi_s1' }; } } },
+    invoices: { retrieve: async (id) => { calls.push('inv:' + id); return { id, charge: id === 's2' ? 'ch_s2' : null }; } },
+    paymentIntents: { retrieve: async (id) => { calls.push('pi:' + id); return { id, latest_charge: { balance_transaction: { currency: 'gbp', net: 34000 } } }; } },
+    charges: { retrieve: async (id) => { calls.push('ch:' + id); return { id, balance_transaction: { currency: 'gbp', net: id === 'ch_s3' ? 500 : 5700 } }; } },
+  };
+
+  // A pack: the session leads to the payment intent and its balance transaction.
+  const p1 = referrals.recordPayment({ userId: friend.id, ref: 'stripe:cs:s1', kind: 'pack', credits: 5, amountPence: 34900, currency: 'gbp', source: 'stripe' });
+  assert.strictEqual(p1.reward.amount_pence, 6871);
+  assert.strictEqual(await referrals.settleStripePayment(fakeStripe, 'stripe:cs:s1'), 34000);
+  let rw = db.prepare('SELECT * FROM referral_rewards WHERE id = ?').get(p1.reward.id);
+  assert.strictEqual(rw.amount_pence, 6800);
+  assert.match(rw.reason, /^20% of £340\.00 collected from Fred F\.'s 5-job pack$/);
+  assert.strictEqual(db.prepare("SELECT net_source FROM referral_payments WHERE payment_ref = 'stripe:cs:s1'").get().net_source, 'stripe');
+  // Settled once: Stripe is not asked again.
+  const before = calls.length;
+  assert.strictEqual(await referrals.settleStripePayment(fakeStripe, 'stripe:cs:s1'), null);
+  assert.strictEqual(calls.length, before);
+
+  // A MAX invoice: the sweep finds it, the invoice leads to the charge.
+  const p2 = referrals.recordPayment({ userId: friend.id, ref: 'stripe:inv:s2', kind: 'subscription', plan: 'max', interval: 'month', amountPence: 5900, currency: 'gbp', source: 'stripe' });
+  assert.strictEqual(p2.reward.amount_pence, 1158);
+  // Commission already paid out is left alone.
+  const p3 = referrals.recordPayment({ userId: friend.id, ref: 'stripe:inv:s3', refundRef: 'ch_s3', kind: 'subscription', plan: 'max', interval: 'month', amountPence: 5900, currency: 'gbp', source: 'stripe' });
+  db.prepare("UPDATE referral_rewards SET status = 'paid' WHERE id = ?").run(p3.reward.id);
+  assert.strictEqual(await referrals.settleStripeEstimates(fakeStripe), 1);
+  assert.ok(calls.includes('inv:s2') && calls.includes('ch:ch_s2'));
+  assert.ok(!calls.includes('ch:ch_s3'));
+  assert.strictEqual(db.prepare('SELECT amount_pence FROM referral_rewards WHERE id = ?').get(p2.reward.id).amount_pence, 1140);
+  assert.strictEqual(db.prepare('SELECT amount_pence FROM referral_rewards WHERE id = ?').get(p3.reward.id).amount_pence, 1158);
+
+  // Stripe settling in another currency: the estimate stands.
+  const euro = { ...fakeStripe, charges: { retrieve: async (id) => ({ id, balance_transaction: { currency: 'eur', net: 6000 } }) } };
+  const p4 = referrals.recordPayment({ userId: friend.id, ref: 'stripe:inv:s4', refundRef: 'ch_s4', kind: 'subscription', plan: 'max', interval: 'month', amountPence: 5900, currency: 'gbp', source: 'stripe' });
+  assert.strictEqual(await referrals.settleStripePayment(euro, 'stripe:inv:s4'), null);
+  assert.strictEqual(db.prepare('SELECT amount_pence FROM referral_rewards WHERE id = ?').get(p4.reward.id).amount_pence, 1158);
 });
 
 test('payouts: refused on live keys, below the minimum, or without Stripe', async () => {

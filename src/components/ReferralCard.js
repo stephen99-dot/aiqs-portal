@@ -30,7 +30,7 @@ export default function ReferralCard({ variant = 'dashboard' }) {
   const cash = data.affiliate && data.affiliate.status === 'approved';
   const top = (data.rewards || []).reduce((m, r) => Math.max(m, r.jobs || 0), 0);
   const line = cash
-    ? 'Builders you send get their first BoQ free, and you earn ' + data.affiliate.commission_pct + '% of what they pay.'
+    ? 'Builders you send get their first BoQ free, and you earn ' + data.affiliate.commission_pct + '% of the cash we collect from them, after card or app store fees.'
     : 'Builders you send get their first BoQ free. You get up to ' + top + ' free job' + (top === 1 ? '' : 's') + ' when they buy.';
   const title = variant === 'delivered' ? 'Know another builder who needs a BoQ?' : 'Refer a builder';
 
