@@ -318,6 +318,45 @@ test("cash collected: Stripe's real fee replaces the estimate before payout", as
   assert.strictEqual(db.prepare('SELECT amount_pence FROM referral_rewards WHERE id = ?').get(p4.reward.id).amount_pence, 1158);
 });
 
+test('refunds: worked from the running total, so repeats and second refunds are not counted twice', () => {
+  const aff = makeUser({ name: 'Rae Refund', email: 'rae@refund.test' });
+  referrals.apply(aff.id, { terms: true });
+  referrals.review(aff.id, 'approve', 'admin');
+  const friend = makeUser({ name: 'Tom Twice' });
+  referrals.attach({ userId: friend.id, code: referrals.codeFor(aff.id), source: 'register' });
+  // £980 by card, Stripe's net £966.08: commission £193.22.
+  const held = referrals.recordPayment({ userId: friend.id, ref: 'stripe:cs:t1', refundRef: 'pi_t1', kind: 'pack', credits: 20, amountPence: 98000, currency: 'gbp', source: 'stripe', netPence: 96608 }).reward;
+  assert.strictEqual(held.amount_pence, 19322);
+  // While held: £200 refunded, then Stripe resends the same event.
+  referrals.voidPayment({ refundRef: 'pi_t1' }, { refundedPence: 20000 });
+  const once = db.prepare('SELECT amount_pence, reason FROM referral_rewards WHERE id = ?').get(held.id);
+  assert.strictEqual(once.amount_pence, Math.round((96608 - 20000) * 0.2));
+  assert.match(once.reason, /^20% of £766\.08 collected from Tom T\.'s 20-job pack \(after a £200\.00 refund\)$/);
+  referrals.voidPayment({ refundRef: 'pi_t1' }, { refundedPence: 20000 });
+  assert.strictEqual(db.prepare('SELECT amount_pence FROM referral_rewards WHERE id = ?').get(held.id).amount_pence, once.amount_pence, 'a resent event changes nothing');
+  // Still a paying customer after a part refund.
+  const me = referrals.summaryFor(aff.id);
+  assert.strictEqual(me.paying, 1);
+
+  // Paid out, then a second refund (running total £500): only the new part comes back.
+  db.prepare("UPDATE referral_rewards SET status = 'paid' WHERE id = ?").run(held.id);
+  referrals.voidPayment({ refundRef: 'pi_t1' }, { refundedPence: 50000 });
+  let claws = rewardsOf(aff.id).filter((r) => r.amount_pence < 0);
+  assert.strictEqual(claws.length, 1);
+  assert.strictEqual(claws[0].amount_pence, -(once.amount_pence - Math.round((96608 - 50000) * 0.2)));
+  assert.strictEqual(claws[0].reason, "Tom T.'s 20-job pack was part refunded (£500.00)");
+  referrals.voidPayment({ refundRef: 'pi_t1' }, { refundedPence: 50000 });
+  assert.strictEqual(rewardsOf(aff.id).filter((r) => r.amount_pence < 0).length, 1, 'a resent event books no second clawback');
+  // Then refunded in full: the rest of the paid commission comes back, once.
+  referrals.voidPayment({ refundRef: 'pi_t1' }, { refundedPence: 98000 });
+  claws = rewardsOf(aff.id).filter((r) => r.amount_pence < 0);
+  assert.strictEqual(claws.reduce((n, r) => n + r.amount_pence, 0), -once.amount_pence);
+  assert.strictEqual(claws[1].reason, "Tom T.'s 20-job pack was refunded");
+  referrals.voidPayment({ refundRef: 'pi_t1' }, { refundedPence: 98000 });
+  assert.strictEqual(rewardsOf(aff.id).filter((r) => r.amount_pence < 0).length, 2);
+  assert.strictEqual(referrals.summaryFor(aff.id).paying, 0);
+});
+
 test('payouts: refused on live keys, below the minimum, or without Stripe', async () => {
   const aff = makeUser({ email: 'payme@promo.test' });
   referrals.apply(aff.id, { terms: true });

@@ -84,7 +84,9 @@ export default function AffiliatePage() {
         <Stat value={data.joined} label="Sign-ups" />
         <Stat value={data.paying} label="Paying customers" />
         <Stat value={money(b.held)} label={'Held (' + data.hold_days + ' days)'} />
-        <Stat value={money(b.payable)} label="Payable" accent />
+        {b.payable < 0
+          ? <Stat value={money(-b.payable)} label="Comes off your next payout" />
+          : <Stat value={money(b.payable)} label="Payable" accent />}
         <Stat value={money(b.paid)} label="Paid to you" />
       </div>
 
@@ -113,7 +115,10 @@ export default function AffiliatePage() {
         {(!data.recent || !data.recent.length) ? (
           <p style={{ margin: 0, color: 'var(--text-muted)' }}>No commission yet. It appears here when a builder you sent pays for something.</p>
         ) : data.recent.map((r, i) => {
-          const s = REWARD_STATUS[r.status] || { label: r.status, tone: 'neutral' };
+          // A refund after payout: owed back, then taken off a payout.
+          const s = r.amount_pence < 0
+            ? (r.status === 'paid' ? { label: 'Deducted', tone: 'neutral' } : { label: 'Off next payout', tone: 'warning' })
+            : (REWARD_STATUS[r.status] || { label: r.status, tone: 'neutral' });
           return (
             <div key={i} style={{ display: 'flex', gap: 12, alignItems: 'center', padding: '9px 0', borderTop: i ? '1px solid var(--border)' : 'none' }}>
               <div style={{ flex: 1, minWidth: 0 }}>

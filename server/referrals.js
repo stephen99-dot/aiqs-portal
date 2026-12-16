@@ -232,6 +232,8 @@ function listPence({ kind, credits, plan, interval }) {
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 const nowIso = () => new Date().toISOString();
+// A payment that still stands: never refunded, or only refunded in part.
+const LIVE_PAYMENT = '(refunded_at IS NULL OR COALESCE(refunded_pence, amount_pence) < amount_pence)';
 const plusDays = (days, from) => new Date((from ? Date.parse(from) : Date.now()) + days * DAY).toISOString();
 const userById = (id) => (id ? db.prepare('SELECT * FROM users WHERE id = ?').get(id) || null : null);
 
@@ -478,7 +480,7 @@ function jobsReward(referral, payment) {
   } else if (payment.kind === 'subscription') {
     const key = (payment.plan === 'max_visualiser' ? 'ref_jobs_maxvis_' : 'ref_jobs_max_') + (payment.interval === 'year' ? 'year' : 'month');
     if (payment.interval !== 'year') {
-      const paid = db.prepare("SELECT COUNT(*) AS n FROM referral_payments WHERE referral_id = ? AND kind = 'subscription' AND interval = 'month' AND amount_pence > 0 AND refunded_at IS NULL").get(referral.id).n;
+      const paid = db.prepare("SELECT COUNT(*) AS n FROM referral_payments WHERE referral_id = ? AND kind = 'subscription' AND interval = 'month' AND amount_pence > 0 AND " + LIVE_PAYMENT).get(referral.id).n;
       if (paid < 2) return null;
     }
     jobs = setting(key);
@@ -528,7 +530,31 @@ function cashReason(pct, payment) {
   const referral = db.prepare('SELECT referred_id FROM referrals WHERE id = ?').get(payment.referral_id);
   const friend = referral ? userById(referral.referred_id) : null;
   const what = payment.kind === 'pack' ? (payment.credits || 0) + '-job pack' : planName(payment.plan) + ' ' + (payment.interval === 'year' ? 'yearly' : 'monthly');
-  return pct + '% of £' + (payment.base_pence / 100).toFixed(2) + ' collected from ' + shortName(friend) + "'s " + what;
+  return pct + '% of ' + money(payment.base_pence) + ' collected from ' + shortName(friend) + "'s " + what;
+}
+
+const money = (p) => (p < 0 ? '-' : '') + '£' + (Math.abs(p) / 100).toFixed(2);
+
+// The rate a cash reward was booked at ("20% of …"), else today's rate.
+function rewardPct(r) {
+  return Number((/^([\d.]+)%/.exec(r.reason || '') || [])[1]) || commissionPct(r.referrer_id);
+}
+
+// Cash still collected from a payment once `refunded` (its total refunds, in
+// the payment's currency) has gone back. A card refund comes out of what we
+// collected and Stripe keeps its fee; a store sale shrinks in proportion.
+function collectedAfterRefund(p, refunded) {
+  const gbpCard = p.source === 'stripe' && (!p.currency || p.currency === 'gbp');
+  if (gbpCard) return Math.max(0, p.base_pence - refunded);
+  return p.amount_pence > 0 ? Math.max(0, Math.round(p.base_pence * (p.amount_pence - refunded) / p.amount_pence)) : 0;
+}
+
+// "Jo B.'s 20-job pack was part refunded (£490.00)"
+function refundReason(payment, refunded, full) {
+  const referral = db.prepare('SELECT referred_id FROM referrals WHERE id = ?').get(payment.referral_id);
+  const friend = referral ? userById(referral.referred_id) : null;
+  const what = payment.kind === 'pack' ? (payment.credits || 0) + '-job pack' : planName(payment.plan) + ' ' + (payment.interval === 'year' ? 'yearly' : 'monthly');
+  return shortName(friend) + "'s " + what + (full ? ' was refunded' : ' was part refunded (' + money(refunded) + ')');
 }
 
 // The cash we keep from a payment, in GBP pence (see the top of this file).
@@ -607,14 +633,15 @@ async function stripeNetFor(stripe, paymentRef, refundRef) {
 
 async function settleStripePayment(stripe, paymentRef) {
   const p = db.prepare('SELECT * FROM referral_payments WHERE payment_ref = ?').get(String(paymentRef));
-  if (!p || p.source !== 'stripe' || p.net_source === 'stripe') return null;
+  // A refund has already reworked the commission on what was collected: leave it.
+  if (!p || p.source !== 'stripe' || p.net_source === 'stripe' || p.refunded_at) return null;
   const net = await stripeNetFor(stripe, p.payment_ref, p.refund_ref);
   if (net == null) return null;
   const base = Math.max(0, Math.round(net));
   db.prepare("UPDATE referral_payments SET base_pence = ?, net_source = 'stripe' WHERE id = ?").run(base, p.id);
   const fresh = { ...p, base_pence: base };
   for (const r of db.prepare("SELECT * FROM referral_rewards WHERE payment_ref = ? AND type = 'cash' AND status IN ('held','review','payable') AND amount_pence > 0 AND payout_id IS NULL").all(p.payment_ref)) {
-    const pct = Number((/^([\d.]+)%/.exec(r.reason || '') || [])[1]) || commissionPct(r.referrer_id);
+    const pct = rewardPct(r);
     const amount = Math.round(base * pct / 100);
     db.prepare('UPDATE referral_rewards SET amount_pence = ?, reason = ? WHERE id = ?').run(amount, cashReason(pct, fresh), r.id);
   }
@@ -658,6 +685,9 @@ function voidPayment(match, { refundedPence, reason } = {}) {
   for (const p of payments) {
     const refunded = refundedPence != null ? Math.min(p.amount_pence, Math.max(0, Math.round(refundedPence))) : p.amount_pence;
     const full = refunded >= p.amount_pence;
+    // Stripe sends the running total refunded, and resends events: a total
+    // no bigger than the one already booked changes nothing.
+    if (p.refunded_at && p.refunded_pence != null && refunded <= p.refunded_pence) continue;
     db.prepare('UPDATE referral_payments SET refunded_at = COALESCE(refunded_at, CURRENT_TIMESTAMP), refunded_pence = ? WHERE id = ?').run(refunded, p.id);
     const rewards = db.prepare("SELECT * FROM referral_rewards WHERE payment_ref = ? AND status != 'void' AND amount_pence >= 0").all(p.payment_ref);
     for (const r of rewards) {
@@ -672,27 +702,30 @@ function voidPayment(match, { refundedPence, reason } = {}) {
         }
         continue;
       }
-      // Cash: what the commission should now be.
-      // A card refund comes out of the cash we collected and Stripe keeps its
-      // fee, so what is left is the net less the refund; a store sale shrinks
-      // in proportion.
-      const gbpCard = p.source === 'stripe' && (!p.currency || p.currency === 'gbp') && p.base_pence > 0;
-      const left = gbpCard ? Math.max(0, p.base_pence - refunded) / p.base_pence : (p.amount_pence - refunded) / p.amount_pence;
-      const keep = full ? 0 : Math.round(r.amount_pence * left);
+      // Cash: what the commission should now be, worked from the whole
+      // payment and the total refunded so far.
+      const pct = rewardPct(r);
+      const left = full ? 0 : collectedAfterRefund(p, refunded);
+      const keep = full ? 0 : Math.round(left * pct / 100);
       if (['held', 'review', 'payable'].includes(r.status)) {
         if (keep > 0) {
-          db.prepare('UPDATE referral_rewards SET amount_pence = ?, reason = ? WHERE id = ?').run(keep, r.reason + ' (part refunded)', r.id);
+          db.prepare('UPDATE referral_rewards SET amount_pence = ?, reason = ? WHERE id = ?').run(keep, cashReason(pct, { ...p, base_pence: left }) + ' (after a ' + money(refunded) + ' refund)', r.id);
           out.reduced++;
         } else {
           db.prepare("UPDATE referral_rewards SET status = 'void', void_reason = ? WHERE id = ?").run(reason || 'payment refunded', r.id);
           out.voided++;
         }
-      } else if (r.status === 'paid' && r.amount_pence - keep > 0) {
-        insertReward({
-          referral_id: r.referral_id, referrer_id: r.referrer_id, type: 'cash', amount_pence: -(r.amount_pence - keep),
-          reason: 'Refund: ' + r.reason, payment_ref: p.payment_ref + ':refund', status: 'payable', hold_until: nowIso(),
-        });
-        out.clawed++;
+      } else if (r.status === 'paid') {
+        // Paid already: book what is owed back, less any earlier clawback.
+        const clawed = -db.prepare("SELECT COALESCE(SUM(amount_pence), 0) AS n FROM referral_rewards WHERE payment_ref = ? AND referral_id = ? AND amount_pence < 0 AND status != 'void'").get(p.payment_ref + ':refund', r.referral_id).n;
+        const owe = r.amount_pence - keep - clawed;
+        if (owe > 0) {
+          insertReward({
+            referral_id: r.referral_id, referrer_id: r.referrer_id, type: 'cash', amount_pence: -owe,
+            reason: refundReason(p, refunded, full), payment_ref: p.payment_ref + ':refund', status: 'payable', hold_until: nowIso(),
+          });
+          out.clawed++;
+        }
       }
     }
   }
@@ -753,7 +786,7 @@ function summaryFor(userId) {
   const refs = db.prepare("SELECT * FROM referrals WHERE referrer_id = ? AND status != 'void' ORDER BY created_at DESC").all(userId);
   const people = refs.map((r) => {
     const friend = userById(r.referred_id);
-    const paid = db.prepare('SELECT COUNT(*) AS n FROM referral_payments WHERE referral_id = ? AND refunded_at IS NULL').get(r.id).n;
+    const paid = db.prepare('SELECT COUNT(*) AS n FROM referral_payments WHERE referral_id = ? AND ' + LIVE_PAYMENT).get(r.id).n;
     const rewards = db.prepare("SELECT type, jobs, amount_pence, status, hold_until FROM referral_rewards WHERE referral_id = ? AND status != 'void'").all(r.id);
     const jobs = rewards.filter((x) => x.type === 'jobs');
     let state = 'joined';
@@ -1051,7 +1084,7 @@ function recordClaimedPending(userId) {
 function adminOverview() {
   const name = (id) => { const u = userById(id); return u ? { id: u.id, name: u.full_name || u.email, email: u.email, company: u.company || null } : { id, name: '(deleted)', email: null }; };
   const referrals = db.prepare('SELECT * FROM referrals ORDER BY created_at DESC LIMIT 300').all().map((r) => {
-    const pays = db.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(amount_pence), 0) AS total FROM referral_payments WHERE referral_id = ? AND refunded_at IS NULL').get(r.id);
+    const pays = db.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(amount_pence - COALESCE(refunded_pence, 0)), 0) AS total FROM referral_payments WHERE referral_id = ? AND ' + LIVE_PAYMENT).get(r.id);
     return { ...r, referrer: name(r.referrer_id), referred: name(r.referred_id), payments: pays.n, paid_pence: pays.total };
   });
   const queue = db.prepare("SELECT * FROM referral_rewards WHERE status = 'review' ORDER BY created_at").all()
@@ -1062,7 +1095,7 @@ function adminOverview() {
   const payouts = db.prepare('SELECT * FROM affiliate_payouts ORDER BY created_at DESC LIMIT 100').all().map((p) => ({ ...p, user: name(p.user_id) }));
   const totals = {
     referrals: db.prepare('SELECT COUNT(*) AS n FROM referrals').get().n,
-    paying: db.prepare('SELECT COUNT(DISTINCT referral_id) AS n FROM referral_payments WHERE refunded_at IS NULL').get().n,
+    paying: db.prepare('SELECT COUNT(DISTINCT referral_id) AS n FROM referral_payments WHERE ' + LIVE_PAYMENT).get().n,
     jobs_granted: db.prepare("SELECT COALESCE(SUM(jobs), 0) AS n FROM referral_rewards WHERE type = 'jobs' AND status = 'granted'").get().n,
     jobs_held: db.prepare("SELECT COALESCE(SUM(jobs), 0) AS n FROM referral_rewards WHERE type = 'jobs' AND status = 'held'").get().n,
     cash_payable_pence: db.prepare("SELECT COALESCE(SUM(amount_pence), 0) AS n FROM referral_rewards WHERE type = 'cash' AND status = 'payable'").get().n,
