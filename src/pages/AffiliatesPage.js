@@ -219,17 +219,13 @@ export default function AffiliatesPage() {
         </div>
       </header>
 
-      {/* Hero */}
+      {/* Hero: the offer on the left, the apply form on the right */}
       <section className="aff-hero">
         <div className="aff-wrap">
           <div>
             <div className="aff-eyebrow">AI QS affiliate programme</div>
             <h1>Send builders our way. <em>Earn {pct}%</em> for {months} months.</h1>
             <p>Your link gives builders their first Bill of Quantities free (worth {freeBoq}). Every time they buy a job pack or MAX in their first {months} months, you get {pct}% of what we collect, paid straight to your bank.</p>
-            <div className="aff-hero-ctas">
-              <a href="#apply" className="aff-btn aff-btn--primary">Apply in 2 minutes</a>
-              <a href="#earnings" className="aff-btn aff-btn--ghost">Work out your earnings</a>
-            </div>
             {ex.pack20 && (
               <div className="aff-chips">
                 <span className="aff-chip"><strong>{money(ex.pack20.commission_pence)}</strong> from one 20-job pack</span>
@@ -237,20 +233,14 @@ export default function AffiliatesPage() {
                 <span className="aff-chip"><strong>£0</strong> to join</span>
               </div>
             )}
+            <ol className="aff-next aff-next--hero">
+              <li><span>Apply here. It takes two minutes{user ? '' : ' and makes your account'}.</span></li>
+              <li><span>We review it, usually within two working days, and email you.</span></li>
+              <li><span>Share your link, connect Stripe, and watch the commission land.</span></li>
+            </ol>
+            <a href="#earnings" className="aff-hero-link">Work out what you could earn ↓</a>
           </div>
-          {ex.pack20 && (
-            <div className="aff-demo" aria-label="Example of the affiliate dashboard">
-              <div className="aff-demo-head"><span>Your affiliate dashboard</span><span className="aff-demo-tag">Example</span></div>
-              <div className="aff-demo-stats">
-                <div className="aff-demo-stat"><b>3</b><span>Builders</span></div>
-                <div className="aff-demo-stat"><b>{pounds(ex.pack20.commission_pence + ex.max_year.commission_pence + ex.max_month.commission_pence * 3)}</b><span>Earned</span></div>
-                <div className="aff-demo-stat"><b>{pounds(ex.pack20.commission_pence)}</b><span>Paid out</span></div>
-              </div>
-              <div className="aff-demo-row"><div>Builder 1 · 20-job pack<small>{pct}% of {money(ex.pack20.collected_pence)} collected</small></div><span className="aff-demo-amt">+{money(ex.pack20.commission_pence)}</span></div>
-              <div className="aff-demo-row"><div>Builder 2 · MAX yearly<small>{pct}% of {money(ex.max_year.collected_pence)} collected</small></div><span className="aff-demo-amt">+{money(ex.max_year.commission_pence)}</span></div>
-              <div className="aff-demo-row"><div>Builder 3 · MAX monthly<small>every month for {months} months</small></div><span className="aff-demo-amt">+{money(ex.max_month.commission_pence)}/mo</span></div>
-            </div>
-          )}
+          <div className="aff-card aff-hero-form" id="apply" ref={applyRef}>{panel}</div>
         </div>
       </section>
 
@@ -298,20 +288,39 @@ export default function AffiliatesPage() {
               <p className="aff-fine">An estimate from today's prices for builders who pay by card: {pct}% of the payment less VAT and the card fee. Monthly plans count for {months} months while the builder stays subscribed, so their commission reaches you month by month. App Store payments earn a little less. What you really earn depends on what each builder buys.</p>
             </div>
           </div>
-          {info && info.examples && (
-            <table className="aff-table">
-              <thead><tr><th>When a builder you send buys</th><th>They pay</th><th>You get</th></tr></thead>
-              <tbody>
-                {info.examples.map((e) => (
-                  <tr key={e.key}>
-                    <td>{e.label}</td>
-                    <td>{money(e.price_pence)}{e.monthly ? ' a month' : ''}</td>
-                    <td><strong>{money(e.commission_pence)}</strong>{e.monthly ? ' a month, up to ' + money(e.per_builder_pence) : ''}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+          <div className="aff-paid">
+            <div>
+              {info && info.examples && (
+                <table className="aff-table">
+                  <thead><tr><th>When a builder you send buys</th><th>They pay</th><th>You get</th></tr></thead>
+                  <tbody>
+                    {info.examples.map((e) => (
+                      <tr key={e.key}>
+                        <td>{e.label}</td>
+                        <td>{money(e.price_pence)}{e.monthly ? ' a month' : ''}</td>
+                        <td><strong>{money(e.commission_pence)}</strong>{e.monthly ? ' a month, up to ' + money(e.per_builder_pence) : ''}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+            <div>
+              {ex.pack20 && (
+                <div className="aff-demo" aria-label="Example of the affiliate dashboard">
+                  <div className="aff-demo-head"><span>Your affiliate dashboard</span><span className="aff-demo-tag">Example</span></div>
+                  <div className="aff-demo-stats">
+                    <div className="aff-demo-stat"><b>3</b><span>Builders</span></div>
+                    <div className="aff-demo-stat"><b>{pounds(ex.pack20.commission_pence + ex.max_year.commission_pence + ex.max_month.commission_pence * 3)}</b><span>Earned</span></div>
+                    <div className="aff-demo-stat"><b>{pounds(ex.pack20.commission_pence)}</b><span>Paid out</span></div>
+                  </div>
+                  <div className="aff-demo-row"><div>Builder 1 · 20-job pack<small>{pct}% of {money(ex.pack20.collected_pence)} collected</small></div><span className="aff-demo-amt">+{money(ex.pack20.commission_pence)}</span></div>
+                  <div className="aff-demo-row"><div>Builder 2 · MAX yearly<small>{pct}% of {money(ex.max_year.collected_pence)} collected</small></div><span className="aff-demo-amt">+{money(ex.max_year.commission_pence)}</span></div>
+                  <div className="aff-demo-row"><div>Builder 3 · MAX monthly<small>every month for {months} months</small></div><span className="aff-demo-amt">+{money(ex.max_month.commission_pence)}/mo</span></div>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       </section>
 
@@ -437,23 +446,6 @@ export default function AffiliatesPage() {
               <details key={q}><summary>{q}</summary><p>{a}</p></details>
             ))}
           </div>
-        </div>
-      </section>
-
-      {/* Apply */}
-      <section className="aff-section aff-section--alt" id="apply" ref={applyRef}>
-        <div className="aff-wrap aff-apply">
-          <div>
-            <div className="aff-eyebrow">Apply</div>
-            <h2 className="aff-h2">Start earning from the builders you know</h2>
-            <p className="aff-lead" style={{ marginBottom: 0 }}>{pct}% of what we collect, for {months} months, on every builder you send.</p>
-            <ol className="aff-next">
-              <li><span>Apply here. It takes two minutes and makes your account.</span></li>
-              <li><span>We review it, usually within two working days, and email you.</span></li>
-              <li><span>Share your link, connect Stripe, and watch the commission land.</span></li>
-            </ol>
-          </div>
-          <div className="aff-card" style={{ padding: 28 }}>{panel}</div>
         </div>
       </section>
 
