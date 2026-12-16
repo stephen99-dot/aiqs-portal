@@ -11,11 +11,12 @@
 //                   earns nothing.
 //   an affiliate    cash: a share (20%) of the cash collected from the
 //                   friend, packs and MAX, for their first 12 months. Cash
-//                   collected is what reaches us: a card payment less
-//                   Stripe's fee (read from Stripe; estimated until it can
-//                   be), an App Store / Google Play sale less the store's
-//                   commission and the VAT it deducts. Paid out by Stripe
-//                   Connect transfer when the admin presses Pay.
+//                   collected is what we keep, before VAT: a card payment
+//                   less the VAT in it and Stripe's fee (read from Stripe;
+//                   estimated until it can be), an App Store / Google Play
+//                   sale less the VAT the store deducts and its commission.
+//                   Paid out by Stripe Connect transfer when the admin
+//                   presses Pay.
 //
 // Every reward is held first (jobs 14 days, cash 30) and voided if the payment
 // behind it is refunded inside that time. A refund after cash was paid out
@@ -162,13 +163,13 @@ const SETTINGS = {
   ref_jobs_maxvis_year: { label: 'Free jobs for MAX + Visualiser yearly', value: 3, min: 0, max: 20 },
   ref_jobs_hold_days: { label: 'Days free jobs are held before they land', value: 14, min: 0, max: 90 },
   ref_jobs_monthly_cap: { label: 'Most free jobs one person can earn in a month (more goes to review)', value: 20, min: 1, max: 500 },
-  ref_cash_pct: { label: 'Affiliate commission, % of the cash collected (after payment fees)', value: 20, min: 0, max: 50, decimals: true },
+  ref_cash_pct: { label: 'Affiliate commission, % of the cash collected (after VAT and payment fees)', value: 20, min: 0, max: 50, decimals: true },
   ref_cash_months: { label: 'Months an affiliate earns on each customer', value: 12, min: 1, max: 60 },
   ref_cash_hold_days: { label: 'Days commission is held before it can be paid', value: 30, min: 0, max: 120 },
   ref_min_payout_pence: { label: 'Smallest payout, in pence', value: 2500, min: 100, max: 100000 },
   ref_apple_keep_pct: { label: 'App Store: % of the price (ex VAT) Apple pays us after its commission', value: 85, min: 0, max: 100, decimals: true },
   ref_google_keep_pct: { label: 'Google Play: % of the price (ex VAT) Google pays us after its fee', value: 85, min: 0, max: 100, decimals: true },
-  ref_store_vat_pct: { label: 'VAT the app stores take off before paying us, %', value: 20, min: 0, max: 30, decimals: true },
+  ref_vat_pct: { label: 'VAT taken off card and app store payments before commission, %', value: 20, min: 0, max: 30, decimals: true },
   ref_stripe_fee_pct: { label: "Stripe fee estimate (until Stripe's real fee is read), %", value: 1.5, min: 0, max: 10, decimals: true },
   ref_stripe_fee_fixed_pence: { label: 'Stripe fee estimate, fixed part in pence', value: 20, min: 0, max: 500 },
   ref_attach_days: { label: 'Days after sign-up a referral code can still be added', value: 30, min: 0, max: 365 },
@@ -430,7 +431,7 @@ function attach({ userId, code, source }) {
   }
   const who = shortName(friend);
   const earn = rewardType === 'cash'
-    ? 'You earn ' + commissionPct(referrer.id) + '% of the cash we collect from them (after payment fees) for their first ' + setting('ref_cash_months') + ' months.'
+    ? 'You earn ' + commissionPct(referrer.id) + '% of the cash we collect from them (after VAT and payment fees) for their first ' + setting('ref_cash_months') + ' months.'
     : 'When they buy a job pack or a MAX package, free jobs land on your account.';
   mail(referrer.email, who + ' joined AI QS with your link', who + ' joined with your link', [
     who + ' has just created an AI QS account using your referral link. Their first BoQ is free, from you.',
@@ -540,12 +541,17 @@ function rewardPct(r) {
   return Number((/^([\d.]+)%/.exec(r.reason || '') || [])[1]) || commissionPct(r.referrer_id);
 }
 
+// The VAT inside a VAT-inclusive amount, and an amount with its VAT taken out.
+const vatIn = (amount) => Math.round(amount * setting('ref_vat_pct') / (100 + setting('ref_vat_pct')));
+const exVat = (amount) => amount - vatIn(amount);
+
 // Cash still collected from a payment once `refunded` (its total refunds, in
 // the payment's currency) has gone back. A card refund comes out of what we
-// collected and Stripe keeps its fee; a store sale shrinks in proportion.
+// collected (less the VAT it carries) and Stripe keeps its fee; a store sale
+// shrinks in proportion.
 function collectedAfterRefund(p, refunded) {
   const gbpCard = p.source === 'stripe' && (!p.currency || p.currency === 'gbp');
-  if (gbpCard) return Math.max(0, p.base_pence - refunded);
+  if (gbpCard) return Math.max(0, p.base_pence - exVat(refunded));
   return p.amount_pence > 0 ? Math.max(0, Math.round(p.base_pence * (p.amount_pence - refunded) / p.amount_pence)) : 0;
 }
 
@@ -557,18 +563,18 @@ function refundReason(payment, refunded, full) {
   return shortName(friend) + "'s " + what + (full ? ' was refunded' : ' was part refunded (' + money(refunded) + ')');
 }
 
-// The cash we keep from a payment, in GBP pence (see the top of this file).
+// The cash we keep from a payment, ex VAT, in GBP pence (see the top of
+// this file). Prices are VAT-inclusive.
 //   netPence   Stripe's own net (amount less its fee), when it is known
 function cashCollected({ source, kind, credits, plan, interval, amount, currency, netPence }) {
   if (source === 'apple' || source === 'google') {
     const gbp = String(currency || '').toLowerCase() === 'gbp' && source === 'apple' ? amount : listPence({ kind, credits, plan, interval });
-    const exVat = gbp / (1 + setting('ref_store_vat_pct') / 100);
     const keep = setting(source === 'apple' ? 'ref_apple_keep_pct' : 'ref_google_keep_pct');
-    return { base: Math.max(0, Math.round(exVat * keep / 100)), net_source: source + '_estimate' };
+    return { base: Math.max(0, Math.round(exVat(gbp) * keep / 100)), net_source: source + '_estimate' };
   }
-  if (netPence != null && Number.isFinite(Number(netPence))) return { base: Math.max(0, Math.round(Number(netPence))), net_source: 'stripe' };
+  if (netPence != null && Number.isFinite(Number(netPence))) return { base: Math.max(0, Math.round(Number(netPence)) - vatIn(amount)), net_source: 'stripe' };
   const fee = Math.round(amount * setting('ref_stripe_fee_pct') / 100) + setting('ref_stripe_fee_fixed_pence');
-  return { base: Math.max(0, amount - fee), net_source: 'estimate' };
+  return { base: Math.max(0, amount - fee - vatIn(amount)), net_source: 'estimate' };
 }
 
 // Record one of a referred customer's payments, once, and book what it earns.
@@ -637,7 +643,8 @@ async function settleStripePayment(stripe, paymentRef) {
   if (!p || p.source !== 'stripe' || p.net_source === 'stripe' || p.refunded_at) return null;
   const net = await stripeNetFor(stripe, p.payment_ref, p.refund_ref);
   if (net == null) return null;
-  const base = Math.max(0, Math.round(net));
+  // Stripe's net still has the VAT in it.
+  const base = Math.max(0, Math.round(net) - vatIn(p.amount_pence));
   db.prepare("UPDATE referral_payments SET base_pence = ?, net_source = 'stripe' WHERE id = ?").run(base, p.id);
   const fresh = { ...p, base_pence: base };
   for (const r of db.prepare("SELECT * FROM referral_rewards WHERE payment_ref = ? AND type = 'cash' AND status IN ('held','review','payable') AND amount_pence > 0 AND payout_id IS NULL").all(p.payment_ref)) {
@@ -867,7 +874,7 @@ function apply(userId, { website, audience, how_promote, terms }) {
   ], { ctaText: 'Review it', ctaUrl: portalUrl() + '/admin?tab=referrals' });
   mail(user.email, 'We have your affiliate application', 'Thanks for applying', [
     "Thanks for applying to the AI QS affiliate programme. We'll look at your application and email you within two working days.",
-    'Once you are approved you will earn ' + setting('ref_cash_pct') + '% of the cash we collect from the builders you send us (after card or app store fees) for their first ' + setting('ref_cash_months') + ' months.',
+    'Once you are approved you will earn ' + setting('ref_cash_pct') + '% of the cash we collect from the builders you send us (after VAT and card or app store fees) for their first ' + setting('ref_cash_months') + ' months.',
   ]);
   return { ok: true, status: 'pending' };
 }
@@ -885,7 +892,7 @@ function review(userId, decision, adminId, note) {
     logActivity(user, 'affiliate_approved', 'approved as an affiliate');
     mail(user.email, "You're an AI QS affiliate", "You're approved", [
       'Welcome to the AI QS affiliate programme. Your link is ready: ' + linkFor(codeFor(userId)),
-      'Every builder who signs up through it gets their first BoQ free, and you earn ' + commissionPct(userId) + '% of the cash we collect from them (after card or app store fees) for their first ' + setting('ref_cash_months') + ' months.',
+      'Every builder who signs up through it gets their first BoQ free, and you earn ' + commissionPct(userId) + '% of the cash we collect from them (after VAT and card or app store fees) for their first ' + setting('ref_cash_months') + ' months.',
       'Connect a Stripe account from your dashboard so we can pay you.',
     ], { ctaText: 'Open your affiliate dashboard', ctaUrl: portalUrl() + '/affiliate' });
     push(userId, "You're an AI QS affiliate", 'Your link is ready. Connect Stripe to get paid.', '/affiliate');

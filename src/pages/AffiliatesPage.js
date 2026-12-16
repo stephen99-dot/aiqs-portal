@@ -19,7 +19,7 @@ export function AffiliateTerms({ info }) {
   const min = info ? money(info.min_payout_pence) : '£25.00';
   return (
     <ul style={{ margin: '0 0 0 18px', padding: 0, lineHeight: 1.7, fontSize: 14 }}>
-      <li>You earn {pct}% of the cash AI QS collects from each builder you refer (job packs and MAX packages) for their first {months} months after they join. Cash collected is what reaches us after the payment provider's fee: the card fee on payments made on our website, or the App Store or Google Play commission and the VAT they deduct on payments made in the app.</li>
+      <li>You earn {pct}% of the cash AI QS collects from each builder you refer (job packs and MAX packages) for their first {months} months after they join. Cash collected is what we keep after VAT and the payment provider's fee: the VAT and card fee on payments made on our website, or the VAT and App Store or Google Play commission on payments made in the app.</li>
       <li>A builder counts for you only if they are new to AI QS and join with your link or code. Referring yourself or your own business does not count.</li>
       <li>Commission is held for {hold} days and cancelled if the payment is refunded or disputed. A refund after you have been paid is taken off your next payout.</li>
       <li>We pay by Stripe to your own connected Stripe account once at least {min} is payable. You are responsible for your own tax.</li>
@@ -150,7 +150,7 @@ export default function AffiliatesPage() {
             <div style={{ display: 'inline-block', padding: '6px 14px', borderRadius: 999, background: 'rgba(245,158,11,0.12)', color: '#B45309', fontSize: 13, fontWeight: 700, marginBottom: 14 }}>Affiliate programme</div>
             <h1 style={{ fontSize: 34, lineHeight: 1.15, fontWeight: 800, color: t.text, margin: '0 0 14px' }}>Earn {pct}% for {months} months on every builder you send us</h1>
             <p style={{ fontSize: 16, color: t.textMuted, lineHeight: 1.7, margin: '0 0 22px' }}>
-              Talk to builders? Share your link. They get their first Bill of Quantities free. You get {pct}% of the cash we collect from them (after card or app store fees), on job packs and MAX packages, for their first {months} months, paid straight to your bank through Stripe.
+              Talk to builders? Share your link. They get their first Bill of Quantities free. You get {pct}% of the cash we collect from them (after VAT and card or app store fees), on job packs and MAX packages, for their first {months} months, paid straight to your bank through Stripe.
             </p>
             {[
               ['Apply', 'Tell us who you reach and how. We review every application, usually within two working days.'],

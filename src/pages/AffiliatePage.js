@@ -71,7 +71,7 @@ export default function AffiliatePage() {
           <div style={{ flex: '1 1 320px', minWidth: 0 }}>
             <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 6 }}>Your affiliate link</div>
             <div style={{ fontSize: '1.05rem', fontWeight: 700, wordBreak: 'break-all', marginBottom: 6 }}>{data.link}</div>
-            <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: 14 }}>Code <strong style={{ color: 'var(--text-primary)' }}>{data.code}</strong> · {data.commission_pct}% of the cash collected for {data.months} months, after card or app store fees</div>
+            <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: 14 }}>Code <strong style={{ color: 'var(--text-primary)' }}>{data.code}</strong> · {data.commission_pct}% of the cash collected for {data.months} months, after VAT and card or app store fees</div>
             <ShareButtons link={data.link} />
           </div>
           <QrCode value={data.link} size={140} title="QR code for your affiliate link" />
