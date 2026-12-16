@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiFetch } from '../utils/api';
-import { Button, Card, Banner, Badge, Stat, PageHeader, SkeletonCard, useToast } from '../ui';
+import { Button, Card, Banner, Badge, Stat, PageHeader, SkeletonCard, Input, useToast } from '../ui';
 import QrCode from '../components/QrCode';
 import { isNative } from '../native/platform';
+import { normaliseCode } from '../utils/referral';
 
 // ═══ Settings → Refer a builder ══════════════════════════════════════════════
 // Your link, ways to share it, what you earn and who has joined. Free jobs for
@@ -47,13 +48,54 @@ function fmt(iso) {
   return isNaN(d) ? '' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+// "Did someone send you?" A new account that missed the code at sign-up can
+// type it here, for as long as the server would still accept it (new, not yet
+// paid, no referrer). It credits whoever sent them.
+function AddCodeCard({ until, onAdded }) {
+  const toast = useToast();
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function add(e) {
+    e.preventDefault();
+    setError('');
+    const c = normaliseCode(code);
+    if (c.length < 4) { setError('Please type the code you were given.'); return; }
+    setBusy(true);
+    try {
+      const out = await apiFetch('/referrals/claim', { method: 'POST', body: JSON.stringify({ code: c, source: isNative() ? 'app' : 'claim' }) });
+      toast.success(out.name ? 'Code added. ' + out.name + ' gets the credit.' : 'Code added.');
+      onAdded();
+    } catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  }
+  return (
+    <Card style={{ marginBottom: 20 }} id="add-code">
+      <Card.Body>
+        <form onSubmit={add} style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+          <div style={{ flex: '1 1 260px', minWidth: 0 }}>
+            <div style={{ fontWeight: 700, marginBottom: 4 }}>Did someone send you to AI QS?</div>
+            <div style={{ fontSize: '0.88rem', color: 'var(--text-muted)', lineHeight: 1.55 }}>
+              Type the code they gave you so they get the credit.{until ? ' You can add one until ' + fmt(until) + '.' : ''}
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: 8, flex: '0 1 320px' }}>
+            <Input value={code} onChange={(e) => setCode(normaliseCode(e.target.value))} placeholder="e.g. DAVE42" aria-label="Referral code" autoCapitalize="characters" style={{ minWidth: 0 }} />
+            <Button type="submit" disabled={busy}>{busy ? 'Adding…' : 'Add code'}</Button>
+          </div>
+        </form>
+        {error && <div role="alert" style={{ marginTop: 10, color: 'var(--danger)', fontSize: '0.88rem' }}>{error}</div>}
+      </Card.Body>
+    </Card>
+  );
+}
+
 export default function ReferPage() {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    apiFetch('/referrals/me').then(setData).catch((e) => setError(e.message));
-  }, []);
+  function load() { apiFetch('/referrals/me').then(setData).catch((e) => setError(e.message)); }
+  useEffect(load, []);
 
   if (error) return <div className="page" style={{ maxWidth: 900 }}><PageHeader title="Refer a builder" /><Banner tone="danger">{error}</Banner></div>;
   if (!data) return <div className="page" style={{ maxWidth: 900 }}><PageHeader title="Refer a builder" /><SkeletonCard /></div>;
@@ -70,13 +112,15 @@ export default function ReferPage() {
           : 'Builders you send get their first BoQ free. When they buy, you get free jobs.'}
       />
 
+      {data.add_code && data.add_code.open && <AddCodeCard until={data.add_code.until} onAdded={load} />}
+
       <Card style={{ marginBottom: 20 }}>
         <Card.Body>
         <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', alignItems: 'center' }}>
           <div style={{ flex: '1 1 320px', minWidth: 0 }}>
             <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 6 }}>Your link</div>
             <div style={{ fontSize: '1.05rem', fontWeight: 700, wordBreak: 'break-all', marginBottom: 6 }}>{data.link}</div>
-            <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: 14 }}>Or they can type your code <strong style={{ color: 'var(--text-primary)' }}>{data.code}</strong> when they sign up.</div>
+            <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: 14, lineHeight: 1.55 }}>Or they can type your code <strong style={{ color: 'var(--text-primary)' }}>{data.code}</strong> in the <em>Referral code</em> box when they sign up, or on our website's Send Drawings form.</div>
             <ShareButtons link={data.link} />
           </div>
           <div style={{ flex: '0 0 auto' }}>
@@ -152,6 +196,10 @@ export default function ReferPage() {
           {(aff.status === 'none' || aff.status === 'rejected') && <span>Got an audience of builders? <Link to="/affiliates" style={{ fontWeight: 700, color: 'var(--accent)' }}>Become an affiliate</Link> and earn commission instead of free jobs.</span>}
           {aff.status === 'suspended' && <span>Your affiliate account is on hold. Please contact us.</span>}
         </Banner>
+      )}
+
+      {data.add_code && data.add_code.referred_by && (
+        <p style={{ margin: '16px 0 0', color: 'var(--text-muted)', fontSize: '0.82rem' }}>You joined with {data.add_code.referred_by}'s code.</p>
       )}
     </div>
   );

@@ -397,6 +397,26 @@ function flagsFor(referrer, friend) {
 
 // Link a new account to the person whose code it came with.
 //   source  'register' | 'google' | 'app' | 'website' | 'claim' | 'admin'
+function createdMs(u) {
+  const raw = String((u && u.created_at) || '');
+  return Date.parse(raw.replace(' ', 'T') + (/Z|[+-]\d\d:?\d\d$/.test(raw) ? '' : 'Z'));
+}
+
+// Can this account still type in the code of whoever sent them? Yes while it
+// is new (ref_attach_days), has not paid, and has no referrer yet. The same
+// rules attach() applies, so the box only shows when adding a code can work.
+function addCodeState(userId) {
+  const u = userById(userId);
+  if (!u || u.role === 'system' || u.role === 'admin') return { open: false };
+  const ref = db.prepare('SELECT referrer_id, status FROM referrals WHERE referred_id = ?').get(userId);
+  if (ref) return ref.status === 'void' ? { open: false } : { open: false, referred_by: firstName(userById(ref.referrer_id)) };
+  const created = createdMs(u);
+  const until = Number.isFinite(created) ? created + setting('ref_attach_days') * DAY : null;
+  if (until != null && Date.now() > until) return { open: false };
+  if (hasPaid(u)) return { open: false };
+  return { open: true, until: until != null ? new Date(until).toISOString() : null };
+}
+
 // Returns { ok: true, referral } or { ok: false, reason }.
 function attach({ userId, code, source }) {
   const c = normaliseCode(code);
@@ -410,7 +430,7 @@ function attach({ userId, code, source }) {
   if (db.prepare('SELECT 1 FROM referrals WHERE referred_id = ?').get(friend.id)) return { ok: false, reason: 'already_referred' };
   // The two cannot have referred each other.
   if (db.prepare('SELECT 1 FROM referrals WHERE referrer_id = ? AND referred_id = ?').get(friend.id, referrer.id)) return { ok: false, reason: 'circular' };
-  const created = Date.parse(String(friend.created_at || '').replace(' ', 'T') + (/Z|[+-]\d\d:?\d\d$/.test(String(friend.created_at || '')) ? '' : 'Z'));
+  const created = createdMs(friend);
   if (Number.isFinite(created) && source !== 'admin' && Date.now() - created > setting('ref_attach_days') * DAY) return { ok: false, reason: 'too_late' };
   if (source !== 'admin' && hasPaid(friend)) return { ok: false, reason: 'already_customer' };
 
@@ -575,6 +595,30 @@ function cashCollected({ source, kind, credits, plan, interval, amount, currency
   if (netPence != null && Number.isFinite(Number(netPence))) return { base: Math.max(0, Math.round(Number(netPence)) - vatIn(amount)), net_source: 'stripe' };
   const fee = Math.round(amount * setting('ref_stripe_fee_pct') / 100) + setting('ref_stripe_fee_fixed_pence');
   return { base: Math.max(0, amount - fee - vatIn(amount)), net_source: 'estimate' };
+}
+
+// What one builder earns an affiliate, product by product, paying by card
+// (after VAT and the Stripe fee estimate): the figures on the public page.
+const EXAMPLES = [
+  { key: 'pack5', label: '5-job pack', kind: 'pack', credits: 5 },
+  { key: 'pack10', label: '10-job pack', kind: 'pack', credits: 10 },
+  { key: 'pack20', label: '20-job pack', kind: 'pack', credits: 20 },
+  { key: 'max_month', label: 'MAX monthly', kind: 'subscription', plan: 'max', interval: 'month' },
+  { key: 'max_year', label: 'MAX yearly', kind: 'subscription', plan: 'max', interval: 'year' },
+  { key: 'maxvis_month', label: 'MAX + Visualiser monthly', kind: 'subscription', plan: 'max_visualiser', interval: 'month' },
+  { key: 'maxvis_year', label: 'MAX + Visualiser yearly', kind: 'subscription', plan: 'max_visualiser', interval: 'year' },
+];
+function earningsExamples() {
+  const pct = setting('ref_cash_pct');
+  const months = setting('ref_cash_months');
+  return EXAMPLES.map(({ key, label, ...what }) => {
+    const price = listPence(what);
+    const collected = cashCollected({ source: 'stripe', ...what, amount: price, currency: 'gbp' }).base;
+    const each = Math.round(collected * pct / 100);
+    // A monthly plan pays every month of the window; a pack or a year once.
+    const payments = what.interval === 'month' ? months : 1;
+    return { key, label, price_pence: price, collected_pence: collected, commission_pence: each, payments, per_builder_pence: each * payments, monthly: what.interval === 'month' };
+  });
 }
 
 // Record one of a referred customer's payments, once, and book what it earns.
@@ -825,6 +869,7 @@ function summaryFor(userId) {
     rewards: rewardTable(),
     hold_days: setting('ref_jobs_hold_days'),
     affiliate: affiliateSummary(userId),
+    add_code: addCodeState(userId),
   };
 }
 
@@ -1158,5 +1203,5 @@ module.exports = {
   connectLink, refreshConnect, payout, balances, adminOverview, decideReward, decideReferral,
   firstName, shortName, TERMS_VERSION,
   quietly, isReferred, recordStripeInvoice, recordStripeSubscriptionHistory, stripeRefund, recordClaimedPending,
-  cashCollected, stripeNetFor, settleStripePayment, settleStripeEstimates,
+  cashCollected, stripeNetFor, settleStripePayment, settleStripeEstimates, earningsExamples, addCodeState,
 };

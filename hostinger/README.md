@@ -1,5 +1,9 @@
 # Hostinger uploads for theaiqs.co.uk
 
+> **The live site's source is the `stephen99-dot/aiqs-website` repository.**
+> Hostinger deploys it from GitHub, so change pages there (a push to its
+> `main` goes live), not here. The copies in this folder are not deployed.
+
 The marketing site (homepage-default.php and the static pages it links) is
 hosted on Hostinger, not served by this repo's Express app. The files in
 this folder belong in the site root on Hostinger, alongside the homepage.

@@ -424,6 +424,29 @@ test('HTTP: register with a code, the landing lookup, claim and the referral pag
   assert.strictEqual(notAdmin.status, 403);
 });
 
+test('add a code later: open while new, unpaid and unreferred; shut once linked, old or paying', async () => {
+  const ref = makeUser({ name: 'Lena Later' });
+  const code = referrals.codeFor(ref.id);
+  const fresh = makeUser({ name: 'Fred Fresh' });
+  const tok = generateToken(fresh);
+  let me = await call('GET', '/api/referrals/me', null, tok);
+  assert.strictEqual(me.body.add_code.open, true);
+  assert.ok(Date.parse(me.body.add_code.until) > Date.now());
+  const claim = await call('POST', '/api/referrals/claim', { code }, tok);
+  assert.strictEqual(claim.status, 200);
+  me = await call('GET', '/api/referrals/me', null, tok);
+  assert.deepStrictEqual(me.body.add_code, { open: false, referred_by: 'Lena' });
+
+  const old = makeUser({ name: 'Olly Old', createdAt: '2020-01-01 10:00:00' });
+  assert.strictEqual(referrals.addCodeState(old.id).open, false);
+  const payer = makeUser({ name: 'Pam Payer' });
+  db.prepare("INSERT INTO usage_log (id, user_id, action, detail) VALUES ('ul_later', ?, 'doc_paid', 'Stripe checkout cs_later')").run(payer.id);
+  assert.strictEqual(referrals.addCodeState(payer.id).open, false);
+  // Never offered where attach() would refuse.
+  assert.strictEqual(referrals.attach({ userId: payer.id, code, source: 'claim' }).ok, false);
+  assert.strictEqual(referrals.attach({ userId: old.id, code, source: 'claim' }).ok, false);
+});
+
 test('HTTP: public affiliate application makes an account with no free BoQ and signs them in', async () => {
   const r = await call('POST', '/api/public/affiliates/apply', { fullName: 'Pat Promoter', email: 'pat@promoter.test', password: 'password123', website: 'https://pat.test', audience: 'builders on TikTok', how_promote: 'videos', terms: true });
   assert.strictEqual(r.status, 201);

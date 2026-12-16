@@ -48,6 +48,11 @@ export default function ReferralCard({ variant = 'dashboard' }) {
             <div style={{ fontSize: '0.88rem', color: 'var(--text-muted)', lineHeight: 1.55 }}>
               {line} <Link to="/refer" style={{ fontWeight: 600, color: 'var(--accent)' }}>{data.joined > 0 ? 'Your referrals (' + data.joined + ')' : 'How it works'}</Link>
             </div>
+            {variant === 'dashboard' && data.add_code && data.add_code.open && (
+              <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: 6 }}>
+                Someone give you a code? <Link to="/refer#add-code" style={{ fontWeight: 600, color: 'var(--accent)' }}>Add it here</Link>
+              </div>
+            )}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <ShareButtons link={data.link} />
