@@ -1094,6 +1094,8 @@ body {
       <div style="position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden;" aria-hidden="true">
         <label>Leave this empty <input type="text" name="website" tabindex="-1" autocomplete="off"></label>
       </div>
+      <!-- Referral code from someone's link (?ref=CODE), filled in by the referral script at the bottom of the page. -->
+      <input type="hidden" name="ref" id="aiqsRef" value="">
 
       <div class="section-label">Your Details</div>
       <div class="field-row">
@@ -1103,12 +1105,6 @@ body {
       <div class="field-row">
         <div class="field"><label>Email Address <span class="req">*</span></label><input type="email" name="email" placeholder="john@example.com" required></div>
         <div class="field"><label>Phone Number</label><input type="tel" name="phone" placeholder="+44 7700 000000"></div>
-      </div>
-      <!-- Referral code: filled in from someone's link (?ref=CODE) by the referral script at the bottom of the page, or typed in. Optional. -->
-      <div class="field">
-        <label for="aiqsRef">Referral code <span style="color:var(--text-muted);font-weight:400;text-transform:none;">(optional)</span></label>
-        <input type="text" name="ref" id="aiqsRef" value="" placeholder="Got a code from someone? Type it here" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24">
-        <div id="aiqsRefNote" aria-live="polite" style="font-size:0.8rem;margin-top:6px;min-height:1em;color:var(--text-muted);"></div>
       </div>
 
       <div class="section-label">Project Information</div>
@@ -1930,11 +1926,9 @@ html.aiqs-out-lock,html.aiqs-out-lock body{overflow:hidden}
 // ═══════════════════════════════════════════════
 //  REFERRALS
 //  Opened from someone's referral link (?ref=CODE, from aiqs-portal…/r/CODE):
-//  keep the code on this device for 60 days, put it in the "Referral code"
-//  box, and say who sent them. A builder given a code by word of mouth can
-//  type it in the same box; it is checked as they type. The code goes with
-//  the form and the portal links the sender's account to the referrer when
-//  the office creates the job.
+//  keep the code on this device for 60 days, send it with the form (the
+//  hidden "ref" field), and say who sent them. The portal links the sender's
+//  account to the referrer when the office creates the job.
 // ═══════════════════════════════════════════════
 (function () {
   var KEY = 'aiqs-ref';
@@ -1950,62 +1944,24 @@ html.aiqs-out-lock,html.aiqs-out-lock body{overflow:hidden}
       if (kept && kept.code && Date.now() - Number(kept.at || 0) < KEEP_MS) code = clean(kept.code);
     }
   } catch (e) { /* private browsing */ }
-  var field = document.getElementById('aiqsRef');
-  var note = document.getElementById('aiqsRefNote');
-  var banner = document.getElementById('aiqsRefBanner');
-  var base = (typeof ENQUIRY_ENDPOINT === 'string' ? ENQUIRY_ENDPOINT : 'https://aiqs-portal.onrender.com/api/public/enquiries').replace(/\/api\/.*$/, '');
-
-  function say(text, colour) {
-    if (!note) return;
-    note.textContent = text || '';
-    note.style.color = colour || 'var(--text-muted)';
-  }
-  function showBanner(name) {
-    if (!banner) return;
-    banner.textContent = '';
-    if (!name) { banner.hidden = true; return; }
-    var strong = document.createElement('strong');
-    strong.textContent = name + ' sent you a free BoQ.';
-    banner.appendChild(strong);
-    banner.appendChild(document.createTextNode(' Send your drawings below and your first Bill of Quantities is on us.'));
-    banner.hidden = false;
-  }
-  var asked = 0;
-  // fromLink: the code came from a link, so a visit is counted (unless the
-  // portal's /r page counted it already) and a bad one is quietly dropped.
-  function check(c, fromLink) {
-    var mine = ++asked;
-    if (!c || c.length < 4) { say(''); showBanner(null); return; }
-    say('Checking…');
-    var countVisit = fromLink && !fromPortal && params.get('ref');
-    fetch(base + '/api/public/referrals/' + encodeURIComponent(c) + (countVisit ? '' : '?visit=0'))
-      .then(function (r) { return r.json(); })
-      .then(function (info) {
-        if (mine !== asked) return;
-        if (!info || !info.valid) {
-          showBanner(null);
-          if (fromLink) { if (field && field.value === c) field.value = ''; say(''); }
-          else say("We don't recognise that code. Check it, or leave it blank.", '#DC2626');
-          return;
-        }
-        say('\u2713 ' + info.name + "'s code. Your first BoQ is on us.", '#16A34A');
-        showBanner(info.name);
-      })
-      .catch(function () { if (mine === asked) say(''); /* the code still goes with the form */ });
-  }
-
-  if (field) {
-    var timer = null;
-    field.addEventListener('input', function () {
-      var c = clean(field.value);
-      if (field.value !== c) field.value = c;
-      clearTimeout(timer);
-      timer = setTimeout(function () { check(c, false); }, 400);
-    });
-  }
   if (!code) return;
+  var field = document.getElementById('aiqsRef');
   if (field) field.value = code;
-  check(code, true);
+  var base = (typeof ENQUIRY_ENDPOINT === 'string' ? ENQUIRY_ENDPOINT : 'https://aiqs-portal.onrender.com/api/public/enquiries').replace(/\/api\/.*$/, '');
+  // A visit from the portal's /r page was counted there already.
+  fetch(base + '/api/public/referrals/' + encodeURIComponent(code) + (fromPortal || !params.get('ref') ? '?visit=0' : ''))
+    .then(function (r) { return r.json(); })
+    .then(function (info) {
+      if (!info || !info.valid) { if (field) field.value = ''; return; }
+      var banner = document.getElementById('aiqsRefBanner');
+      if (!banner) return;
+      var strong = document.createElement('strong');
+      strong.textContent = info.name + ' sent you a free BoQ.';
+      banner.appendChild(strong);
+      banner.appendChild(document.createTextNode(' Send your drawings below and your first Bill of Quantities is on us.'));
+      banner.hidden = false;
+    })
+    .catch(function () { /* the code still goes with the form */ });
 })();
 </script>
 <script src="/assets/theme.js" defer></script>
