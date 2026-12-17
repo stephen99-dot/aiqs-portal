@@ -87,12 +87,18 @@ function readFcmConfig(env = process.env) {
   }
 }
 
-// The FCM v1 message for one Android device.
-function buildFcmMessage(token, { title, body, path }) {
+// Android notification channels the app creates (src/native/push.js). The
+// user can mute each one in the phone's settings.
+const CHANNELS = ['jobs', 'news'];
+
+// The FCM v1 message for one Android device. Job alerts go to "jobs" at high
+// priority; news and offers to "news" at normal priority.
+function buildFcmMessage(token, { title, body, path, channel }) {
+  const ch = CHANNELS.includes(channel) ? channel : 'jobs';
   const message = {
     token,
     notification: { title: String(title || 'AI QS').slice(0, 120), body: String(body || '').slice(0, 300) },
-    android: { priority: 'HIGH', notification: { channel_id: 'jobs' } },
+    android: { priority: ch === 'jobs' ? 'HIGH' : 'NORMAL', notification: { channel_id: ch } },
   };
   if (path && /^\/[^/]/.test(String(path))) message.data = { path: String(path).slice(0, 300) };
   return { message };
@@ -285,7 +291,7 @@ async function deliverFcm(device, notification, cfg, fetchImpl = fetch) {
  *   → { configured, devices, sent, dropped, failed, reasons }
  * Never throws; callers fire and forget.
  */
-async function sendToUser(userId, { title, body, path } = {}) {
+async function sendToUser(userId, { title, body, path, channel } = {}) {
   const result = { configured: false, devices: 0, sent: 0, dropped: 0, failed: 0, reasons: [] };
   try {
     const cfg = readConfig();
@@ -304,7 +310,7 @@ async function sendToUser(userId, { title, body, path } = {}) {
     for (const device of devices) {
       const android = device.platform === 'android';
       if (android ? !fcm.configured : !cfg.configured) { result.failed++; continue; }
-      const r = android ? await deliverFcm(device, { title, body, path }, fcm) : await deliver(device, payload, cfg);
+      const r = android ? await deliverFcm(device, { title, body, path, channel }, fcm) : await deliver(device, payload, cfg);
       if (r.outcome === 'ok') {
         result.sent++;
         if (!android && device.sandbox !== r.sandbox) db.prepare('UPDATE push_devices SET sandbox = ? WHERE token = ?').run(r.sandbox, device.token);
@@ -371,8 +377,8 @@ router.post('/push/test', authMiddleware, async (req, res) => {
 });
 
 module.exports = {
-  router, sendToUser,
+  router, sendToUser, readConfig, readFcmConfig,
   // exported for tests
-  isValidToken, normaliseKey, readConfig, buildPayload, classifyResponse, deliver, HOSTS,
-  readFcmConfig, buildFcmMessage, classifyFcmResponse, deliverFcm,
+  isValidToken, normaliseKey, buildPayload, classifyResponse, deliver, HOSTS,
+  buildFcmMessage, classifyFcmResponse, deliverFcm, CHANNELS,
 };

@@ -41,6 +41,11 @@ export function listenForPush({ onOpen } = {}) {
       id: 'jobs', name: 'Job updates', description: 'When your priced documents are ready or updated',
       importance: 4, visibility: 1,
     }).catch(() => {});
+    // Only used for people who said yes to news and offers (server/promoPush.js).
+    PushNotifications.createChannel({
+      id: 'news', name: 'News and offers', description: 'Now and then: new features and offers from AI QS',
+      importance: 3, visibility: 1,
+    }).catch(() => {});
   }
   const handles = [];
   const keep = (p) => p.then((h) => handles.push(h)).catch(() => {});
@@ -96,4 +101,33 @@ export async function sendTestPush() {
   } catch (e) {
     return 'Could not send a test notification: ' + (e.message || 'unknown error');
   }
+}
+
+/**
+ * Is the phone letting AI QS show notifications at all? → 'granted' |
+ * 'denied' | 'prompt' (never asked) | 'unavailable' (web, simulator).
+ */
+export async function notificationPermission() {
+  if (!pushAvailable()) return 'unavailable';
+  try {
+    const perm = await PushNotifications.checkPermissions();
+    return perm.receive === 'granted' ? 'granted' : perm.receive === 'denied' ? 'denied' : 'prompt';
+  } catch (e) { return 'unavailable'; }
+}
+
+// ── News and offers (server/promoPush.js) ───────────────────────────────────
+// Apple allows promotional notifications only to people who said yes in the
+// app, with a way to say no again. The answer is kept per account.
+export const PROMO_CHANGED = 'aiqs:promo-push-changed';
+
+export async function getPromoConsent() {
+  try { const r = await apiFetch('/push/promo'); return r ? r.consent : null; } catch (e) { return undefined; }
+}
+
+export async function setPromoConsent(consent, source) {
+  const r = await apiFetch('/push/promo', { method: 'PUT', body: JSON.stringify({ consent: !!consent, source }) });
+  try { window.dispatchEvent(new CustomEvent(PROMO_CHANGED, { detail: { consent: r.consent } })); } catch (e) { /* old browsers */ }
+  // Saying yes is when the phone's own "Allow notifications?" makes sense.
+  if (r.consent) await enablePushForUser();
+  return r.consent;
 }
