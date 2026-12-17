@@ -7,7 +7,7 @@ import {
   SunIcon, MoonIcon, LogOutIcon, MenuIcon, XIcon,
   UploadIcon, SettingsIcon,
   InboxIcon, FolderIcon, MapPinIcon, BellIcon,
-  MicIcon, PoundIcon, FilePenIcon, CameraIcon, SparklesIcon, PlayIcon, PackageIcon,
+  MicIcon, PoundIcon, FilePenIcon, CameraIcon, SparklesIcon, PlayIcon, PackageIcon, CoinsIcon,
 } from './Icons';
 import { Badge } from '../ui';
 import NotificationBell from './NotificationBell';
@@ -151,7 +151,26 @@ export default function Layout() {
     { path: '/upgrade', label: 'My plan' },
     { path: '/refer', label: 'Refer a builder' },
   ];
-  const settingsRoutePrefixes = ['/my-rates', '/ai-memory', '/branding', '/onboarding', '/upgrade', '/refer', '/affiliate'];
+  const settingsRoutePrefixes = ['/my-rates', '/ai-memory', '/branding', '/onboarding', '/upgrade', '/refer'];
+
+  // The affiliate programme, near the top of the menu for customers: an
+  // invitation before they apply, their dashboard once they have. Accounts
+  // turned down get neither (Refer a builder still works for them).
+  const aff = !isAdmin && user ? user.affiliate : null;
+  const affStatus = aff ? aff.status : null;
+  const affPct = aff && aff.pct != null ? Number(aff.pct) : null;
+  const affMoney = (p) => '£' + (p / 100).toFixed(p % 100 ? 2 : 0);
+  const affiliateItem = !aff ? null
+    : affStatus === 'none'
+      ? { path: '/affiliates', label: 'Become an affiliate', Icon: CoinsIcon, promo: true, sub: affPct ? 'Earn ' + affPct + '% of what they pay' : 'Earn on every builder you send', tour: 'affiliate-nav' }
+      : ['pending', 'approved', 'suspended'].includes(affStatus)
+        ? {
+            path: '/affiliate', label: 'Affiliate dashboard', Icon: CoinsIcon, tour: 'affiliate-nav',
+            sub: affStatus === 'pending' ? 'Application pending' : affStatus === 'suspended' ? 'On hold'
+              : aff.earnedPence > 0 ? affMoney(aff.earnedPence) + ' earned' : null,
+            subTone: affStatus === 'pending' ? 'warning' : affStatus === 'suspended' ? 'danger' : 'success',
+          }
+        : null;
   const isSettingsRouteActive = settingsRoutePrefixes.some(p => location.pathname === p || location.pathname.startsWith(p + '/'));
 
   const navItems = [
@@ -177,6 +196,7 @@ export default function Layout() {
     // in an iOS build with StoreKit (App Store); an app build without it sells
     // nothing (App Store rule 3.1.1), so there it has no entry.
     { path: '/upgrade', label: 'Upgrade to MAX', Icon: SparklesIcon, upsell: true, clientOnly: true },
+    ...(affiliateItem ? [affiliateItem] : []),
     { group: 'settings', label: 'Settings', Icon: SettingsIcon, children: settingsChildren, tour: 'settings' },
     { path: '/admin/submissions', label: 'Submissions Inbox', Icon: ClientsIcon, adminOnly: true, badge: 'New' },
     { path: '/admin/users', label: 'Users', Icon: ClientsIcon, adminOnly: true },
@@ -349,8 +369,8 @@ export default function Layout() {
                   key={item.path}
                   to={item.path}
                   end={item.path === '/dashboard' || item.path === '/admin'}
-                  data-tour={item.path === '/submit-drawings' ? 'submit-drawings' : item.path === '/chat' ? 'chat-nav' : undefined}
-                  className={({ isActive }) => `ui-nav-item${isActive ? ' ui-nav-item--active' : ''}`}
+                  data-tour={item.tour || (item.path === '/submit-drawings' ? 'submit-drawings' : item.path === '/chat' ? 'chat-nav' : undefined)}
+                  className={({ isActive }) => `ui-nav-item${isActive ? ' ui-nav-item--active' : ''}${item.promo ? ' ui-nav-item--promo' : ''}`}
                   onClick={(e) => {
                     if (window.__aiqs_chat_sending) {
                       e.preventDefault();
@@ -363,8 +383,11 @@ export default function Layout() {
                   {({ isActive }) => (
                     <>
                       {isActive && <div className="ui-nav-item__bar" />}
-                      <item.Icon size={16} color={isActive ? 'var(--accent-bright)' : 'currentColor'} />
-                      <span className="ui-nav-item__label">{item.label}</span>
+                      <item.Icon size={16} color={isActive || item.promo ? 'var(--accent-bright)' : 'currentColor'} />
+                      <span className="ui-nav-item__label">
+                        {item.label}
+                        {item.sub && <span className={'ui-nav-item__sub' + (item.subTone ? ' ui-nav-item__sub--' + item.subTone : '')}>{item.sub}</span>}
+                      </span>
                       {item.badge && <Badge tone="accent" size="sm" outlined>{item.badge}</Badge>}
                     </>
                   )}

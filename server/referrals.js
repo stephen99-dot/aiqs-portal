@@ -1240,7 +1240,7 @@ module.exports = {
   ensureSchema, SETTINGS, setting, allSettings, writeSetting, rewardTable, listPence,
   normaliseCode, canonicalEmail, codeFor, linkFor, lookup, recordVisit, ownerOfCode,
   attach, recordPayment, voidPayment, release, start, summaryFor,
-  affiliateRow, isApprovedAffiliate, affiliateSummary, apply, review, setCommission,
+  affiliateRow, isApprovedAffiliate, affiliateSummary, commissionPct, apply, review, setCommission,
   connectLink, refreshConnect, payout, balances, adminOverview, decideReward, decideReferral,
   firstName, shortName, TERMS_VERSION,
   quietly, isReferred, recordStripeInvoice, recordStripeSubscriptionHistory, stripeRefund, recordClaimedPending,

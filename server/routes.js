@@ -673,7 +673,22 @@ router.get('/auth/me', authMiddleware, (req, res) => {
     boqUnlimited = !!b.unlimited;
     boqBalance = b.unlimited ? null : b.total;
   } catch (e) { /* the balance is a nicety here */ }
-  res.json({ id: user.id, email: user.email, fullName: user.full_name, company: user.company, phone: user.phone, role: user.role, plan: planInfo.plan, planLabel: planInfo.planLabel, quota: planInfo.quota, used: planInfo.used, remaining: planInfo.remaining, isPayg: planInfo.isPayg, atLimit: planInfo.atLimit, hasEstimator: !!user.has_estimator || maxEnabled, hasPassword: !!user.password_hash, maxEnabled, maxLimits, visualiserEnabled, maxPlan, boqUnlimited, boqBalance, whatsNew: whatsNewDue(user), ...userCountryFields(user) });
+  // Where the account stands with the affiliate programme, for the sidebar:
+  // "Become an affiliate" before they apply, their dashboard once they have.
+  let affiliate = null;
+  if (user.role !== 'admin') {
+    try {
+      const r = require('./referrals');
+      const a = r.affiliateRow(user.id);
+      const status = a ? a.status : 'none';
+      affiliate = { status, pct: r.commissionPct(user.id) };
+      if (status === 'approved' || status === 'suspended') {
+        const bal = r.balances(user.id);
+        affiliate.earnedPence = bal.held + bal.payable + bal.paid;
+      }
+    } catch (e) { affiliate = null; }
+  }
+  res.json({ id: user.id, email: user.email, fullName: user.full_name, company: user.company, phone: user.phone, role: user.role, plan: planInfo.plan, planLabel: planInfo.planLabel, quota: planInfo.quota, used: planInfo.used, remaining: planInfo.remaining, isPayg: planInfo.isPayg, atLimit: planInfo.atLimit, hasEstimator: !!user.has_estimator || maxEnabled, hasPassword: !!user.password_hash, maxEnabled, maxLimits, visualiserEnabled, maxPlan, boqUnlimited, boqBalance, affiliate, whatsNew: whatsNewDue(user), ...userCountryFields(user) });
 });
 
 // Delete my own account. App Store Review Guideline 5.1.1(v) requires any

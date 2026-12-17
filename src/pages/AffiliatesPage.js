@@ -60,7 +60,7 @@ function useInView(ref) {
 }
 
 export default function AffiliatesPage() {
-  const { user, loginWithToken } = useAuth();
+  const { user, loginWithToken, refreshUser } = useAuth();
   const navigate = useNavigate();
   const [info, setInfo] = useState(null);
   const [status, setStatus] = useState(null);
@@ -104,6 +104,8 @@ export default function AffiliatesPage() {
       if (user) {
         await apiFetch('/referrals/affiliate/apply', { method: 'POST', body: JSON.stringify({ website: form.website, audience: form.audience, how_promote: form.how_promote, terms: true }) });
         setDone(true);
+        // The sidebar swaps "Become an affiliate" for the dashboard link.
+        try { refreshUser && refreshUser(); } catch (e2) { /* next poll does it */ }
       } else {
         const r = await apiFetch('/public/affiliates/apply', { method: 'POST', body: JSON.stringify(form) });
         if (r.token) {
