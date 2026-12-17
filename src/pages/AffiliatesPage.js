@@ -118,10 +118,10 @@ export default function AffiliatesPage() {
   }
 
   // ── The apply panel, by where they are ────────────────────────────────────
+  // The same form in the app: applying is a form, nothing is bought. Only
+  // connecting Stripe for payouts stays on the website (AffiliatePage).
   let panel;
-  if (isNative()) {
-    panel = <p style={{ color: 'var(--text-secondary)', lineHeight: 1.7, margin: 0 }}>The affiliate programme is run from the AI QS website. Sign in there on a computer to apply.</p>;
-  } else if (done || status === 'pending') {
+  if (done || status === 'pending') {
     panel = (
       <>
         <h3 style={{ margin: '0 0 10px', fontSize: 22 }}>Application received</h3>
@@ -199,7 +199,7 @@ export default function AffiliatesPage() {
   } : null;
 
   const tp = reviews && reviews.reviews && reviews.reviews.length ? reviews : null;
-  const showSticky = !applyInView && !isNative() && status !== 'approved';
+  const showSticky = !applyInView && status !== 'approved';
 
   return (
     <div className="aff">
@@ -213,7 +213,8 @@ export default function AffiliatesPage() {
             <a href="#earnings" className="aff-hide-sm">Earnings</a>
             <a href="#how" className="aff-hide-sm">How it works</a>
             <a href="#faq" className="aff-hide-sm">FAQ</a>
-            {user ? <Link to="/dashboard" className="aff-hide-sm">Dashboard</Link> : <Link to="/login?next=/affiliates">Sign in</Link>}
+            {/* The app has no browser back button: keep the way back on phones there. */}
+            {user ? <Link to="/dashboard" className={isNative() ? undefined : 'aff-hide-sm'}>Dashboard</Link> : <Link to="/login?next=/affiliates">Sign in</Link>}
             <a href="#apply" className="aff-btn aff-btn--primary aff-btn--small">Apply</a>
           </nav>
         </div>

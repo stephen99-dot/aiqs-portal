@@ -52,7 +52,7 @@ export default function AffiliatePage() {
         <Card><Card.Body>
           {data.status === 'pending'
             ? <p style={{ margin: 0 }}>Your application is with us. We'll email you once it has been reviewed. Meanwhile your <Link to="/refer">referral link</Link> already works.</p>
-            : <p style={{ margin: 0 }}>You're not an affiliate yet. {isNative() ? 'You can apply on the AI QS website.' : <Link to="/affiliates">Apply to become one</Link>}</p>}
+            : <p style={{ margin: 0 }}>You're not an affiliate yet. <Link to="/affiliates">Apply to become one</Link></p>}
         </Card.Body></Card>
       </div>
     );
