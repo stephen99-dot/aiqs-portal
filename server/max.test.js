@@ -528,6 +528,14 @@ test('the rollout gate: admins only by default, early access per client, everyon
   assert.equal(r.body.maxEnabled, true);
   assert.equal(r.body.hasEstimator, true, 'MAX includes the estimator');
   assert.deepEqual(r.body.maxLimits, { noticeGbp: 80000, limitGbp: 100000 });
+  // The BOQ balance rides along, so an open tab notices credits being added.
+  assert.equal(typeof r.body.boqUnlimited, 'boolean');
+  const before = r.body.boqBalance;
+  assert.equal(typeof before, 'number');
+  db.prepare("UPDATE users SET free_credits = COALESCE(free_credits, 0) + 2 WHERE id = 'a'").run();
+  r = await req('GET', '/auth/me', tokenA);
+  assert.equal(r.body.boqBalance, before + 2);
+  db.prepare("UPDATE users SET free_credits = free_credits - 2 WHERE id = 'a'").run();
   r = await req('GET', '/estimator/quotes', tokenA);
   assert.equal(r.status, 200);
   r = await req('GET', '/max/status', tokenB);

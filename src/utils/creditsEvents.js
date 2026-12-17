@@ -1,6 +1,7 @@
 // "The BOQ balance just changed" — said by the App Store purchase card after
-// a pack lands, heard by any page showing the balance so it re-reads it
-// without a reload.
+// a pack lands, and by AuthContext when a re-read of the account finds the
+// plan changed (the office switched MAX on, added credits); heard by any page
+// showing the balance or the packages so it re-reads them without a reload.
 import { useEffect, useRef } from 'react';
 
 export const CREDITS_CHANGED = 'aiqs:credits-changed';
