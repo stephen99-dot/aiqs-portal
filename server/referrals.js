@@ -149,6 +149,10 @@ function ensureSchema() {
 ensureSchema();
 // Added after the first version of the table.
 try { db.exec('ALTER TABLE referral_payments ADD COLUMN net_source TEXT'); } catch (e) { /* already there */ }
+// Which Stripe mode an affiliate's Connect account (and each payout) belongs
+// to, so an account made with test money is never sent live money.
+try { db.exec('ALTER TABLE affiliates ADD COLUMN stripe_mode TEXT'); } catch (e) { /* already there */ }
+try { db.exec('ALTER TABLE affiliate_payouts ADD COLUMN mode TEXT'); } catch (e) { /* already there */ }
 
 // ── Settings ─────────────────────────────────────────────────────────────────
 // Jobs the referrer earns for the friend's first qualifying purchase, and the
@@ -927,8 +931,10 @@ function affiliateSummary(userId) {
   const out = { status: a.status, applied_at: a.applied_at, reviewed_at: a.reviewed_at, commission_pct: commissionPct(userId), months: setting('ref_cash_months') };
   if (a.status === 'approved' || a.status === 'suspended') {
     out.balances = balances(userId);
-    out.stripe_connected = !!a.stripe_account_id;
-    out.stripe_ready = !!a.stripe_ready;
+    out.stripe_connected = !!accountFor(a);
+    out.stripe_ready = !!accountFor(a) && !!a.stripe_ready;
+    out.connect_open = connectOpenFor(userId);
+    out.connect_test = out.connect_open && connectMode() === 'test';
     out.min_payout_pence = setting('ref_min_payout_pence');
     out.hold_days = setting('ref_cash_hold_days');
     out.payouts = db.prepare('SELECT id, amount_pence, status, created_at FROM affiliate_payouts WHERE user_id = ? ORDER BY created_at DESC LIMIT 50').all(userId);
@@ -1002,22 +1008,51 @@ function setCommission(userId, pct) {
 }
 
 // ── Stripe Connect (Express) for affiliates ─────────────────────────────────
-// Test mode only unless REFERRAL_PAYOUTS_LIVE=1 is set on purpose.
-function stripeClient() {
-  const key = process.env.STRIPE_SECRET_KEY;
-  if (!key) return { error: 'Stripe is not configured on the server.', code: 'STRIPE_NOT_CONFIGURED' };
-  if (/^sk_live_|^rk_live_/.test(key) && process.env.REFERRAL_PAYOUTS_LIVE !== '1') {
-    return { error: 'Affiliate payouts are switched off on live Stripe keys. Set REFERRAL_PAYOUTS_LIVE=1 once the programme is signed off.', code: 'LIVE_BLOCKED' };
-  }
-  return { stripe: require('stripe')(key) };
+// Connect uses STRIPE_CONNECT_SECRET_KEY when it is set, so it can be tried
+// end to end on a test key while the portal takes real payments on
+// STRIPE_SECRET_KEY. Otherwise it uses STRIPE_SECRET_KEY. A live key is
+// refused unless REFERRAL_PAYOUTS_LIVE=1 is set on purpose.
+// In test mode only the emails in REFERRAL_CONNECT_TESTERS (comma-separated,
+// or * for everyone) can connect. Payouts are then £1 test transfers that
+// never touch real commission.
+const TEST_TRANSFER_PENCE = 100;
+function connectKey() { return process.env.STRIPE_CONNECT_SECRET_KEY || process.env.STRIPE_SECRET_KEY || ''; }
+function connectMode() { return /^(sk|rk)_live_/.test(connectKey()) ? 'live' : 'test'; }
+function connectTesters() {
+  return String(process.env.REFERRAL_CONNECT_TESTERS || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
 }
+function stripeClient() {
+  const key = connectKey();
+  if (!key) return { error: 'Stripe is not configured on the server.', code: 'STRIPE_NOT_CONFIGURED' };
+  if (connectMode() === 'live' && process.env.REFERRAL_PAYOUTS_LIVE !== '1') {
+    return { error: 'Affiliate payouts are switched off on live Stripe keys. To try them, add a test key as STRIPE_CONNECT_SECRET_KEY. Set REFERRAL_PAYOUTS_LIVE=1 only once the programme is signed off.', code: 'LIVE_BLOCKED' };
+  }
+  return { stripe: require('stripe')(key), mode: connectMode() };
+}
+// Whether this affiliate may connect a payout account right now.
+function connectOpenFor(userId) {
+  if (stripeClient().error) return false;
+  if (connectMode() === 'live') return true;
+  const list = connectTesters();
+  if (list.includes('*')) return true;
+  const u = userById(userId);
+  return !!(u && u.email && list.includes(String(u.email).toLowerCase()));
+}
+// The saved Connect account, but only if it was made in the current mode.
+function accountFor(a) {
+  if (!a || !a.stripe_account_id) return null;
+  if (a.stripe_mode && a.stripe_mode !== connectMode()) return null;
+  return a.stripe_account_id;
+}
+const NOT_OPEN = 'Connecting your bank opens soon. Your commission keeps building up here in the meantime.';
 
 async function connectLink(userId, returnPath) {
   const a = affiliateRow(userId);
   if (!a || a.status !== 'approved') return { ok: false, error: 'Only approved affiliates can connect a payout account.' };
   const s = stripeClient();
-  if (s.error) return { ok: false, error: s.error, code: s.code };
-  let accountId = a.stripe_account_id;
+  if (s.error) return { ok: false, error: NOT_OPEN, code: s.code };
+  if (!connectOpenFor(userId)) return { ok: false, error: NOT_OPEN, code: 'NOT_OPEN' };
+  let accountId = accountFor(a);
   if (!accountId) {
     const u = userById(userId);
     const account = await s.stripe.accounts.create({
@@ -1025,10 +1060,11 @@ async function connectLink(userId, returnPath) {
       country: 'GB',
       email: (u && u.email) || undefined,
       capabilities: { transfers: { requested: true } },
+      business_profile: { product_description: 'Refers builders to AI QS and is paid commission.' },
       metadata: { user_id: userId, purpose: 'aiqs_affiliate' },
     });
     accountId = account.id;
-    db.prepare('UPDATE affiliates SET stripe_account_id = ? WHERE user_id = ?').run(accountId, userId);
+    db.prepare('UPDATE affiliates SET stripe_account_id = ?, stripe_mode = ?, stripe_ready = 0 WHERE user_id = ?').run(accountId, s.mode, userId);
   }
   const back = String(returnPath || '/affiliate');
   const path = back.startsWith('/') && !back.startsWith('//') ? back : '/affiliate';
@@ -1044,11 +1080,12 @@ async function connectLink(userId, returnPath) {
 
 async function refreshConnect(userId) {
   const a = affiliateRow(userId);
-  if (!a || !a.stripe_account_id) return { connected: false, ready: false };
+  const accountId = accountFor(a);
+  if (!accountId) return { connected: false, ready: false };
   const s = stripeClient();
   if (s.error) return { connected: true, ready: !!a.stripe_ready };
   try {
-    const acct = await s.stripe.accounts.retrieve(a.stripe_account_id);
+    const acct = await s.stripe.accounts.retrieve(accountId);
     const ready = !!(acct.details_submitted && (acct.payouts_enabled || (acct.capabilities && acct.capabilities.transfers === 'active')));
     db.prepare('UPDATE affiliates SET stripe_ready = ? WHERE user_id = ?').run(ready ? 1 : 0, userId);
     return { connected: true, ready };
@@ -1057,14 +1094,44 @@ async function refreshConnect(userId) {
   }
 }
 
+// Test mode only: send £1 of Stripe test money to an affiliate's connected
+// account, to prove the payout path. Commission is not touched.
+async function testTransfer(userId, adminId) {
+  const a = affiliateRow(userId);
+  if (!a) return { ok: false, error: 'Not an affiliate.' };
+  const s = stripeClient();
+  if (s.error) return { ok: false, error: s.error, code: s.code };
+  if (s.mode !== 'test') return { ok: false, error: 'Test transfers are only for test mode.' };
+  const accountId = accountFor(a);
+  if (!accountId || !a.stripe_ready) return { ok: false, error: 'They have not finished connecting Stripe yet.' };
+  const id = 'po_' + uuidv4().replace(/-/g, '').slice(0, 20);
+  db.prepare("INSERT INTO affiliate_payouts (id, user_id, amount_pence, status, created_by, mode) VALUES (?, ?, ?, 'pending', ?, 'test')").run(id, userId, TEST_TRANSFER_PENCE, adminId || null);
+  try {
+    const transfer = await s.stripe.transfers.create({
+      amount: TEST_TRANSFER_PENCE,
+      currency: 'gbp',
+      destination: accountId,
+      description: 'AI QS affiliate test transfer',
+      metadata: { payout_id: id, user_id: userId, test: 'yes' },
+    }, { idempotencyKey: 'aiqs-affiliate-' + id });
+    db.prepare("UPDATE affiliate_payouts SET status = 'test', stripe_transfer_id = ? WHERE id = ?").run(transfer.id, id);
+    return { ok: true, payout_id: id, amount_pence: TEST_TRANSFER_PENCE, transfer_id: transfer.id };
+  } catch (err) {
+    db.prepare("UPDATE affiliate_payouts SET status = 'failed', error = ? WHERE id = ?").run(String(err.message || err).slice(0, 500), id);
+    return { ok: false, error: 'Stripe refused the test transfer: ' + (err.message || err) };
+  }
+}
+
 // Pay everything payable to one affiliate by Stripe transfer.
 async function payout(userId, adminId) {
   const a = affiliateRow(userId);
   if (!a) return { ok: false, error: 'Not an affiliate.' };
   if (a.status !== 'approved') return { ok: false, error: 'This affiliate is ' + a.status + '.' };
-  if (!a.stripe_account_id || !a.stripe_ready) return { ok: false, error: 'They have not finished connecting Stripe yet.' };
   const s = stripeClient();
   if (s.error) return { ok: false, error: s.error, code: s.code };
+  if (s.mode === 'test') return { ok: false, error: 'Stripe Connect is in test mode, so real commission cannot be paid. Use "Test £1" to try a payout with test money.', code: 'TEST_MODE' };
+  const accountId = accountFor(a);
+  if (!accountId || !a.stripe_ready) return { ok: false, error: 'They have not finished connecting Stripe yet.' };
   const rows = db.prepare("SELECT * FROM referral_rewards WHERE referrer_id = ? AND type = 'cash' AND status = 'payable' AND payout_id IS NULL").all(userId);
   const total = rows.reduce((sum, r) => sum + r.amount_pence, 0);
   const min = setting('ref_min_payout_pence');
@@ -1072,7 +1139,7 @@ async function payout(userId, adminId) {
 
   const id = 'po_' + uuidv4().replace(/-/g, '').slice(0, 20);
   db.transaction(() => {
-    db.prepare("INSERT INTO affiliate_payouts (id, user_id, amount_pence, status, created_by) VALUES (?, ?, ?, 'pending', ?)").run(id, userId, total, adminId || null);
+    db.prepare("INSERT INTO affiliate_payouts (id, user_id, amount_pence, status, created_by, mode) VALUES (?, ?, ?, 'pending', ?, ?)").run(id, userId, total, adminId || null, s.mode);
     const mark = db.prepare("UPDATE referral_rewards SET payout_id = ? WHERE id = ? AND status = 'payable' AND payout_id IS NULL");
     for (const r of rows) mark.run(id, r.id);
   })();
@@ -1080,7 +1147,7 @@ async function payout(userId, adminId) {
     const transfer = await s.stripe.transfers.create({
       amount: total,
       currency: 'gbp',
-      destination: a.stripe_account_id,
+      destination: accountId,
       description: 'AI QS affiliate commission',
       metadata: { payout_id: id, user_id: userId },
     }, { idempotencyKey: 'aiqs-affiliate-' + id });
@@ -1184,7 +1251,7 @@ function adminOverview() {
     .map((r) => ({ ...r, referrer: name(r.referrer_id) }));
   const flagged = referrals.filter((r) => r.status === 'flagged');
   const affiliates = db.prepare('SELECT * FROM affiliates ORDER BY CASE status WHEN \'pending\' THEN 0 WHEN \'approved\' THEN 1 ELSE 2 END, applied_at DESC').all()
-    .map((a) => ({ ...a, user: name(a.user_id), code: db.prepare('SELECT code FROM referral_codes WHERE user_id = ?').get(a.user_id)?.code || null, balances: balances(a.user_id), effective_pct: commissionPct(a.user_id), referrals: db.prepare('SELECT COUNT(*) AS n FROM referrals WHERE referrer_id = ?').get(a.user_id).n }));
+    .map((a) => ({ ...a, stripe_account_id: accountFor(a), stripe_ready: accountFor(a) ? a.stripe_ready : 0, user: name(a.user_id), code: db.prepare('SELECT code FROM referral_codes WHERE user_id = ?').get(a.user_id)?.code || null, balances: balances(a.user_id), effective_pct: commissionPct(a.user_id), referrals: db.prepare('SELECT COUNT(*) AS n FROM referrals WHERE referrer_id = ?').get(a.user_id).n }));
   const payouts = db.prepare('SELECT * FROM affiliate_payouts ORDER BY created_at DESC LIMIT 100').all().map((p) => ({ ...p, user: name(p.user_id) }));
   const totals = {
     referrals: db.prepare('SELECT COUNT(*) AS n FROM referrals').get().n,
@@ -1195,7 +1262,8 @@ function adminOverview() {
     cash_paid_pence: db.prepare("SELECT COALESCE(SUM(amount_pence), 0) AS n FROM referral_rewards WHERE type = 'cash' AND status = 'paid'").get().n,
     visits: db.prepare('SELECT COALESCE(SUM(count), 0) AS n FROM referral_visits').get().n,
   };
-  return { totals, referrals, queue, flagged, affiliates, payouts, settings: allSettings(), payouts_blocked: stripeClient().error || null };
+  return { totals, referrals, queue, flagged, affiliates, payouts, settings: allSettings(), payouts_blocked: stripeClient().error || null,
+    connect: { mode: connectMode(), separate_key: !!process.env.STRIPE_CONNECT_SECRET_KEY, testers: connectMode() === 'test' ? connectTesters() : [] } };
 }
 
 // Admin decision on a reward in review: release it (held, lands on the normal
@@ -1241,7 +1309,7 @@ module.exports = {
   normaliseCode, canonicalEmail, codeFor, linkFor, lookup, recordVisit, ownerOfCode,
   attach, recordPayment, voidPayment, release, start, summaryFor,
   affiliateRow, isApprovedAffiliate, affiliateSummary, apply, review, setCommission,
-  connectLink, refreshConnect, payout, balances, adminOverview, decideReward, decideReferral,
+  connectLink, refreshConnect, payout, testTransfer, connectMode, connectOpenFor, balances, adminOverview, decideReward, decideReferral,
   firstName, shortName, TERMS_VERSION,
   quietly, isReferred, recordStripeInvoice, recordStripeSubscriptionHistory, stripeRefund, recordClaimedPending,
   cashCollected, stripeNetFor, settleStripePayment, settleStripeEstimates, earningsExamples, addCodeState,

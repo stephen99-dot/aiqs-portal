@@ -93,8 +93,13 @@ export default function AffiliatePage() {
       <Card style={{ marginBottom: 20 }}>
         <Card.Header title="Payout account" />
         <Card.Body>
+        {data.connect_test && (
+          <Banner tone="info" style={{ marginBottom: 12 }}>Test mode: use Stripe's test details. No real money moves.</Banner>
+        )}
         {data.stripe_ready ? (
           <p style={{ margin: 0 }}>Stripe is connected. We pay out once at least {money(data.min_payout_pence)} is payable.</p>
+        ) : !data.connect_open ? (
+          <p style={{ margin: 0, color: 'var(--text-muted)' }}>Connecting your bank opens soon. Your commission keeps building up here in the meantime.</p>
         ) : isNative() ? (
           <p style={{ margin: 0, color: 'var(--text-muted)' }}>Connect your payout account from the AI QS website on a computer.</p>
         ) : (
@@ -154,7 +159,7 @@ export default function AffiliatePage() {
           {(!data.payouts || !data.payouts.length) ? <p style={{ margin: 0, color: 'var(--text-muted)' }}>No payouts yet.</p> : data.payouts.map((p) => (
             <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderTop: '1px solid var(--border)' }}>
               <span>{fmt(p.created_at)}</span>
-              <span style={{ fontWeight: 700 }}>{money(p.amount_pence)} {p.status !== 'paid' && <Badge tone={p.status === 'failed' ? 'danger' : 'warning'} size="sm">{p.status}</Badge>}</span>
+              <span style={{ fontWeight: 700 }}>{money(p.amount_pence)} {p.status !== 'paid' && <Badge tone={p.status === 'failed' ? 'danger' : p.status === 'test' ? 'info' : 'warning'} size="sm">{p.status === 'test' ? 'test, not real money' : p.status}</Badge>}</span>
             </div>
           ))}
         </Card.Body>
