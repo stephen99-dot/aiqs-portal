@@ -99,6 +99,8 @@ app.use('/api', memoryRoutes);
   else console.error('[partner] routes not mounted:', partner.routerError && partner.routerError.message);
 }
 app.use('/api', surveyRoutes);
+// Popups written and switched on in Admin → Announcements.
+app.use('/api', require('./announcements').router);
 // How-to videos: the catalogue and what each account has watched. The files
 // are served from videos/ at the repo root (see learn.js), not from the build.
 app.use('/api/learn', require('./learnRoutes'));

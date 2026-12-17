@@ -15,6 +15,7 @@ import MaxPanel from './max/MaxPanel';
 import LearnWelcome from './learn/LearnWelcome';
 import { openMax } from '../utils/max';
 import TrustpilotPopup from './TrustpilotPopup';
+import AnnouncementPopup from './AnnouncementPopup';
 import BlackFridayPopup from './BlackFriday';
 import OutageNotice, { outageNoticeDue, OUTAGE_OPEN_EVENT } from './OutageNotice';
 import WhatsNew, { WHATS_NEW_OPEN_EVENT, openWhatsNew } from './WhatsNew';
@@ -507,6 +508,10 @@ export default function Layout() {
 
       {/* Trustpilot review ask — every non-admin user, once. */}
       {!isAdmin && !popupsHeld && <TrustpilotPopup />}
+
+      {/* Popups written in Admin → Announcements: on the dashboard, once each,
+          after anything else on screen has closed. */}
+      {!isAdmin && !popupsHeld && <AnnouncementPopup />}
 
       {/* Black Friday 2026 scratch card — by itself once a day on the
           dashboard while the sale runs; ?deals=1 opens it anywhere (admins
