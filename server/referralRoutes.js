@@ -19,6 +19,7 @@
 //   POST /admin/affiliates/:id   { decision: approve|reject|suspend|reinstate, note }
 //   POST /admin/affiliates/:id/commission  { pct }   (blank = the default)
 //   POST /admin/affiliates/:id/payout      pay what is payable (Stripe transfer)
+//   POST /admin/affiliates/:id/test-transfer  test mode: £1 of test money
 //   POST /admin/rewards/:id      { decision: approve|void }
 //   POST /admin/referrals/:id    { decision: clear|void }
 //   POST /admin/attach           { email, code }  link an account by hand
@@ -184,6 +185,17 @@ admin.post('/affiliates/:id/payout', async (req, res) => {
   } catch (err) {
     console.error('[Affiliates] payout failed:', err);
     res.status(500).json({ error: 'Payout failed: ' + (err.message || 'unknown error') });
+  }
+});
+
+// Test mode: £1 of Stripe test money to a connected affiliate.
+admin.post('/affiliates/:id/test-transfer', async (req, res) => {
+  try {
+    const out = await referrals.testTransfer(req.params.id, req.user.id);
+    res.status(out.ok ? 200 : 400).json(out);
+  } catch (err) {
+    console.error('[Affiliates] test transfer failed:', err);
+    res.status(500).json({ error: 'Test transfer failed: ' + (err.message || 'unknown error') });
   }
 });
 

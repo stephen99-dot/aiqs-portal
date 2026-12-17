@@ -33,7 +33,7 @@ export default function ReferralsTab({ t }) {
     setBusy(key); setMsg(''); setError('');
     try {
       const r = await apiFetch(path, { method, body: JSON.stringify(body || {}) });
-      setMsg(r.amount_pence ? 'Paid ' + money(r.amount_pence) + ' (' + r.transfer_id + ')' : 'Done.');
+      setMsg(r.amount_pence ? (key.startsWith('tt') ? 'Sent ' + money(r.amount_pence) + ' of test money' : 'Paid ' + money(r.amount_pence)) + ' (' + r.transfer_id + ')' : 'Done.');
       load();
     } catch (e) { setError(e.message); }
     finally { setBusy(''); }
@@ -55,6 +55,15 @@ export default function ReferralsTab({ t }) {
     <div>
       {(msg || error) && <div style={{ ...card, borderColor: error ? '#dc2626' : '#16a34a', color: error ? '#dc2626' : t.text }}>{error || msg}</div>}
       {data.payouts_blocked && <div style={{ ...card, borderColor: '#F59E0B' }}>Affiliate payouts are off: {data.payouts_blocked}</div>}
+      {!data.payouts_blocked && data.connect && data.connect.mode === 'test' && (
+        <div style={{ ...card, borderColor: '#3B82F6' }} data-testid="connect-test-mode">
+          <strong>Stripe Connect is in test mode</strong>{data.connect.separate_key ? ' (on STRIPE_CONNECT_SECRET_KEY)' : ''}. No real money moves, and real commission can't be paid.{' '}
+          {data.connect.testers.includes('*') ? 'Every approved affiliate can connect.'
+            : data.connect.testers.length ? 'Only these accounts can connect: ' + data.connect.testers.join(', ') + '.'
+            : 'No one can connect yet: add emails to REFERRAL_CONNECT_TESTERS on Render.'}
+          {' '}Use "Test £1" to send test money to a connected account.
+        </div>
+      )}
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12, marginBottom: 18 }}>
         {[['Link opens', T.visits], ['Referrals', T.referrals], ['Paying', T.paying], ['Free jobs landed', T.jobs_granted], ['Free jobs held', T.jobs_held], ['Commission payable', money(T.cash_payable_pence)], ['Commission paid', money(T.cash_paid_pence)]].map(([l, v]) => (
@@ -115,7 +124,9 @@ export default function ReferralsTab({ t }) {
                     onBlur={(e) => { const v = e.target.value.trim(); if (v !== String(a.commission_pct == null ? '' : a.commission_pct)) act('cp' + a.user_id, '/referrals/admin/affiliates/' + a.user_id + '/commission', { pct: v === '' ? null : Number(v) }); }} />
                 </td>
                 <td style={{ ...td, whiteSpace: 'nowrap' }}>
-                  {a.status === 'approved' && <button style={btn('go')} disabled={!!busy || !a.stripe_ready || a.balances.payable <= 0} onClick={() => { if (window.confirm('Pay ' + money(a.balances.payable) + ' to ' + a.user.name + ' by Stripe transfer?')) act('pay' + a.user_id, '/referrals/admin/affiliates/' + a.user_id + '/payout'); }}>Pay</button>}
+                  {a.status === 'approved' && data.connect && data.connect.mode === 'test' && !data.payouts_blocked
+                    ? <button style={btn()} disabled={!!busy || !a.stripe_ready} title={a.stripe_ready ? 'Send £1 of Stripe test money' : 'They have not finished connecting Stripe yet'} onClick={() => { if (window.confirm('Send £1 of Stripe test money to ' + a.user.name + '? Their commission is not touched.')) act('tt' + a.user_id, '/referrals/admin/affiliates/' + a.user_id + '/test-transfer'); }}>Test £1</button>
+                    : a.status === 'approved' && <button style={btn('go')} disabled={!!busy || !a.stripe_ready || a.balances.payable <= 0} onClick={() => { if (window.confirm('Pay ' + money(a.balances.payable) + ' to ' + a.user.name + ' by Stripe transfer?')) act('pay' + a.user_id, '/referrals/admin/affiliates/' + a.user_id + '/payout'); }}>Pay</button>}
                   {a.status === 'approved' && <button style={btn('stop')} disabled={!!busy} onClick={() => act('sp' + a.user_id, '/referrals/admin/affiliates/' + a.user_id, { decision: 'suspend' })}>Suspend</button>}
                   {(a.status === 'suspended' || a.status === 'rejected') && <button style={btn()} disabled={!!busy} onClick={() => act('rs' + a.user_id, '/referrals/admin/affiliates/' + a.user_id, { decision: a.status === 'suspended' ? 'reinstate' : 'approve' })}>{a.status === 'suspended' ? 'Reinstate' : 'Approve'}</button>}
                 </td>
@@ -151,7 +162,7 @@ export default function ReferralsTab({ t }) {
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead><tr>{['Date', 'Affiliate', 'Amount', 'Status', 'Stripe transfer'].map((x) => <th key={x} style={th}>{x}</th>)}</tr></thead>
             <tbody>{data.payouts.map((p) => (
-              <tr key={p.id}><td style={td}>{when(p.created_at)}</td><td style={td}>{p.user.name}</td><td style={td}>{money(p.amount_pence)}</td><td style={td}>{p.status}{p.error ? ': ' + p.error : ''}</td><td style={td}>{p.stripe_transfer_id || '—'}</td></tr>
+              <tr key={p.id}><td style={td}>{when(p.created_at)}</td><td style={td}>{p.user.name}</td><td style={td}>{money(p.amount_pence)}</td><td style={td}>{p.status === 'test' ? 'test (no real money)' : p.status}{p.mode === 'test' && p.status !== 'test' ? ' (test)' : ''}{p.error ? ': ' + p.error : ''}</td><td style={td}>{p.stripe_transfer_id || '—'}</td></tr>
             ))}</tbody>
           </table>
         </div>
