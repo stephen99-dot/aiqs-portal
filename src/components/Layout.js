@@ -25,6 +25,7 @@ import DeleteAccountModal from './DeleteAccountModal';
 import { selectionChanged } from '../native/haptics';
 import { canBuy } from '../utils/purchases';
 import { pushAvailable, sendTestPush } from '../native/push';
+import { PromoPushMenuToggle } from './PromoPush';
 import { claimPendingRef } from '../utils/referral';
 import { isNative } from '../native/platform';
 
@@ -430,6 +431,9 @@ export default function Layout() {
               : <MoonIcon size={15} color="currentColor" />}
             {mode === 'dark' ? 'Light mode' : 'Dark mode'}
           </button>
+
+          {/* In the app: news and offers by push, on or off (Apple 4.5.4). */}
+          <PromoPushMenuToggle />
 
           {/* In the app, for admins: check that notifications reach this
               phone without having to deliver a real job. */}

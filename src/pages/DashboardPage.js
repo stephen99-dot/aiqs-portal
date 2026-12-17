@@ -9,6 +9,7 @@ import NativePurchaseNotice from '../components/NativePurchaseNotice';
 import AskMaxBox from '../components/max/AskMaxBox';
 import LearnCard from '../components/learn/LearnCard';
 import ReferralCard from '../components/ReferralCard';
+import { PromoPushCard } from '../components/PromoPush';
 import {
   Button, IconButton, Card, Banner, Badge, StatusBadge,
   Input, PageHeader, Stat, EmptyState, SkeletonRows, ProgressBar, useToast,
@@ -554,6 +555,9 @@ export default function DashboardPage() {
 
       {/* Black Friday 2026 — reopens the scratch-card deals while the sale runs. */}
       <BlackFridayBanner />
+
+      {/* In the app only, until answered: news and offers by push, yes or no. */}
+      <PromoPushCard />
 
       {/* Ask MAX — text or voice; renders nothing until MAX is on for the account. */}
       <AskMaxBox />

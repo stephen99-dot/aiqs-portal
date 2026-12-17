@@ -227,6 +227,8 @@ app.get('/api/health', async function (req, res) {
 app.use(require('./appLinks').router);
 // iOS app: push device registration, and the web bundle the app updates itself from.
 app.use('/api', require('./pushNotifications').router);
+// News and offers by push: the app's yes/no, and Admin's sender (Apple 4.5.4).
+app.use('/api', require('./promoPush').router);
 app.use('/api', require('./appBundle').router);
 
 if (process.env.NODE_ENV === 'production') {

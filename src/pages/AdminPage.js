@@ -7,6 +7,7 @@ import StorageTab from '../components/admin/StorageTab';
 import ChatLearningTab from '../components/admin/ChatLearningTab';
 import ReferralsTab from '../components/admin/ReferralsTab';
 import AnnouncementsTab from '../components/admin/AnnouncementsTab';
+import PromoPushPanel from '../components/admin/PromoPushPanel';
 import { ClientsIcon, FileTextIcon, PoundIcon, ZapIcon, KeyIcon, CheckCircleIcon, XCircleIcon, XIcon, EditIcon, MailIcon, TrashIcon, AlertTriangleIcon, BookIcon, InboxIcon, UploadIcon, SearchIcon, CheckIcon, UserIcon, ClipboardIcon, CreditCardIcon, PaperclipIcon, BarChartIcon, InfoIcon, RefreshIcon } from '../components/Icons';
 
 const PLAN_OPTIONS = [
@@ -1294,7 +1295,7 @@ export default function AdminPage() {
       {tab === 'clients' && <ClientsTab t={t} />}
       {tab === 'submissions' && <SubmissionsTab t={t} />}
       {tab === 'referrals' && <ReferralsTab t={t} />}
-      {tab === 'announcements' && <AnnouncementsTab t={t} />}
+      {tab === 'announcements' && <AnnouncementsTab t={t}><PromoPushPanel t={t} /></AnnouncementsTab>}
       {tab === 'onboarding' && <OnboardingTab t={t} />}
       {tab === 'feedback' && <SurveyTab t={t} />}
       {tab === 'chat-learning' && <ChatLearningTab t={t} />}
