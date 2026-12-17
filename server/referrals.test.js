@@ -561,3 +561,33 @@ test('App Store: a paid pack counts, a sandbox one does not', () => {
   apple.refundCredits({ transactionId: 'prod1', revocationDate: Date.now() });
   assert.strictEqual(rewardsOf(ref.id)[0].status, 'void');
 });
+
+test('account call: the sidebar sees where each account stands with the affiliate programme', async () => {
+  const cust = makeUser({ name: 'Sid Sidebar' });
+  const tok = generateToken(cust);
+  let me = await call('GET', '/api/auth/me', null, tok);
+  assert.deepStrictEqual(me.body.affiliate, { status: 'none', pct: 20 });
+
+  const applied = await call('POST', '/api/referrals/affiliate/apply', { website: '', audience: 'Builders', how_promote: 'Word of mouth', terms: true }, tok);
+  assert.strictEqual(applied.status, 200);
+  me = await call('GET', '/api/auth/me', null, tok);
+  assert.strictEqual(me.body.affiliate.status, 'pending');
+  assert.strictEqual(me.body.affiliate.earnedPence, undefined);
+
+  referrals.review(cust.id, 'approve', 'admin');
+  referrals.setCommission(cust.id, 25);
+  me = await call('GET', '/api/auth/me', null, tok);
+  assert.deepStrictEqual(me.body.affiliate, { status: 'approved', pct: 25, earnedPence: 0 });
+  db.prepare("INSERT INTO referral_rewards (id, referral_id, referrer_id, type, amount_pence, status, created_at) VALUES ('rw_side_1', 'rf_side_1', ?, 'cash', 1250, 'held', CURRENT_TIMESTAMP)").run(cust.id);
+  me = await call('GET', '/api/auth/me', null, tok);
+  assert.strictEqual(me.body.affiliate.earnedPence, 1250);
+
+  referrals.review(cust.id, 'reject', 'admin');
+  me = await call('GET', '/api/auth/me', null, tok);
+  assert.strictEqual(me.body.affiliate.status, 'rejected');
+
+  // Staff accounts are not offered the programme.
+  const admin = makeUser({ name: 'Ada Admin', role: 'admin' });
+  me = await call('GET', '/api/auth/me', null, generateToken(admin));
+  assert.strictEqual(me.body.affiliate, null);
+});
