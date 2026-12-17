@@ -6,6 +6,7 @@ import { saveBlob, saveText } from '../native/saveFile';
 import StorageTab from '../components/admin/StorageTab';
 import ChatLearningTab from '../components/admin/ChatLearningTab';
 import ReferralsTab from '../components/admin/ReferralsTab';
+import AnnouncementsTab from '../components/admin/AnnouncementsTab';
 import { ClientsIcon, FileTextIcon, PoundIcon, ZapIcon, KeyIcon, CheckCircleIcon, XCircleIcon, XIcon, EditIcon, MailIcon, TrashIcon, AlertTriangleIcon, BookIcon, InboxIcon, UploadIcon, SearchIcon, CheckIcon, UserIcon, ClipboardIcon, CreditCardIcon, PaperclipIcon, BarChartIcon, InfoIcon, RefreshIcon } from '../components/Icons';
 
 const PLAN_OPTIONS = [
@@ -1277,7 +1278,7 @@ export default function AdminPage() {
   const location = useLocation();
   const [tab, setTab] = useState(() => new URLSearchParams(location.search).get('tab') || 'overview');
   useEffect(() => { const q = new URLSearchParams(location.search).get('tab'); if (q) setTab(q); }, [location.search]);
-  const tabs = [{ key: 'overview', label: 'Overview' }, { key: 'max', label: 'MAX' }, { key: 'clients', label: 'Clients' }, { key: 'submissions', label: 'Submissions' }, { key: 'referrals', label: 'Referrals' }, { key: 'onboarding', label: 'Onboarding' }, { key: 'feedback', label: 'Feedback' }, { key: 'chat-learning', label: 'Chat learning' }, { key: 'costs', label: 'Costs' }, { key: 'rates', label: 'Rate Libraries' }, { key: 'playbooks', label: 'Playbooks' }, { key: 'logs', label: 'Activity Log' }, { key: 'storage', label: 'Storage' }, { key: 'settings', label: 'Settings' }];
+  const tabs = [{ key: 'overview', label: 'Overview' }, { key: 'max', label: 'MAX' }, { key: 'clients', label: 'Clients' }, { key: 'submissions', label: 'Submissions' }, { key: 'referrals', label: 'Referrals' }, { key: 'announcements', label: 'Announcements' }, { key: 'onboarding', label: 'Onboarding' }, { key: 'feedback', label: 'Feedback' }, { key: 'chat-learning', label: 'Chat learning' }, { key: 'costs', label: 'Costs' }, { key: 'rates', label: 'Rate Libraries' }, { key: 'playbooks', label: 'Playbooks' }, { key: 'logs', label: 'Activity Log' }, { key: 'storage', label: 'Storage' }, { key: 'settings', label: 'Settings' }];
 
   return (
     <div style={{ padding: '28px', maxWidth: 1440, margin: '0 auto' }}>
@@ -1293,6 +1294,7 @@ export default function AdminPage() {
       {tab === 'clients' && <ClientsTab t={t} />}
       {tab === 'submissions' && <SubmissionsTab t={t} />}
       {tab === 'referrals' && <ReferralsTab t={t} />}
+      {tab === 'announcements' && <AnnouncementsTab t={t} />}
       {tab === 'onboarding' && <OnboardingTab t={t} />}
       {tab === 'feedback' && <SurveyTab t={t} />}
       {tab === 'chat-learning' && <ChatLearningTab t={t} />}
