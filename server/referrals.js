@@ -1309,9 +1309,10 @@ module.exports = {
   normaliseCode, canonicalEmail, codeFor, linkFor, lookup, recordVisit, ownerOfCode,
   attach, recordPayment, voidPayment, release, start, summaryFor,
   affiliateRow, isApprovedAffiliate, affiliateSummary, apply, review, setCommission,
-  connectLink, refreshConnect, payout, testTransfer, connectMode, connectOpenFor, balances, adminOverview, decideReward, decideReferral,
+  connectLink, refreshConnect, payout, balances, adminOverview, decideReward, decideReferral,
   firstName, shortName, TERMS_VERSION,
   quietly, isReferred, recordStripeInvoice, recordStripeSubscriptionHistory, stripeRefund, recordClaimedPending,
   cashCollected, stripeNetFor, settleStripePayment, settleStripeEstimates, earningsExamples, addCodeState,
   referralForJob,
+  testTransfer, connectMode, connectOpenFor,
 };

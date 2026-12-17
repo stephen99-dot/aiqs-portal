@@ -396,6 +396,94 @@ test('payouts: refused on live keys, in test mode, below the minimum, or without
   } finally { process.env.STRIPE_SECRET_KEY = before; delete process.env.REFERRAL_PAYOUTS_LIVE; }
 });
 
+test('Stripe Connect: a separate test key, testers only, £1 test transfers, never live money to a test account', async () => {
+  const calls = [];
+  let n = 0;
+  const fake = (key) => ({
+    accounts: {
+      create: async (a) => { calls.push(['accounts.create', key, a]); n += 1; return { id: 'acct_' + n }; },
+      retrieve: async (id) => { calls.push(['accounts.retrieve', key, id]); return { id, details_submitted: true, payouts_enabled: true }; },
+    },
+    accountLinks: { create: async (a) => { calls.push(['accountLinks.create', key, a]); return { url: 'https://connect.stripe.test/' + a.account }; } },
+    transfers: { create: async (a, o) => { calls.push(['transfers.create', key, a, o]); return { id: 'tr_' + calls.length }; } },
+  });
+  const mod = require.cache[require.resolve('stripe')];
+  const realStripe = mod.exports;
+  const saved = { main: process.env.STRIPE_SECRET_KEY, connect: process.env.STRIPE_CONNECT_SECRET_KEY, testers: process.env.REFERRAL_CONNECT_TESTERS, live: process.env.REFERRAL_PAYOUTS_LIVE };
+  mod.exports = fake;
+  try {
+    const aff = makeUser({ name: 'Connie Connect', email: 'connie@connect-test.co.uk' });
+    referrals.apply(aff.id, { terms: true });
+    referrals.review(aff.id, 'approve', 'admin');
+    db.prepare("INSERT INTO referral_rewards (id, referral_id, referrer_id, type, amount_pence, status) VALUES ('rw_conn_1', 'rf_conn', ?, 'cash', 5000, 'payable')").run(aff.id);
+
+    // The portal on a live key, nothing else set: affiliates get a plain message.
+    process.env.STRIPE_SECRET_KEY = 'sk_live_main';
+    delete process.env.STRIPE_CONNECT_SECRET_KEY; delete process.env.REFERRAL_CONNECT_TESTERS; delete process.env.REFERRAL_PAYOUTS_LIVE;
+    let out = await referrals.connectLink(aff.id);
+    assert.strictEqual(out.ok, false);
+    assert.match(out.error, /opens soon/);
+    assert.match(referrals.adminOverview().payouts_blocked, /STRIPE_CONNECT_SECRET_KEY/);
+    assert.strictEqual(referrals.affiliateSummary(aff.id).connect_open, false);
+
+    // A separate test key: test mode, but only for listed testers.
+    process.env.STRIPE_CONNECT_SECRET_KEY = 'sk_test_connect';
+    assert.strictEqual(referrals.connectMode(), 'test');
+    assert.strictEqual(referrals.adminOverview().payouts_blocked, null);
+    out = await referrals.connectLink(aff.id);
+    assert.strictEqual(out.code, 'NOT_OPEN');
+    process.env.REFERRAL_CONNECT_TESTERS = 'someone@else.co.uk, CONNIE@connect-test.co.uk';
+    out = await referrals.connectLink(aff.id);
+    assert.strictEqual(out.ok, true);
+    assert.strictEqual(out.url, 'https://connect.stripe.test/acct_1');
+    assert.ok(calls.every((c) => c[1] === 'sk_test_connect'), 'Connect never uses the live payments key');
+    assert.strictEqual(referrals.affiliateRow(aff.id).stripe_mode, 'test');
+    await referrals.refreshConnect(aff.id);
+    let sum = referrals.affiliateSummary(aff.id);
+    assert.strictEqual(sum.stripe_ready, true);
+    assert.strictEqual(sum.connect_test, true);
+    assert.deepStrictEqual(referrals.adminOverview().connect, { mode: 'test', separate_key: true, testers: ['someone@else.co.uk', 'connie@connect-test.co.uk'] });
+
+    // Real commission can't be paid with test money; the £1 test leaves it alone.
+    out = await referrals.payout(aff.id, 'admin');
+    assert.strictEqual(out.code, 'TEST_MODE');
+    out = await referrals.testTransfer(aff.id, 'admin');
+    assert.strictEqual(out.ok, true);
+    assert.strictEqual(out.amount_pence, 100);
+    const t = calls.filter((c) => c[0] === 'transfers.create');
+    assert.strictEqual(t.length, 1);
+    assert.strictEqual(t[0][2].destination, 'acct_1');
+    assert.strictEqual(db.prepare("SELECT status FROM referral_rewards WHERE id = 'rw_conn_1'").get().status, 'payable');
+    const po = db.prepare('SELECT * FROM affiliate_payouts WHERE id = ?').get(out.payout_id);
+    assert.strictEqual(po.status, 'test'); assert.strictEqual(po.mode, 'test');
+    assert.deepStrictEqual(referrals.balances(aff.id), { held: 0, payable: 5000, paid: 0 });
+
+    // Going live: the test account is ignored, so they connect again with a live one.
+    process.env.STRIPE_CONNECT_SECRET_KEY = 'sk_live_connect';
+    process.env.REFERRAL_PAYOUTS_LIVE = '1';
+    sum = referrals.affiliateSummary(aff.id);
+    assert.strictEqual(sum.stripe_connected, false);
+    assert.strictEqual(sum.stripe_ready, false);
+    assert.strictEqual(sum.connect_open, true);
+    out = await referrals.payout(aff.id, 'admin');
+    assert.match(out.error, /not finished connecting/);
+    assert.strictEqual((await referrals.testTransfer(aff.id, 'admin')).ok, false);
+    out = await referrals.connectLink(aff.id);
+    assert.strictEqual(out.url, 'https://connect.stripe.test/acct_2');
+    assert.strictEqual(referrals.affiliateRow(aff.id).stripe_mode, 'live');
+    await referrals.refreshConnect(aff.id);
+    out = await referrals.payout(aff.id, 'admin');
+    assert.strictEqual(out.ok, true);
+    assert.strictEqual(calls.filter((c) => c[0] === 'transfers.create').pop()[2].destination, 'acct_2');
+    assert.strictEqual(db.prepare('SELECT mode FROM affiliate_payouts WHERE id = ?').get(out.payout_id).mode, 'live');
+  } finally {
+    mod.exports = realStripe;
+    for (const [k, env] of [['main', 'STRIPE_SECRET_KEY'], ['connect', 'STRIPE_CONNECT_SECRET_KEY'], ['testers', 'REFERRAL_CONNECT_TESTERS'], ['live', 'REFERRAL_PAYOUTS_LIVE']]) {
+      if (saved[k] === undefined) delete process.env[env]; else process.env[env] = saved[k];
+    }
+  }
+});
+
 test('HTTP: register with a code, the landing lookup, claim and the referral page', async () => {
   const ref = makeUser({ name: 'Harry Host' });
   const code = referrals.codeFor(ref.id);
@@ -567,90 +655,3 @@ test('App Store: a paid pack counts, a sandbox one does not', () => {
   assert.strictEqual(rewardsOf(ref.id)[0].status, 'void');
 });
 
-test('Stripe Connect: a separate test key, testers only, £1 test transfers, never live money to a test account', async () => {
-  const calls = [];
-  let n = 0;
-  const fake = (key) => ({
-    accounts: {
-      create: async (a) => { calls.push(['accounts.create', key, a]); n += 1; return { id: 'acct_' + n }; },
-      retrieve: async (id) => { calls.push(['accounts.retrieve', key, id]); return { id, details_submitted: true, payouts_enabled: true }; },
-    },
-    accountLinks: { create: async (a) => { calls.push(['accountLinks.create', key, a]); return { url: 'https://connect.stripe.test/' + a.account }; } },
-    transfers: { create: async (a, o) => { calls.push(['transfers.create', key, a, o]); return { id: 'tr_' + calls.length }; } },
-  });
-  const mod = require.cache[require.resolve('stripe')];
-  const realStripe = mod.exports;
-  const saved = { main: process.env.STRIPE_SECRET_KEY, connect: process.env.STRIPE_CONNECT_SECRET_KEY, testers: process.env.REFERRAL_CONNECT_TESTERS, live: process.env.REFERRAL_PAYOUTS_LIVE };
-  mod.exports = fake;
-  try {
-    const aff = makeUser({ name: 'Connie Connect', email: 'connie@connect-test.co.uk' });
-    referrals.apply(aff.id, { terms: true });
-    referrals.review(aff.id, 'approve', 'admin');
-    db.prepare("INSERT INTO referral_rewards (id, referral_id, referrer_id, type, amount_pence, status) VALUES ('rw_conn_1', 'rf_conn', ?, 'cash', 5000, 'payable')").run(aff.id);
-
-    // The portal on a live key, nothing else set: affiliates get a plain message.
-    process.env.STRIPE_SECRET_KEY = 'sk_live_main';
-    delete process.env.STRIPE_CONNECT_SECRET_KEY; delete process.env.REFERRAL_CONNECT_TESTERS; delete process.env.REFERRAL_PAYOUTS_LIVE;
-    let out = await referrals.connectLink(aff.id);
-    assert.strictEqual(out.ok, false);
-    assert.match(out.error, /opens soon/);
-    assert.match(referrals.adminOverview().payouts_blocked, /STRIPE_CONNECT_SECRET_KEY/);
-    assert.strictEqual(referrals.affiliateSummary(aff.id).connect_open, false);
-
-    // A separate test key: test mode, but only for listed testers.
-    process.env.STRIPE_CONNECT_SECRET_KEY = 'sk_test_connect';
-    assert.strictEqual(referrals.connectMode(), 'test');
-    assert.strictEqual(referrals.adminOverview().payouts_blocked, null);
-    out = await referrals.connectLink(aff.id);
-    assert.strictEqual(out.code, 'NOT_OPEN');
-    process.env.REFERRAL_CONNECT_TESTERS = 'someone@else.co.uk, CONNIE@connect-test.co.uk';
-    out = await referrals.connectLink(aff.id);
-    assert.strictEqual(out.ok, true);
-    assert.strictEqual(out.url, 'https://connect.stripe.test/acct_1');
-    assert.ok(calls.every((c) => c[1] === 'sk_test_connect'), 'Connect never uses the live payments key');
-    assert.strictEqual(referrals.affiliateRow(aff.id).stripe_mode, 'test');
-    await referrals.refreshConnect(aff.id);
-    let sum = referrals.affiliateSummary(aff.id);
-    assert.strictEqual(sum.stripe_ready, true);
-    assert.strictEqual(sum.connect_test, true);
-    assert.deepStrictEqual(referrals.adminOverview().connect, { mode: 'test', separate_key: true, testers: ['someone@else.co.uk', 'connie@connect-test.co.uk'] });
-
-    // Real commission can't be paid with test money; the £1 test leaves it alone.
-    out = await referrals.payout(aff.id, 'admin');
-    assert.strictEqual(out.code, 'TEST_MODE');
-    out = await referrals.testTransfer(aff.id, 'admin');
-    assert.strictEqual(out.ok, true);
-    assert.strictEqual(out.amount_pence, 100);
-    const t = calls.filter((c) => c[0] === 'transfers.create');
-    assert.strictEqual(t.length, 1);
-    assert.strictEqual(t[0][2].destination, 'acct_1');
-    assert.strictEqual(db.prepare("SELECT status FROM referral_rewards WHERE id = 'rw_conn_1'").get().status, 'payable');
-    const po = db.prepare('SELECT * FROM affiliate_payouts WHERE id = ?').get(out.payout_id);
-    assert.strictEqual(po.status, 'test'); assert.strictEqual(po.mode, 'test');
-    assert.deepStrictEqual(referrals.balances(aff.id), { held: 0, payable: 5000, paid: 0 });
-
-    // Going live: the test account is ignored, so they connect again with a live one.
-    process.env.STRIPE_CONNECT_SECRET_KEY = 'sk_live_connect';
-    process.env.REFERRAL_PAYOUTS_LIVE = '1';
-    sum = referrals.affiliateSummary(aff.id);
-    assert.strictEqual(sum.stripe_connected, false);
-    assert.strictEqual(sum.stripe_ready, false);
-    assert.strictEqual(sum.connect_open, true);
-    out = await referrals.payout(aff.id, 'admin');
-    assert.match(out.error, /not finished connecting/);
-    assert.strictEqual((await referrals.testTransfer(aff.id, 'admin')).ok, false);
-    out = await referrals.connectLink(aff.id);
-    assert.strictEqual(out.url, 'https://connect.stripe.test/acct_2');
-    assert.strictEqual(referrals.affiliateRow(aff.id).stripe_mode, 'live');
-    await referrals.refreshConnect(aff.id);
-    out = await referrals.payout(aff.id, 'admin');
-    assert.strictEqual(out.ok, true);
-    assert.strictEqual(calls.filter((c) => c[0] === 'transfers.create').pop()[2].destination, 'acct_2');
-    assert.strictEqual(db.prepare('SELECT mode FROM affiliate_payouts WHERE id = ?').get(out.payout_id).mode, 'live');
-  } finally {
-    mod.exports = realStripe;
-    for (const [k, env] of [['main', 'STRIPE_SECRET_KEY'], ['connect', 'STRIPE_CONNECT_SECRET_KEY'], ['testers', 'REFERRAL_CONNECT_TESTERS'], ['live', 'REFERRAL_PAYOUTS_LIVE']]) {
-      if (saved[k] === undefined) delete process.env[env]; else process.env[env] = saved[k];
-    }
-  }
-});
