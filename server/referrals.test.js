@@ -654,4 +654,3 @@ test('App Store: a paid pack counts, a sandbox one does not', () => {
   apple.refundCredits({ transactionId: 'prod1', revocationDate: Date.now() });
   assert.strictEqual(rewardsOf(ref.id)[0].status, 'void');
 });
-
