@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch } from '../utils/api';
+import { useCreditsChanged } from '../utils/creditsEvents';
 import { withUserRef } from '../utils/stripeLinks';
 import { canShowPurchases, purchaseChannel } from '../utils/purchases';
 import { useAppStore, AppStoreLegal, RestoreButton, AppStoreCheck } from '../components/AppStoreBuy';
@@ -80,6 +81,8 @@ export default function UpgradePage() {
 
   const load = useCallback(() => apiFetch('/billing/max').then((d) => { setData(d); setError(''); }).catch((e) => setError(e.message || 'Could not load the plans.')), []);
   useEffect(() => { load(); }, [load]);
+  // The office switched a plan on (or off) while this page was open.
+  useCreditsChanged(() => { load(); });
   // No plan on the account but Stripe is wired up: ask once whether a package
   // was bought under this email (from the website, before the account existed).
   const checked = useRef(false);

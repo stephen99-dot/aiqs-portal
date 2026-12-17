@@ -665,7 +665,15 @@ router.get('/auth/me', authMiddleware, (req, res) => {
     visualiserEnabled = e.visualiser;
     maxPlan = { plan: e.plan, planName: e.plan_name, source: e.source, status: e.status, interval: e.interval, renewsAt: e.renews_at, cancelsAt: e.cancels_at, visualiserSource: e.visualiser_source, billedBy: e.billed_by };
   } catch (e) { maxEnabled = false; }
-  res.json({ id: user.id, email: user.email, fullName: user.full_name, company: user.company, phone: user.phone, role: user.role, plan: planInfo.plan, planLabel: planInfo.planLabel, quota: planInfo.quota, used: planInfo.used, remaining: planInfo.remaining, isPayg: planInfo.isPayg, atLimit: planInfo.atLimit, hasEstimator: !!user.has_estimator || maxEnabled, hasPassword: !!user.password_hash, maxEnabled, maxLimits, visualiserEnabled, maxPlan, whatsNew: whatsNewDue(user), ...userCountryFields(user) });
+  // The BOQ balance, so an open tab notices credits the office adds (the
+  // portal re-reads /auth/me in the background; AuthContext.js).
+  let boqUnlimited = false; let boqBalance = null;
+  try {
+    const b = getBoqBalance(user.id);
+    boqUnlimited = !!b.unlimited;
+    boqBalance = b.unlimited ? null : b.total;
+  } catch (e) { /* the balance is a nicety here */ }
+  res.json({ id: user.id, email: user.email, fullName: user.full_name, company: user.company, phone: user.phone, role: user.role, plan: planInfo.plan, planLabel: planInfo.planLabel, quota: planInfo.quota, used: planInfo.used, remaining: planInfo.remaining, isPayg: planInfo.isPayg, atLimit: planInfo.atLimit, hasEstimator: !!user.has_estimator || maxEnabled, hasPassword: !!user.password_hash, maxEnabled, maxLimits, visualiserEnabled, maxPlan, boqUnlimited, boqBalance, whatsNew: whatsNewDue(user), ...userCountryFields(user) });
 });
 
 // Delete my own account. App Store Review Guideline 5.1.1(v) requires any
