@@ -1009,14 +1009,19 @@ router.get('/:id/plan.pdf', (req, res) => {
   } catch (err) { console.error('[Surveys] plan error:', err); if (!res.headersSent) res.status(500).json({ error: 'Could not draw the plan.' }); else res.end(); }
 });
 
-// ── Keeping scanned rooms in step with the plan ──────────────────────────────
+// ── Re-reading scanned rooms ─────────────────────────────────────────────────
 // How a scan is read has improved since the first ones were taken (openings
 // placed on their walls; the plan squared up with the walls lettered
-// clockwise from the top). The scan itself is on the row, so at startup any
-// room whose stored wall list no longer matches what the scan reads as today
-// is re-derived from it: walls, overall size, the measured openings (keeping
-// any the builder or the AI added) and the LiDAR note. Rooms already in step
-// are left alone, so this costs nothing after the first run.
+// clockwise from the top). This re-derives a room from its stored scan:
+// walls, overall size, the measured openings (keeping any the builder or the
+// AI added) and the LiDAR note, for any room whose wall list no longer
+// matches what the scan reads as today.
+//
+// It is NOT run at startup any more. It used to run on every deploy, and it
+// cannot tell a room read by an older version from one the builder corrected
+// by hand, so it put the scanned walls, sizes and doors and windows back over
+// the builder's corrections. New scans are read with the current reading when
+// they arrive. Run it only on purpose, for rooms nobody has edited.
 function resyncScannedRooms() {
   let rows = [];
   try { rows = db.prepare("SELECT * FROM survey_rooms WHERE capture IS NOT NULL AND capture != ''").all(); } catch (e) { return 0; }
@@ -1057,7 +1062,6 @@ function resyncScannedRooms() {
   if (n) console.log('[Surveys] brought ' + n + ' scanned room' + (n === 1 ? '' : 's') + ' in step with the current plan reading');
   return n;
 }
-try { resyncScannedRooms(); } catch (e) { /* never block startup */ }
 
 module.exports = router;
 module.exports._internals = { importRoomPlan, roomFieldsFrom, statusOf, surveyTotals, photosDir, resyncScannedRooms, renderInput, floorPlans };

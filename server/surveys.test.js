@@ -411,6 +411,18 @@ test('a RoomPlan capture imports as measured walls, openings and area', async ()
   assert.ok(check.body.room.openings.some((o) => o.source === 'user' && o.width_m === 0.6), 'the builder\'s own window kept');
   assert.ok(check.body.room.assumptions.some((a) => /placed on the walls/.test(a)) && check.body.room.assumptions.includes('Customer wants the door moved.'), JSON.stringify(check.body.room.assumptions));
   assert.equal(require('./roomSurveyRoutes')._internals.resyncScannedRooms(), 0, 'nothing left to resync');
+
+  // The builder corrects the scanned walls and size by hand. A restart (a
+  // deploy) must leave that alone: nothing re-reads scans at startup.
+  const handWalls = check.body.room.walls.map((w) => (w.label === 'A' ? { ...w, length_m: 5.25 } : w));
+  const edited = await req('PATCH', '/surveys/rooms/' + room.id, tokenA, { walls: handWalls, length_m: 5.25 });
+  assert.equal(edited.status, 200);
+  const before = db.prepare('SELECT walls, length_m, width_m, openings, assumptions FROM survey_rooms WHERE id = ?').get(room.id);
+  assert.equal(before.length_m, 5.25);
+  delete require.cache[require.resolve('./roomSurveyRoutes')];
+  require('./roomSurveyRoutes');
+  const after = db.prepare('SELECT walls, length_m, width_m, openings, assumptions FROM survey_rooms WHERE id = ?').get(room.id);
+  assert.deepEqual(after, before, 'loading the server leaves hand corrections to a scanned room alone');
 });
 
 test('a tilted scan is squared up: same walls, same letters, same openings', async () => {
