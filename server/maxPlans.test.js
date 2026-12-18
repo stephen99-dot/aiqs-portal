@@ -520,3 +520,49 @@ test('a MAX price made after the ids were pinned still switches the plan on; an 
     delete stripeState.subs.sub_gus; delete stripeState.subs.sub_odd;
   }
 });
+
+test('signing in hands back the whole account, MAX included, as /auth/me does', async () => {
+  // As on 18 Dec 2026: a MAX + Visualiser trial bought in the iPhone app, then
+  // a sign-in on an app build that keeps the sign-in answer as the account.
+  // The answer carried no MAX details, so his Jobs page showed the upgrade
+  // page in place of his jobs until he reopened the app.
+  const bcrypt = require('bcryptjs');
+  const hash = bcrypt.hashSync('long-enough-1', 4);
+  db.prepare("INSERT INTO users (id, email, password_hash, full_name, company, role, country, max_plan, max_plan_status, max_plan_interval) VALUES ('mk', 'mark@arch.test', ?, 'Mark Mason', 'Arch Ltd', 'client', 'GB', 'max_visualiser', 'trialing', 'year')").run(hash);
+  db.prepare("INSERT INTO users (id, email, password_hash, full_name, company, role, country) VALUES ('np', 'nora@plain.test', ?, 'Nora Plain', 'Plain Co', 'client', 'GB')").run(hash);
+  const me = async (token) => (await req('GET', '/auth/me', token)).body;
+
+  let r = await req('POST', '/auth/login', null, { email: 'mark@arch.test', password: 'long-enough-1' });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.user.maxEnabled, true, 'MAX is on from the sign-in answer itself');
+  assert.equal(r.body.user.visualiserEnabled, true);
+  assert.equal(r.body.user.maxPlan.plan, 'max_visualiser');
+  assert.equal(r.body.user.forcePasswordChange, false, 'the sign-in answer still says whether to change the password');
+  const { forcePasswordChange, ...signedIn } = r.body.user;
+  assert.deepEqual(signedIn, await me(r.body.token), 'the same account /auth/me gives');
+
+  r = await req('POST', '/auth/login', null, { email: 'nora@plain.test', password: 'long-enough-1' });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.user.maxEnabled, false, 'an account without MAX is still told so');
+  assert.deepEqual((({ forcePasswordChange: _, ...u }) => u)(r.body.user), await me(r.body.token));
+
+  // A magic link and a team invite hand back the same.
+  db.prepare("INSERT INTO magic_links (token, user_id, expires_at) VALUES ('ml_mark', 'mk', ?)").run(new Date(Date.now() + 3600e3).toISOString());
+  r = await req('GET', '/auth/magic?token=ml_mark');
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.user.maxEnabled, true);
+  assert.deepEqual(r.body.user, await me(r.body.token));
+
+  db.prepare("INSERT INTO authorized_emails (id, user_id, email, full_name, invite_token, invite_expires_at) VALUES ('ae_1', 'mk', 'pa@arch.test', 'Pat Assistant', 'inv_mark', ?)").run(new Date(Date.now() + 3600e3).toISOString());
+  r = await req('POST', '/auth/team-invite', null, { token: 'inv_mark', password: 'long-enough-2' });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.user.maxEnabled, true, 'the assistant sees the owner\'s MAX');
+  assert.deepEqual(r.body.user, await me(r.body.token));
+
+  // Signing up: the new account, whole.
+  r = await req('POST', '/auth/register', null, { email: 'olly@new.test', password: 'long-enough-1', fullName: 'Olly New', company: 'New Co' });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  assert.equal(r.body.user.maxEnabled, false);
+  assert.ok('maxPlan' in r.body.user && 'boqBalance' in r.body.user, 'the whole account, not the short one');
+  assert.deepEqual(r.body.user, await me(r.body.token));
+});

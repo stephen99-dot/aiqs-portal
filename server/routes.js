@@ -552,7 +552,6 @@ router.post('/auth/register', async (req, res) => {
     } catch (e) { /* best effort */ }
     const newUser = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
     const token = generateToken(newUser);
-    const planInfo = getUserPlanInfo(newUser);
 
     logActivity({ event_type: 'signup', title: fullName + ' signed up', detail: company ? company + ' — ' + email.toLowerCase() : email.toLowerCase(), user_id: id, user_name: fullName, user_email: email.toLowerCase() });
 
@@ -562,12 +561,19 @@ router.post('/auth/register', async (req, res) => {
       sendClientWelcomeEmail({ fullName, email: email.toLowerCase() }).catch(err => console.error('[Welcome email] Failed:', err.message));
     }
 
-    res.status(201).json({ token, user: { id: newUser.id, email: newUser.email, fullName: newUser.full_name, company: newUser.company, phone: newUser.phone, role: newUser.role, plan: planInfo.plan, planLabel: planInfo.planLabel, quota: planInfo.quota, used: planInfo.used, remaining: planInfo.remaining, isPayg: planInfo.isPayg, atLimit: planInfo.atLimit, hasEstimator: !!newUser.has_estimator, hasPassword: !!newUser.password_hash, ...userCountryFields(newUser) } });
+    res.status(201).json({ token, user: signInAccount(newUser) });
   } catch (err) {
     console.error('Register error:', err);
     res.status(500).json({ error: 'Registration failed' });
   }
 });
+
+// What signing in, signing up, a magic link or a team invite hands back: the
+// whole account (accountFor, below), read afresh, since the route may have
+// changed the row (credits claimed, a trial switched on) after reading it.
+function signInAccount(user) {
+  return accountFor(db.prepare('SELECT * FROM users WHERE id = ?').get(user.id) || user);
+}
 
 // An authorized email (added on the admin Users page) signs in with its own
 // credentials but resolves to the account owner's user row — everything after
@@ -633,13 +639,12 @@ router.post('/auth/login', async (req, res) => {
     // account at webhook time (e.g. paid via Payment Link with a different email).
     claimPendingCredits(user);
     const token = generateToken(user);
-    const planInfo = getUserPlanInfo(user);
     if (delegate) {
       logActivity({ event_type: 'login', title: (delegate.full_name || delegate.email) + ' logged in to ' + (user.full_name || user.email) + "'s account", detail: 'Authorized email: ' + delegate.email, user_id: user.id, user_name: user.full_name, user_email: user.email });
     } else {
       logActivity({ event_type: 'login', title: (user.full_name || email) + ' logged in', user_id: user.id, user_name: user.full_name, user_email: user.email });
     }
-    res.json({ token, user: { id: user.id, email: user.email, fullName: user.full_name, company: user.company, phone: user.phone, role: user.role, plan: planInfo.plan, planLabel: planInfo.planLabel, quota: planInfo.quota, used: planInfo.used, remaining: planInfo.remaining, isPayg: planInfo.isPayg, atLimit: planInfo.atLimit, forcePasswordChange: user.force_password_change === 1, hasEstimator: !!user.has_estimator, hasPassword: !!user.password_hash, ...userCountryFields(user) } });
+    res.json({ token, user: { ...signInAccount(user), forcePasswordChange: user.force_password_change === 1 } });
   } catch (err) {
     console.error('Login error:', err);
     res.status(500).json({ error: 'Login failed' });
@@ -652,6 +657,17 @@ function whatsNewDue(user) { try { return require('./whatsNew').dueFor(user); } 
 router.get('/auth/me', authMiddleware, (req, res) => {
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
   if (!user) return res.status(404).json({ error: 'User not found' });
+  res.json(accountFor(user));
+});
+
+// The whole account as the portal and the app use it: /auth/me, and what
+// signing in, signing up, a magic link or a team invite hands back. Those
+// answers once carried a shorter account with no MAX details, and app builds
+// from before 17 Dec keep the sign-in answer as the account until the app is
+// reopened: a MAX customer who signed in on one saw the upgrade page in place
+// of their jobs. With the whole account in every answer, every build is right
+// from the first screen.
+function accountFor(user) {
   const planInfo = getUserPlanInfo(user);
   // MAX: whether this account can use it, and the small-job thresholds the
   // panel and the estimate page quote back to the builder.
@@ -688,8 +704,8 @@ router.get('/auth/me', authMiddleware, (req, res) => {
       }
     } catch (e) { affiliate = null; }
   }
-  res.json({ id: user.id, email: user.email, fullName: user.full_name, company: user.company, phone: user.phone, role: user.role, plan: planInfo.plan, planLabel: planInfo.planLabel, quota: planInfo.quota, used: planInfo.used, remaining: planInfo.remaining, isPayg: planInfo.isPayg, atLimit: planInfo.atLimit, hasEstimator: !!user.has_estimator || maxEnabled, hasPassword: !!user.password_hash, maxEnabled, maxLimits, visualiserEnabled, maxPlan, boqUnlimited, boqBalance, affiliate, whatsNew: whatsNewDue(user), ...userCountryFields(user) });
-});
+  return { id: user.id, email: user.email, fullName: user.full_name, company: user.company, phone: user.phone, role: user.role, plan: planInfo.plan, planLabel: planInfo.planLabel, quota: planInfo.quota, used: planInfo.used, remaining: planInfo.remaining, isPayg: planInfo.isPayg, atLimit: planInfo.atLimit, hasEstimator: !!user.has_estimator || maxEnabled, hasPassword: !!user.password_hash, maxEnabled, maxLimits, visualiserEnabled, maxPlan, boqUnlimited, boqBalance, affiliate, whatsNew: whatsNewDue(user), ...userCountryFields(user) };
+}
 
 // Delete my own account. App Store Review Guideline 5.1.1(v) requires any
 // app with sign-up to offer this in-app, and it is the right thing to have
@@ -935,9 +951,8 @@ router.get('/auth/magic', (req, res) => {
     if (user.suspended) return res.status(403).json({ error: 'Your account has been suspended. Contact support for assistance.', suspended: true, reason: user.suspended_reason || null });
     claimPendingCredits(user);
     const authToken = generateToken(user);
-    const planInfo = getUserPlanInfo(user);
     logActivity({ event_type: 'login', title: (user.full_name || user.email) + ' logged in via magic link', user_id: user.id, user_name: user.full_name, user_email: user.email });
-    res.json({ token: authToken, user: { id: user.id, email: user.email, fullName: user.full_name, company: user.company, phone: user.phone, role: user.role, plan: planInfo.plan, planLabel: planInfo.planLabel, quota: planInfo.quota, used: planInfo.used, remaining: planInfo.remaining, isPayg: planInfo.isPayg, atLimit: planInfo.atLimit, hasEstimator: !!user.has_estimator, hasPassword: !!user.password_hash, ...userCountryFields(user) } });
+    res.json({ token: authToken, user: signInAccount(user) });
   } catch (err) {
     console.error('Magic link login error:', err);
     res.status(500).json({ error: 'Failed to process magic link' });
@@ -986,9 +1001,8 @@ router.post('/auth/team-invite', async (req, res) => {
 
     claimPendingCredits(user);
     const authToken = generateToken(user);
-    const planInfo = getUserPlanInfo(user);
     logActivity({ event_type: 'login', title: (delegate.full_name || delegate.email) + ' accepted team access to ' + (user.full_name || user.email) + "'s account", detail: 'Authorized email: ' + delegate.email, user_id: user.id, user_name: user.full_name, user_email: user.email });
-    res.json({ token: authToken, user: { id: user.id, email: user.email, fullName: user.full_name, company: user.company, phone: user.phone, role: user.role, plan: planInfo.plan, planLabel: planInfo.planLabel, quota: planInfo.quota, used: planInfo.used, remaining: planInfo.remaining, isPayg: planInfo.isPayg, atLimit: planInfo.atLimit, hasEstimator: !!user.has_estimator, hasPassword: !!user.password_hash, ...userCountryFields(user) } });
+    res.json({ token: authToken, user: signInAccount(user) });
   } catch (err) {
     console.error('Team invite accept error:', err);
     res.status(500).json({ error: 'Failed to accept invite' });
